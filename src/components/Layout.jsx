@@ -1,0 +1,522 @@
+import { Icon } from './SharedComponents';
+import { theme } from '../utils/constants';
+
+export const SECTIONS = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'divider1', divider: true, label: 'LIQUID ASSETS' },
+  { id: 'savings', label: 'Savings Accounts', icon: 'bank' },
+  { id: 'fd', label: 'Fixed Deposits', icon: 'fd' },
+  { id: 'stocks', label: 'Stocks', icon: 'stock' },
+  { id: 'mf', label: 'Mutual Funds', icon: 'mf' },
+  { id: 'retirals', label: 'Retirals', icon: 'retire' },
+  { id: 'bonds', label: 'Bonds', icon: 'bond' },
+  { id: 'commodities', label: 'Commodities', icon: 'commodity' },
+  { id: 'pms', label: 'PMS / Others', icon: 'pms' },
+  { id: 'divider2', divider: true, label: 'NON-LIQUID' },
+  { id: 'property', label: 'Property', icon: 'property' },
+  { id: 'divider3', divider: true, label: 'LIABILITIES' },
+  { id: 'loans', label: 'Loans & EMI', icon: 'loan' },
+  { id: 'divider4', divider: true, label: 'PROTECTION' },
+  { id: 'insurance', label: 'Insurance', icon: 'insurance' },
+  { id: 'divider5', divider: true, label: 'INSIGHTS' },
+  { id: 'snapshots', label: 'Snapshots', icon: 'snapshot' },
+  { id: 'reports', label: 'Reports', icon: 'report' },
+  { id: 'retirement', label: 'Retirement Plan', icon: 'retire' },
+  { id: 'divider6', divider: true, label: 'SYSTEM' },
+  { id: 'owners', label: 'Family Members', icon: 'family' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+];
+
+export const Sidebar = ({ active, setActive, collapsed = false, setCollapsed }) => (
+  <aside style={{
+    height: '100vh',
+    width: collapsed ? '4rem' : '16rem',
+    position: 'fixed',
+    left: 0,
+    top: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    paddingTop: '32px',
+    borderRight: '1px solid rgba(68, 71, 72, 0.15)',
+    backdropFilter: 'blur(48px)',
+    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)',
+    zIndex: 50,
+    background: '#F5F7FB',
+    overflowY: 'auto',
+    overflowX: 'hidden',
+  }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'space-between', paddingLeft: collapsed ? '8px' : '24px', paddingRight: collapsed ? '8px' : '24px', marginBottom: '40px' }}>
+      {!collapsed ? (
+        <div>
+          <h1 style={{ fontSize: '24px', lineHeight: '1.3', fontWeight: 500, color: '#1B2430', letterSpacing: '0' }}>MyCFO</h1>
+          <p style={{ fontSize: '12px', lineHeight: '1.4', fontWeight: 600, color: '#5F6B7A', opacity: 0.72, marginTop: '4px', letterSpacing: '0.1em', textTransform: 'uppercase' }}>Private Office</p>
+        </div>
+      ) : (
+        <div style={{ fontSize: 20, color: '#1B2430', fontWeight: 700 }}>MC</div>
+      )}
+
+      <button onClick={() => setCollapsed && setCollapsed(!collapsed)} style={{ background: 'transparent', border: 'none', color: '#5F6B7A', cursor: 'pointer', fontSize: '18px', padding: collapsed ? '6px' : '8px' }} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+        {collapsed ? '»' : '«'}
+      </button>
+    </div>
+
+    <nav style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px', paddingBottom: '16px' }}>
+      {SECTIONS.map((section) => {
+        if (section.divider) {
+          return collapsed ? null : (
+            <div key={section.id} style={{ padding: '14px 24px 6px', fontSize: '11px', letterSpacing: '0.12em', textTransform: 'uppercase', color: '#5F6B7A', fontWeight: 700 }}>
+              {section.label}
+            </div>
+          );
+        }
+
+        const activeItem = active === section.id;
+        const iconMap = {
+          dashboard: '⊞',
+          savings: '🏦',
+          fd: '💰',
+          stocks: '📈',
+          mf: '📊',
+          retirals: '🧓',
+          bonds: '📃',
+          commodities: '⚙️',
+          pms: '💼',
+          property: '🏠',
+          loans: '🏦',
+          insurance: '🛡️',
+          snapshots: '📄',
+          reports: '📊',
+          retirement: '⏳',
+          owners: '👨‍👩‍👧‍👦',
+          settings: '⚙️',
+        };
+
+        return (
+          <button
+            key={section.id}
+            onClick={() => setActive(section.id)}
+            title={collapsed ? section.label : undefined}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              paddingLeft: collapsed ? '12px' : '24px',
+              paddingRight: collapsed ? '12px' : '24px',
+              paddingTop: '12px',
+              paddingBottom: '12px',
+              color: activeItem ? '#0078D4' : '#5F6B7A',
+              fontWeight: activeItem ? 700 : 500,
+              borderRight: activeItem ? '2px solid #0078D4' : 'none',
+              background: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              transition: 'all 300ms ease-in-out',
+              fontSize: '15px',
+              lineHeight: '1.6',
+              justifyContent: collapsed ? 'center' : 'flex-start',
+              textAlign: 'left',
+            }}
+            onMouseEnter={(e) => {
+              if (!activeItem) e.currentTarget.style.background = 'rgba(0, 120, 212, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'transparent';
+            }}
+          >
+            <span style={{ marginRight: collapsed ? 0 : '16px', fontSize: '22px', width: collapsed ? 'auto' : '24px' }}>{iconMap[section.id] || '•'}</span>
+            {!collapsed && <span>{section.label}</span>}
+          </button>
+        );
+      })}
+    </nav>
+
+    <div style={{ paddingLeft: '24px', paddingRight: '24px', marginTop: 'auto' }}>
+      <button style={{
+        width: '100%',
+        paddingTop: '12px',
+        paddingBottom: '12px',
+        background: '#0078D4',
+        color: '#FFFFFF',
+        borderRadius: '8px',
+        fontWeight: 700,
+        border: 'none',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '8px',
+        cursor: 'pointer',
+        transition: 'opacity 0.2s',
+        fontSize: '14px',
+      }} onMouseEnter={(e) => (e.target.style.opacity = '0.9')} onMouseLeave={(e) => (e.target.style.opacity = '1')}>
+        <span>+</span>
+        <span>Add Asset</span>
+      </button>
+      <div style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <button onClick={() => setActive('settings')} style={{ display: 'flex', alignItems: 'center', paddingTop: '8px', paddingBottom: '8px', color: '#5F6B7A', background: 'none', border: 'none', cursor: 'pointer', transition: 'color 0.2s', fontSize: '16px' }} onMouseEnter={(e) => (e.target.style.color = '#1B2430')} onMouseLeave={(e) => (e.target.style.color = '#5F6B7A')}>
+          <span style={{ marginRight: '12px', fontSize: '20px' }}>⚙️</span>
+          <span style={{ fontSize: '16px', lineHeight: '1.6' }}>Settings</span>
+        </button>
+        <button style={{ display: 'flex', alignItems: 'center', paddingTop: '8px', paddingBottom: '8px', color: '#5F6B7A', background: 'none', border: 'none', cursor: 'pointer', transition: 'color 0.2s', fontSize: '16px' }} onMouseEnter={(e) => (e.target.style.color = '#1B2430')} onMouseLeave={(e) => (e.target.style.color = '#5F6B7A')}>
+          <span style={{ marginRight: '12px', fontSize: '20px' }}>💬</span>
+          <span style={{ fontSize: '16px', lineHeight: '1.6' }}>Support</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+);
+
+export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTopTab = 'portfolio', onTopTabChange }) => {
+  const topTabs = [
+    { key: 'portfolio', label: 'Portfolio' },
+    { key: 'finscore', label: 'FinScore' },
+    { key: 'assets', label: 'Assets' },
+    { key: 'loan', label: 'Loan' },
+    { key: 'insurance', label: 'Insurance' },
+    { key: 'retirement', label: 'Retirement' },
+    { key: 'report', label: 'Report' },
+  ];
+
+  const tabStyle = (tabKey) => ({
+    fontSize: '13px',
+    fontWeight: 700,
+    color: activeTopTab === tabKey ? theme.accent : '#6f7973',
+    cursor: 'pointer',
+    padding: '6px 0',
+    borderRadius: 0,
+    background: 'transparent',
+    boxShadow: 'none',
+    borderBottom: activeTopTab === tabKey ? `1.5px solid ${theme.accent}` : '1.5px solid transparent',
+    transition: 'color 0.2s, border-color 0.2s',
+    borderLeft: 'none',
+    borderRight: 'none',
+    borderTop: 'none',
+    outline: 'none',
+  });
+
+  return (
+    <header style={{
+      position: 'fixed',
+      top: 0,
+      right: 0,
+      width: sidebarWidth ? `calc(100% - ${sidebarWidth})` : '100%',
+      height: '64px',
+      background: 'rgba(247, 250, 246, 0.7)',
+      backdropFilter: 'blur(18px)',
+      borderBottom: '1px solid rgba(190, 201, 194, 0.22)',
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingLeft: '32px',
+      paddingRight: '32px',
+      zIndex: 40,
+      boxShadow: '0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px rgba(24, 28, 26, 0.02)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '20px', minWidth: 0 }}>
+        <button
+          type="button"
+          onClick={onLogoClick}
+          style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
+          aria-label="Go to homepage"
+          title="Go to homepage"
+        >
+          <div style={{ display: 'grid', gap: 1 }}>
+            <div style={{ fontSize: '19px', fontWeight: 700, color: theme.accent, lineHeight: 1.05, letterSpacing: '-0.02em' }}>MyCFO</div>
+            <div style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6f7973' }}>Private Office</div>
+          </div>
+        </button>
+
+        <nav style={{ display: 'flex', gap: '20px', alignItems: 'center', whiteSpace: 'nowrap', overflowX: 'auto', maxWidth: '100%' }}>
+          {topTabs.map((tab) => (
+            <button key={tab.key} type="button" onClick={() => onTopTabChange?.(tab.key)} style={tabStyle(tab.key)}>
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <button type="button" style={{ background: 'none', border: 'none', color: '#6f7973', fontSize: '20px', cursor: 'pointer', transition: 'color 0.2s' }} onMouseEnter={(e) => (e.currentTarget.style.color = '#181c1a')} onMouseLeave={(e) => (e.currentTarget.style.color = '#6f7973')}>
+          🔔
+        </button>
+
+        <button type="button" onClick={onProfileClick} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: 0, background: 'none', border: 'none', cursor: 'pointer' }}>
+          <span style={{ textAlign: 'right' }}>
+            <span style={{ display: 'block', fontSize: '13px', lineHeight: 1.1, fontWeight: 700, color: '#181c1a' }}>CFO Executive</span>
+            <span style={{ display: 'block', fontSize: '11px', lineHeight: 1.1, fontWeight: 600, color: '#6f7973', marginTop: '3px' }}>Private Office</span>
+          </span>
+          <span style={{ width: 32, height: 32, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: '#6f7973', border: '1px solid rgba(190, 201, 194, 0.32)', background: '#fff' }}>👤</span>
+        </button>
+      </div>
+    </header>
+  );
+};
+
+export const GlobalStyles = () => (
+  <style>{`
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body, #root {
+      background: ${theme.bg};
+      color: ${theme.text};
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      min-height: 100vh;
+    }
+
+    h1, h2, h3, h4, h5, h6, .section-title, .syne {
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      letter-spacing: -0.02em;
+      font-weight: 700;
+    }
+
+    p, span, div, button, input, select, textarea, label, td, th, a {
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: ${theme.bg}; }
+    ::-webkit-scrollbar-thumb { background: ${theme.border}; border-radius: 3px; }
+
+    input, select, textarea {
+      background: ${theme.surfaceAlt};
+      border: 1px solid ${theme.border};
+      color: ${theme.text};
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      outline: none;
+      width: 100%;
+      transition: border-color 0.2s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: ${theme.accent};
+      box-shadow: 0 0 0 2px ${theme.accent}22;
+    }
+
+    select option { background: ${theme.surface}; }
+
+    .page-title {
+      font-size: 22px;
+      line-height: 1.15;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: ${theme.text};
+    }
+
+    .page-subtitle {
+      font-size: 13px;
+      line-height: 1.7;
+      color: ${theme.textMuted};
+    }
+
+    .glass-card {
+      border-radius: 16px;
+    }
+
+    .dashboard-page {
+      display: grid;
+      gap: 32px;
+      padding-bottom: 32px;
+    }
+
+    .dashboard-section {
+      display: grid;
+      gap: 16px;
+    }
+
+    .section-header {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: ${theme.textMuted};
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .section-header::after {
+      content: '';
+      width: 22px;
+      height: 1px;
+      background: rgba(111, 121, 115, 0.35);
+    }
+
+    /* ─── Modal Overlay & Box ─── */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: rgba(24, 28, 26, 0.4);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 24px;
+      animation: fadeIn 0.2s ease-out;
+    }
+
+    .modal {
+      background: ${theme.surface};
+      border: 1px solid ${theme.border};
+      border-radius: 16px;
+      box-shadow: 0 24px 48px -12px rgba(24, 28, 26, 0.18), 0 0 1px rgba(24, 28, 26, 0.1);
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 32px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      animation: slideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* ─── Shared Button System ─── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      border-radius: 8px;
+      padding: 10px 18px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border: 1px solid transparent;
+      line-height: 1.2;
+      text-decoration: none;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      background: ${theme.accent};
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover {
+      background: ${theme.accent}ee;
+      opacity: 0.95;
+    }
+
+    .btn-secondary {
+      background: ${theme.surfaceAlt};
+      border-color: ${theme.border};
+      color: ${theme.text};
+    }
+
+    .btn-secondary:hover {
+      background: ${theme.border}44;
+    }
+
+    .btn-danger {
+      background: ${theme.accentRed};
+      color: #FFFFFF;
+    }
+
+    .btn-danger:hover {
+      background: #a31818;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: ${theme.accent};
+      border: none;
+    }
+
+    .btn-ghost:hover {
+      background: ${theme.border}33;
+    }
+
+    .btn-icon {
+      padding: 8px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+    }
+
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 11px;
+    }
+
+    /* ─── Typography & Form Labels ─── */
+    .page-card-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: ${theme.text};
+      margin: 0;
+    }
+
+    .page-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: ${theme.textMuted};
+    }
+
+    .form-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: ${theme.textMuted};
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes slideUp {
+      from { transform: translateY(24px) scale(0.98); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .disclosure-content {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.3s ease-out;
+    }
+    .disclosure-content.open {
+      max-height: 1000px;
+    }
+
+    /* ─── Drawer System ─── */
+    .drawer {
+      transition: visibility 0s 0.3s, opacity 0.3s ease-out;
+      visibility: hidden;
+      opacity: 0;
+    }
+    .drawer.open {
+      transition: visibility 0s, opacity 0.3s ease-out;
+      visibility: visible;
+      opacity: 1;
+    }
+    .drawer-backdrop {
+      transition: opacity 0.3s ease-out;
+    }
+    .drawer-panel {
+      transform: translateX(100%);
+      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .drawer.open .drawer-panel {
+      transform: translateX(0);
+    }
+  `}</style>
+);
