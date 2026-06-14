@@ -14,25 +14,8 @@ const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
   return showSymbol ? `₹${formatted}` : formatted;
 };
 
-// Unified fallback mock database matching the template and screenshot figures
-const MOCK_FDS = [
-  { id: 'fd1', bankName: 'Chase Bank', principal: 500000, rate: 7.25, maturityAmt: 545000, owner_id: 'jonathan', fdNo: 'FD-2024-8812', maturityDate: '2025-10-14', investedDate: '2024-04-14', nominee: 'Eleanor Adler', category: 'Bank FD' },
-  { id: 'fd2', bankName: 'HDFC Bank', principal: 350000, rate: 7.65, maturityAmt: 378500, owner_id: 'jonathan', fdNo: 'FD-2024-9921', maturityDate: '2024-12-01', investedDate: '2023-12-01', nominee: 'Eleanor Adler', category: 'Bank FD' },
-  { id: 'fd3', bankName: 'HDFC Bank', principal: 842500, rate: 7.42, maturityAmt: 905013, owner_id: 'eleanor', fdNo: 'FD-2024-9922', maturityDate: '2025-06-15', investedDate: '2024-06-15', nominee: 'Jonathan S. Adler', category: 'Bank FD' },
-  { id: 'fd4', bankName: 'SC Bank', principal: 432900, rate: 7.20, maturityAmt: 464068, owner_id: 'sarah', fdNo: 'FD-2024-7711', maturityDate: '2026-01-15', investedDate: '2025-01-15', nominee: 'Jonathan S. Adler', category: 'Bank FD' },
-  { id: 'fd5', bankName: 'ICICI Bank', principal: 53884, rate: 7.10, maturityAmt: 53884, owner_id: 'jonathan', fdNo: 'FD-001234', maturityDate: '2024-11-12', investedDate: '2023-11-12', nominee: 'Eleanor Adler', category: 'Bank FD' },
-  { id: 'fd6', bankName: 'DBS Bank', principal: 129547, rate: 7.25, maturityAmt: 129547, owner_id: 'sarah', fdNo: 'FD-001235', maturityDate: '2024-12-05', investedDate: '2023-12-05', nominee: 'Jonathan S. Adler', category: 'Bank FD' },
-  { id: 'fd7', bankName: 'Yes Bank', principal: 500000, rate: 8.15, maturityAmt: 625800, owner_id: 'jonathan', fdNo: 'FD-001236', maturityDate: '2025-01-15', investedDate: '2024-01-15', nominee: 'Sarah Adler', category: 'Bank FD' },
-  { id: 'fd8', bankName: 'Yes Bank', principal: 500000, rate: 8.15, maturityAmt: 625800, owner_id: 'sarah', fdNo: 'FD-001237', maturityDate: '2025-01-20', investedDate: '2024-01-20', nominee: 'Jonathan S. Adler', category: 'Bank FD' },
-  { id: 'fd9', bankName: 'Yes Bank', principal: 500000, rate: 8.15, maturityAmt: 625800, owner_id: 'jonathan', fdNo: 'FD-001238', maturityDate: '2025-02-02', investedDate: '2024-02-02', nominee: 'Sarah Adler', category: 'Bank FD' },
-  { id: 'fd10', bankName: 'Shriram Transport Finance', principal: 300000, rate: 8.60, maturityAmt: 431809, owner_id: 'sarah', fdNo: 'FD-001239', maturityDate: '2026-03-10', investedDate: '2023-03-10', nominee: 'Jonathan S. Adler', category: 'NBFC FD' }
-];
 
-const MOCK_OWNERS = [
-  { id: 'jonathan', name: 'Jonathan S. Adler' },
-  { id: 'eleanor', name: 'Eleanor Adler' },
-  { id: 'sarah', name: 'Sarah Adler' }
-];
+
 
 // Helper to calculate linear accrued value down to the millisecond
 const getLiveAccruedValue = (fd) => {
@@ -127,19 +110,13 @@ export default function FDSection({ owners: dbOwners, showToast }) {
   }, []);
 
   const owners = useMemo(() => {
-    return dbOwners && dbOwners.length > 0 ? dbOwners : MOCK_OWNERS;
+    return dbOwners || [];
   }, [dbOwners]);
-
-  // Determine if using database data or mock fallbacks
-  const hasRealData = useMemo(() => {
-    const dbFds = DB.get("fd") || [];
-    return dbFds.length > 0;
-  }, [fds]);
 
   // Unified list of active Fixed Deposits
   const activeFds = useMemo(() => {
-    return hasRealData ? fds : MOCK_FDS;
-  }, [fds, hasRealData]);
+    return fds || [];
+  }, [fds]);
 
   // Compute live accrued values
   const fdsWithLiveAccruals = useMemo(() => {
@@ -189,7 +166,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       const total = ownerFds.reduce((s, fd) => s + (Number(fd.principal) || 0), 0);
       
       // Initials for avatar
-      const initials = owner.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+      const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
 
       return {
         owner,
@@ -458,7 +435,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       `}</style>
 
       {/* Page wrapper */}
-      <div className="max-w-[1440px] mx-auto px-6 py-8 w-full">
+      <div className="w-full px-6 py-8">
 
         {/* Hero Header */}
         <div className="mb-8">
@@ -861,113 +838,127 @@ export default function FDSection({ owners: dbOwners, showToast }) {
             )}
 
             {/* List of active cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-              {fdsWithLiveAccruals.map((fd) => {
-                const expanded = expandedCards[fd.id];
-                return (
-                  <div key={fd.id} className="bg-white rounded-xl border border-[#bec9c2] shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md flex flex-col">
-                    <div className="p-5 flex flex-col gap-4">
-                      
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-[#f7faf6] flex items-center justify-center rounded-full border border-[#bec9c2]/50">
-                            <span className="material-symbols-outlined text-[#004532] text-[20px]">account_balance</span>
-                          </div>
-                          <div>
-                            <h3 className="font-bold text-sm text-[#181c1a]">{fd.bankName}</h3>
-                            <span className="text-[10px] font-bold text-[#3f4944]">ID: {fd.fdNo}</span>
-                          </div>
-                        </div>
-                        <button 
-                          className="p-1 rounded-full hover:bg-[#f1f4f0] transition-colors border-none bg-transparent cursor-pointer flex items-center"
-                          onClick={() => toggleDetails(fd.id)}
-                        >
-                          <span className={`material-symbols-outlined text-[#3f4944] chevron-icon ${expanded ? 'rotated' : ''}`}>
-                            expand_more
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="flex justify-between items-end">
-                        <div>
-                          <span className="text-xl font-black text-[#004532] block">
-                            {formatIndianCurrency(fd.liveValue, true, 2)}
-                          </span>
-                          <span className={`px-2 py-0.5 font-bold text-[9px] rounded uppercase ${
-                            daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90
-                              ? 'bg-[#ffe081] text-[#564500]'
-                              : 'bg-[#b3efd4]/30 text-[#00513b]'
-                          }`}>
-                            {daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90 ? 'Maturing Soon' : 'Executing'}
-                          </span>
-                        </div>
-                        <button 
-                          className="text-[#004532] font-bold text-xs bg-transparent border-none cursor-pointer hover:underline"
-                          onClick={() => toggleDetails(fd.id)}
-                        >
-                          {expanded ? 'Hide Details' : 'View Details'}
-                        </button>
-                      </div>
-
-                    </div>
-
-                    {/* Collapsible details pane */}
-                    <div className={`details-content ${expanded ? 'expanded' : ''}`}>
-                      <div className="p-5 grid grid-cols-2 gap-y-4 gap-x-2 bg-[#f7faf6]/50 border-t border-[#bec9c2]/30 text-xs">
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Principal</span>
-                          <span className="font-semibold text-sm">{formatIndianCurrency(fd.principal)}</span>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Date</span>
-                          <span className="font-medium">{new Date(fd.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Interest Rate</span>
-                          <span className="font-medium">{Number(fd.rate).toFixed(2)}% p.a.</span>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Holder Name</span>
-                          <span className="font-medium">{ownerName(fd.owner_id, owners)}</span>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Nominee</span>
-                          <span className="font-medium text-[#3f4944]">{fd.nominee || 'Not Specified'}</span>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Invested Date</span>
-                          <span className="font-medium">{fd.investedDate ? new Date(fd.investedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
-                        </div>
+            {fdsWithLiveAccruals.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-12 bg-white rounded-xl border border-dashed border-[#bec9c2] text-center w-full min-h-[300px] md:col-span-2">
+                <span className="material-symbols-outlined text-[48px] text-[#8e9192] mb-3">account_balance_wallet</span>
+                <h3 className="font-bold text-lg text-[#181c1a] mb-1">No Fixed Deposits</h3>
+                <p className="text-sm text-[#3f4944] mb-4">You haven't added any fixed deposits to your workspace yet.</p>
+                <button 
+                  onClick={openAddDrawer} 
+                  className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer"
+                >
+                  Add Fixed Deposit
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                {fdsWithLiveAccruals.map((fd) => {
+                  const expanded = expandedCards[fd.id];
+                  return (
+                    <div key={fd.id} className="bg-white rounded-xl border border-[#bec9c2] shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md flex flex-col">
+                      <div className="p-5 flex flex-col gap-4">
                         
-                        <div className="flex flex-col gap-1 col-span-2 border-t border-[#bec9c2]/20 pt-3">
-                          <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Reinvestment Instruction</span>
-                          <div className="flex items-center gap-1 font-medium">
-                            <span>{fd.cumulative ? 'Cumulative Reinvestment' : 'Payout Maturity Interest'}</span>
-                            <span className="material-symbols-outlined text-sm text-[#3f4944]">refresh</span>
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-[#f7faf6] flex items-center justify-center rounded-full border border-[#bec9c2]/50">
+                              <span className="material-symbols-outlined text-[#004532] text-[20px]">account_balance</span>
+                            </div>
+                            <div>
+                              <h3 className="font-bold text-sm text-[#181c1a]">{fd.bankName}</h3>
+                              <span className="text-[10px] font-bold text-[#3f4944]">ID: {fd.fdNo}</span>
+                            </div>
+                          </div>
+                          <button 
+                            className="p-1 rounded-full hover:bg-[#f1f4f0] transition-colors border-none bg-transparent cursor-pointer flex items-center"
+                            onClick={() => toggleDetails(fd.id)}
+                          >
+                            <span className={`material-symbols-outlined text-[#3f4944] chevron-icon ${expanded ? 'rotated' : ''}`}>
+                              expand_more
+                            </span>
+                          </button>
+                        </div>
+
+                        <div className="flex justify-between items-end">
+                          <div>
+                            <span className="text-xl font-black text-[#004532] block">
+                              {formatIndianCurrency(fd.liveValue, true, 2)}
+                            </span>
+                            <span className={`px-2 py-0.5 font-bold text-[9px] rounded uppercase ${
+                              daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90
+                                ? 'bg-[#ffe081] text-[#564500]'
+                                : 'bg-[#b3efd4]/30 text-[#00513b]'
+                            }`}>
+                              {daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90 ? 'Maturing Soon' : 'Executing'}
+                            </span>
+                          </div>
+                          <button 
+                            className="text-[#004532] font-bold text-xs bg-transparent border-none cursor-pointer hover:underline"
+                            onClick={() => toggleDetails(fd.id)}
+                          >
+                            {expanded ? 'Hide Details' : 'View Details'}
+                          </button>
+                        </div>
+
+                      </div>
+
+                      {/* Collapsible details pane */}
+                      <div className={`details-content ${expanded ? 'expanded' : ''}`}>
+                        <div className="p-5 grid grid-cols-2 gap-y-4 gap-x-2 bg-[#f7faf6]/50 border-t border-[#bec9c2]/30 text-xs">
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Principal</span>
+                            <span className="font-semibold text-sm">{formatIndianCurrency(fd.principal)}</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Date</span>
+                            <span className="font-medium">{new Date(fd.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Interest Rate</span>
+                            <span className="font-medium">{Number(fd.rate).toFixed(2)}% p.a.</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Holder Name</span>
+                            <span className="font-medium">{ownerName(fd.owner_id, owners)}</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Nominee</span>
+                            <span className="font-medium text-[#3f4944]">{fd.nominee || 'Not Specified'}</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Invested Date</span>
+                            <span className="font-medium">{fd.investedDate ? new Date(fd.investedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                          </div>
+                          
+                          <div className="flex flex-col gap-1 col-span-2 border-t border-[#bec9c2]/20 pt-3">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Reinvestment Instruction</span>
+                            <div className="flex items-center gap-1 font-medium">
+                              <span>{fd.cumulative ? 'Cumulative Reinvestment' : 'Payout Maturity Interest'}</span>
+                              <span className="material-symbols-outlined text-sm text-[#3f4944]">refresh</span>
+                            </div>
+                          </div>
+
+                          <div className="flex gap-2 col-span-2 mt-2">
+                            <button 
+                              onClick={() => openEditDrawer(fd)}
+                              className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-white border border-[#bec9c2] text-[#004532] hover:bg-[#004532]/5 rounded transition-all text-xs font-bold cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">edit</span>Edit
+                            </button>
+                            <button 
+                              onClick={() => showToast("FD certificate downloaded successfully.", "success")}
+                              className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-white border border-[#bec9c2] text-[#004532] hover:bg-[#004532]/5 rounded transition-all text-xs font-bold cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">download</span>Certificate
+                            </button>
                           </div>
                         </div>
-
-                        <div className="flex gap-2 col-span-2 mt-2">
-                          <button 
-                            onClick={() => openEditDrawer(fd)}
-                            className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-white border border-[#bec9c2] text-[#004532] hover:bg-[#004532]/5 rounded transition-all text-xs font-bold cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">edit</span>Edit
-                          </button>
-                          <button 
-                            onClick={() => showToast("FD certificate downloaded successfully.", "success")}
-                            className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-white border border-[#bec9c2] text-[#004532] hover:bg-[#004532]/5 rounded transition-all text-xs font-bold cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">download</span>Certificate
-                          </button>
-                        </div>
                       </div>
-                    </div>
 
-                  </div>
-                );
-              })}
-            </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Right sidebar */}

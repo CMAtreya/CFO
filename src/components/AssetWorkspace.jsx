@@ -14,50 +14,7 @@ const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
   return showSymbol ? `₹${formatted}` : formatted;
 };
 
-// Seeding standard mock data that perfectly matches the screenshot
-const MOCK_DATA = {
-  owners: [
-    { id: 'jonathan', name: 'Jonathan S. Adler' },
-    { id: 'eleanor', name: 'Eleanor Adler' },
-    { id: 'sarah', name: 'Sarah Adler' }
-  ],
-  savings: [
-    { id: 's1', owner_id: 'jonathan', balance: 25000, bankName: 'Chase Savings A' },
-    { id: 's2', owner_id: 'eleanor', balance: 15000, bankName: 'Chase Savings B' },
-    { id: 's3', owner_id: 'sarah', balance: 5000, bankName: 'Chase Savings C' }
-  ],
-  fd: [
-    { id: 'f1', owner_id: 'eleanor', principal: 120000, bankName: 'Chase Fixed Deposit #9021', maturityDate: '2026-06-25', interestRate: 6.5, maturityAmt: 122400 }
-  ],
-  stocks: [
-    { id: 'st1', owner_id: 'jonathan', qty: 100, cmp: 8400, symbol: 'Reliance', valueAtMarket: 840000 }
-  ],
-  mf: [
-    { id: 'm1', owner_id: 'sarah', marketValue: 412000, fundName: 'HDFC Top 100 Mutual Fund' }
-  ],
-  retirals: [
-    { id: 'r1', owner_id: 'eleanor', currentAmount: 210000, type: 'EPF Account' }
-  ],
-  bonds: [
-    { id: 'b1', owner_id: 'jonathan', valueAtMarket: 95000, bondName: 'NHAI Tax-free Bonds' }
-  ],
-  commodities: [
-    { id: 'c1', owner_id: 'sarah', amount: 58000, type: 'Physical Gold' }
-  ],
-  pms: [
-    { id: 'p1', owner_id: 'jonathan', currentAmount: 142000, name: 'ASK Portfolio Management Service' }
-  ],
-  property: [
-    { id: 'pr1', owner_id: 'jonathan', propertyName: 'Manhattan Penthouse', marketValue: 1200000 },
-    { id: 'pr2', owner_id: 'eleanor', propertyName: 'Aspen Cabin', marketValue: 450000 }
-  ],
-  loans: [
-    { id: 'l1', owner_id: 'jonathan', outstanding: 432200, lender: 'Mortgage EMI (HDFC)', emi: 3450, endDate: '2026-10-15' }
-  ],
-  insurance: [
-    { id: 'i1', owner_id: 'eleanor', sumAssured: 1000000, premium: 1200, planName: 'Allianz Health Premium', nextPremiumDate: '2026-10-28', premiumFreq: 'Annual' }
-  ]
-};
+
 
 const sumRows = (rows, getter) => rows.reduce((total, row) => total + Number(getter(row) || 0), 0);
 
@@ -81,10 +38,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
   const [selectedOwner, setSelectedOwner] = useState(null); // null means "All Family Members"
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
-  // Live real-time ticker offset multipliers
-  const [liveOffsets, setLiveOffsets] = useState({ stocks: 0, mf: 0, commodities: 0 });
-  const [prevLiveOffsets, setPrevLiveOffsets] = useState({ stocks: 0, mf: 0, commodities: 0 });
-  const [flashStates, setFlashStates] = useState({ stocks: '', mf: '', commodities: '' });
+  // Live real-time ticker offset multipliers (statically set for stocks, mf, and commodities)
+  const liveOffsets = { stocks: 0.042, mf: -0.015, commodities: 0.028 };
+  const flashStates = { stocks: 'up', mf: 'down', commodities: 'up' };
 
   // Load database items on mount and refresh
   const loadDb = () => {
@@ -117,60 +73,15 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     return () => clearInterval(interval);
   }, []);
 
-  // Live real-time market value fluctuations
-  useEffect(() => {
-    const ticker = setInterval(() => {
-      setLiveOffsets(prev => {
-        setPrevLiveOffsets(prev);
-        // Random walk fluctuations (±0.1% to ±0.2%)
-        return {
-          stocks: prev.stocks + (Math.random() - 0.5) * 0.003,
-          mf: prev.mf + (Math.random() - 0.5) * 0.0015,
-          commodities: prev.commodities + (Math.random() - 0.5) * 0.002,
-        };
-      });
-    }, 2500);
-
-    return () => clearInterval(ticker);
-  }, []);
-
-  // Trigger flashing animations on live price changes
-  useEffect(() => {
-    const stocksChange = liveOffsets.stocks - prevLiveOffsets.stocks;
-    const mfChange = liveOffsets.mf - prevLiveOffsets.mf;
-    const commoditiesChange = liveOffsets.commodities - prevLiveOffsets.commodities;
-
-    setFlashStates({
-      stocks: stocksChange > 0 ? 'up' : stocksChange < 0 ? 'down' : '',
-      mf: mfChange > 0 ? 'up' : mfChange < 0 ? 'down' : '',
-      commodities: commoditiesChange > 0 ? 'up' : commoditiesChange < 0 ? 'down' : ''
-    });
-
-    const timer = setTimeout(() => {
-      setFlashStates({ stocks: '', mf: '', commodities: '' });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [liveOffsets]);
-
   // Determine if database contains user records or is clean/empty
   const hasRealData = useMemo(() => {
     const keys = ['savings', 'fd', 'stocks', 'mf', 'retirals', 'bonds', 'commodities', 'pms', 'property', 'loans', 'insurance'];
     return keys.some(key => dbData[key] && dbData[key].length > 0);
   }, [dbData]);
 
-  // Merge loaded database content with fallback screenshots configurations
+  // Merge loaded database content directly
   const activeDataset = useMemo(() => {
-    const result = {};
-    const keys = ['savings', 'fd', 'stocks', 'mf', 'retirals', 'bonds', 'commodities', 'pms', 'property', 'loans', 'insurance'];
-    
-    result.owners = dbData.owners.length > 0 ? dbData.owners : MOCK_DATA.owners;
-    
-    keys.forEach(key => {
-      result[key] = dbData[key].length > 0 ? dbData[key] : MOCK_DATA[key];
-    });
-
-    return result;
+    return dbData;
   }, [dbData]);
 
   // Filter based on selected family member
@@ -215,13 +126,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     const liquidTotal = savingsTotal + fdTotal + stocksTotal + mfTotal + retiralsTotal + bondsTotal + commoditiesTotal + pmsTotal;
     const nonLiquidTotal = propertyTotal;
 
-    // Dual-mode math: if database is clean and has no owner filter, display screenshot values exactly
-    const isMockBase = !hasRealData && !selectedOwner;
-    
-    const totalAssets = isMockBase ? 2845000 : (liquidTotal + nonLiquidTotal);
-    const liabilities = isMockBase ? 432200 : loansTotal;
-    const netWorth = isMockBase ? 2412800 : (totalAssets - liabilities);
-    const liquidCash = isMockBase ? 315000 : savingsTotal;
+    const totalAssets = liquidTotal + nonLiquidTotal;
+    const liabilities = loansTotal;
+    const netWorth = totalAssets - liabilities;
+    const liquidCash = savingsTotal;
     const categoryCount = [savingsTotal, fdTotal, stocksTotal, mfTotal, retiralsTotal, bondsTotal, commoditiesTotal, pmsTotal, propertyTotal, loansTotal, insuranceTotal].filter(v => v > 0).length;
     const ltvRatio = totalAssets ? (liabilities / totalAssets) * 100 : 0;
 
@@ -241,10 +149,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       propertyTotal,
       loansTotal,
       insuranceTotal,
-      liquidTotal: isMockBase ? 1922000 : liquidTotal,
-      nonLiquidTotal: isMockBase ? 1650000 : nonLiquidTotal,
-      categoryCount: isMockBase ? 12 : categoryCount,
-      ltvRatio: isMockBase ? 15.2 : ltvRatio
+      liquidTotal,
+      nonLiquidTotal,
+      categoryCount,
+      ltvRatio
     };
   }, [filteredData, liveOffsets, hasRealData, selectedOwner]);
 
@@ -308,7 +216,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       `}</style>
 
       {/* Main Container */}
-      <div className="max-w-[1200px] mx-auto px-4 md:px-8 py-6">
+      <div className="w-full px-4 md:px-8 py-6">
         
         {/* Header Block */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -456,7 +456,7 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
         </div>
       </section>
 
-      <section style={{ background: '#fff', border: '1px solid #ecefeb', borderRadius: 12, padding: 24, boxShadow: '0 2px 4px rgba(0,0,0,0.02)', marginBottom: 36 }}>
+      <section style={{ background: '#fff', border: '1px solid #ecefeb', borderRadius: 12, padding: 24, boxShadow: '0 2px 4px rgba(0,0,0,0.02)', marginBottom: 36, minWidth: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
           <h2 style={{ fontSize: 18, lineHeight: 1.3, fontWeight: 500, color: theme.text }}>Family Asset Distribution</h2>
           <span style={{ color: theme.textMuted, fontSize: 18 }}>👥</span>

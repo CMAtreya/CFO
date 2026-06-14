@@ -63,3 +63,33 @@ button:focus-visible {
   outline: 2px solid rgba(10, 66, 45, 0.45);
   outline-offset: 2px;
 }
+
+.raised-card {
+  background-color: #FFFFFF;
+  border: 1.5px solid rgba(190, 201, 194, 0.22);
+  box-shadow: 0 4px 12px rgba(24, 28, 26, 0.02);
+  border-radius: 16px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.raised-card:hover {
+  border-color: rgba(111, 121, 115, 0.2);
+  box-shadow: 0 10px 24px rgba(24, 28, 26, 0.06);
+}
+
+.data-table-row:hover {
+  background-color: #F8F9FA;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #E9ECEF;
+  border-radius: 10px;
+}

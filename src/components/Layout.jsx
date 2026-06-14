@@ -164,7 +164,7 @@ export const Sidebar = ({ active, setActive, collapsed = false, setCollapsed }) 
   </aside>
 );
 
-export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTopTab = 'portfolio', onTopTabChange }) => {
+export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTopTab = 'portfolio', onTopTabChange, onLogout }) => {
   const topTabs = [
     { key: 'portfolio', label: 'Portfolio' },
     { key: 'finscore', label: 'FinScore' },
@@ -237,6 +237,28 @@ export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTo
         <button type="button" style={{ background: 'none', border: 'none', color: '#6f7973', fontSize: '20px', cursor: 'pointer', transition: 'color 0.2s' }} onMouseEnter={(e) => (e.currentTarget.style.color = '#181c1a')} onMouseLeave={(e) => (e.currentTarget.style.color = '#6f7973')}>
           🔔
         </button>
+
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#6f7973',
+              fontSize: '18px',
+              cursor: 'pointer',
+              transition: 'color 0.2s',
+              padding: 0,
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.color = '#B03A3A')}
+            onMouseLeave={(e) => (e.currentTarget.style.color = '#6f7973')}
+            title="Sign Out"
+            aria-label="Sign Out"
+          >
+            🚪
+          </button>
+        )}
 
         <button type="button" onClick={onProfileClick} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: 0, background: 'none', border: 'none', cursor: 'pointer' }}>
           <span style={{ textAlign: 'right' }}>

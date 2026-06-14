@@ -152,6 +152,8 @@
   padding: 40px 52px;
   position: relative;
   border-left: 1px solid rgba(214, 223, 236, 0.95);
+  overflow-y: auto;
+  max-height: 100vh;
 }
 
 .auth-right::before {
@@ -207,9 +209,12 @@
 .auth-content {
   flex: 1;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: center;
+  align-items: center;
   font-family: 'Outfit', 'Inter', sans-serif;
+  min-height: min-content;
+  padding: 24px 0;
 }
 
 .auth-box {
@@ -218,6 +223,8 @@
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 430ms ease, transform 430ms ease;
+  margin-top: auto;
+  margin-bottom: auto;
 }
 
 .auth-box.enter {

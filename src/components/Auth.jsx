@@ -119,7 +119,7 @@ export const AuthScreen = ({ onAuthenticated }) => {
 
       const valid = await verifyPassword(form.password, auth.passwordHash);
 
-      if (valid && form.username === auth.username) {
+      if (valid && form.username.trim().toLowerCase() === auth.username.trim().toLowerCase()) {
         onAuthenticated();
       } else {
         setError('Invalid username or password');
@@ -154,18 +154,14 @@ export const AuthScreen = ({ onAuthenticated }) => {
     setLoading(true);
 
     try {
-      const existingAuth = await DB.getAuth();
-      if (existingAuth) {
-        setError('An account already exists. Please sign in instead.');
-        setMode('signin');
-        return;
-      }
+      // Clear all existing data tables for fresh details on new registration
+      await DB.clearAll();
 
       const passwordHash = await hashPassword(form.password);
       const answerHash = await hashPassword(form.secretAnswer.toLowerCase().trim());
 
       await DB.setAuth({
-        username: form.username,
+        username: form.username.trim().toLowerCase(),
         passwordHash,
         secretQuestion: form.secretQuestion,
         secretAnswer: answerHash,

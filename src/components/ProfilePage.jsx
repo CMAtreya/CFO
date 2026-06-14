@@ -168,7 +168,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
                   <MemberAvatar member={owner} size={72} />
                   <div style={{ textAlign: 'right' }}>
-                    {owner.is_primary && <span className="badge badge-gold">Primary</span>}
+                    {!!owner.is_primary && <span className="badge badge-gold">Primary</span>}
                   </div>
                 </div>
                 <h3 className="page-card-title" style={{ marginBottom: 6 }}>{owner.name || 'Unnamed member'}</h3>

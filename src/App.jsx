@@ -167,7 +167,7 @@ export default function App() {
     }
 
     if (topTab === 'retirement' && active === 'dashboard') {
-      return <RetirementSection />;
+      return <RetiralsSection {...commonProps} />;
     }
 
     if (topTab === 'report' && active === 'dashboard') {
@@ -232,6 +232,7 @@ export default function App() {
             setTopTab(tab);
           }}
           isElectron={isElectronApp}
+          onLogout={() => setIsAuthenticated(false)}
         />
         <div style={{ 
             flex: 1, 

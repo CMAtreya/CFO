@@ -140,9 +140,8 @@ export const AuthPremium = ({ onAuthenticated }) => {
         ))}
       </div>
 
-      {/* Top Header Bar */}
       <header className="fixed top-0 left-0 w-full z-50 glass-header">
-        <div className="max-w-[1440px] mx-auto px-8 h-20 flex justify-between items-center">
+        <div className="w-full px-8 h-20 flex justify-between items-center">
           <div className="flex items-center gap-2">
             <span className="text-2xl font-black tracking-tighter text-primary-glow">MyCFO</span>
             <span className="text-xs uppercase tracking-widest text-outline-variant opacity-60">VAULT</span>

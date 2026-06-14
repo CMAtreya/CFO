@@ -81,7 +81,7 @@ export const OwnersSection = ({
         DB.set("owners", et), s(et), b(null)
     };
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsxs("div", {
             className: "section-header",
             children: [jsxRuntimeExports.jsx("h1", {
@@ -386,7 +386,7 @@ export const SavingsSection = ({
             maximumFractionDigits: 0
         });
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
             children: `
         .material-symbols-outlined {
@@ -1190,7 +1190,7 @@ export const FDSection = ({
             })
         };
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
             children: `
         body { font-family: 'Inter', sans-serif; }
@@ -2305,51 +2305,6 @@ export const StocksSection = ({
     useEffect(() => {
         _t.current = i
     }, [i]), useEffect(() => {
-        var vt, It, Jt;
-        if (i.length === 0 || i.length === 1 && i[0].symbol === "AAPL" && Number(i[0].avgCost) === 0) {
-            const sr = [{
-                id: "stock-default-1",
-                owner_id: ((vt = e[0]) == null ? void 0 : vt.id) || "",
-                symbol: "NVDA.OQ",
-                companyName: "NVIDIA Corporation",
-                isin: "US67066G1040",
-                qty: 1250,
-                avgCost: 45,
-                cmp: 124,
-                realizedPL: 0,
-                exchange: "NASDAQ",
-                category: "Tech Growth",
-                purchaseDate: "2023-01-15"
-            }, {
-                id: "stock-default-2",
-                owner_id: ((It = e[0]) == null ? void 0 : It.id) || "",
-                symbol: "MSFT.OQ",
-                companyName: "Microsoft Corp",
-                isin: "US5949181045",
-                qty: 480,
-                avgCost: 312,
-                cmp: 410,
-                realizedPL: 0,
-                exchange: "NASDAQ",
-                category: "Tech Growth",
-                purchaseDate: "2023-03-20"
-            }, {
-                id: "stock-default-3",
-                owner_id: ((Jt = e[0]) == null ? void 0 : Jt.id) || "",
-                symbol: "TSLA.OQ",
-                companyName: "Tesla, Inc.",
-                isin: "US88160R1014",
-                qty: 210,
-                avgCost: 245,
-                cmp: 178,
-                realizedPL: 0,
-                exchange: "NASDAQ",
-                category: "Tech Growth",
-                purchaseDate: "2023-06-10"
-            }];
-            DB.set("stocks", sr), a(sr)
-        }
-    }, [i.length]), useEffect(() => {
         let vt = !1;
         const It = async () => {
             const sr = _t.current || [];
@@ -2594,7 +2549,7 @@ export const StocksSection = ({
             await DB.set("stocks", Vt), a(Vt), c(!1), h(null), s(d ? "Stock position updated successfully" : "Stock position added successfully", "success")
         };
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
             children: `
         body { background-color: #f8faf6; color: #191c1a; }
@@ -3630,74 +3585,7 @@ export const MFSection = ({
         goBack: dt
     } = useContext(SectionNavigationContext) || {}, [lt, ct] = useState(""), [pt, xt] = useState([]), [Nt, Ft] = useState(!1), [_t, Ot] = useState(!1), Mt = async (wt, zt) => {
         a(wt), await DB.set("mf", wt), s(`Successfully imported CAS: ${zt.imported} added, ${zt.updated} updated.`, "success")
-    }, Dt = [...e];
-    Dt.some(wt => wt.name.toLowerCase().includes("john")) || Dt.push({
-        id: "owner-john",
-        name: "John",
-        relationship: "Self"
-    }), Dt.some(wt => wt.name.toLowerCase().includes("sarah")) || Dt.push({
-        id: "owner-sarah",
-        name: "Sarah",
-        relationship: "Spouse"
-    }), Dt.some(wt => wt.name.toLowerCase().includes("bob")) || Dt.push({
-        id: "owner-bob",
-        name: "Bob",
-        relationship: "Child"
-    }), useEffect(() => {
-        var wt, zt, vt, It, Jt, sr;
-        if (i.length === 0) {
-            const Vt = [{
-                id: "mf-default-1",
-                owner_id: ((wt = Dt.find($t => $t.name.toLowerCase().includes("john"))) == null ? void 0 : wt.id) || ((zt = Dt[0]) == null ? void 0 : zt.id) || "",
-                folioNo: "9101234/56",
-                isin: "INF200K01LN0",
-                fundHouse: "Parag Parikh Mutual Fund",
-                schemeName: "Parag Parikh Flexi Cap Regular Growth",
-                costValue: 3e5,
-                unitBalance: 7747.674,
-                navDate: today(),
-                nav: 62.34,
-                marketValue: 483e3,
-                fundType: "Equity",
-                fundSubType: "Flexi Cap",
-                investmentType: "SIP",
-                yahooSymbol: "0P0000XVKY.BO"
-            }, {
-                id: "mf-default-2",
-                owner_id: ((vt = Dt.find($t => $t.name.toLowerCase().includes("sarah"))) == null ? void 0 : vt.id) || ((It = Dt[0]) == null ? void 0 : It.id) || "",
-                folioNo: "9107890/12",
-                isin: "INF179KB1MR7",
-                fundHouse: "HDFC Mutual Fund",
-                schemeName: "HDFC Mid-Cap Opportunities Regular Growth",
-                costValue: 195e3,
-                unitBalance: 2533.333,
-                navDate: today(),
-                nav: 112.5,
-                marketValue: 285e3,
-                fundType: "Equity",
-                fundSubType: "Mid Cap",
-                investmentType: "SIP",
-                yahooSymbol: "0P0000XVUT.BO"
-            }, {
-                id: "mf-default-3",
-                owner_id: ((Jt = Dt.find($t => $t.name.toLowerCase().includes("bob"))) == null ? void 0 : Jt.id) || ((sr = Dt[0]) == null ? void 0 : sr.id) || "",
-                folioNo: "9102468/10",
-                isin: "INF109K01LQ9",
-                fundHouse: "ICICI Prudential Mutual Fund",
-                schemeName: "ICICI Prudential Bluechip Regular Growth",
-                costValue: 241e3,
-                unitBalance: 3668.639,
-                navDate: today(),
-                nav: 84.5,
-                marketValue: 31e4,
-                fundType: "Equity",
-                fundSubType: "Large Cap",
-                investmentType: "SIP",
-                yahooSymbol: "0P0000XW01.BO"
-            }];
-            DB.set("mf", Vt), a(Vt)
-        }
-    }, [i.length]), useEffect(() => {
+    }, Dt = e; useEffect(() => {
         let wt = !1;
         const zt = async () => {
             const It = i || [];
@@ -3885,7 +3773,7 @@ export const MFSection = ({
             return vt.length >= 2 ? (vt[0][0] + vt[1][0]).toUpperCase() : wt.slice(0, 2).toUpperCase()
         };
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
             children: `
         body { background-color: #f7faf6; color: #181c1a; }
@@ -4995,7 +4883,9 @@ export const MFSection = ({
     owners: e,
     showToast: s
 }) => {
-    const [i, a] = useState(() => DB.get("retirals")), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
+    const [i, a] = useState(() => {
+        return DB.get("retirals") || [];
+    }), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
         owner_id: "",
         category: "EPF",
         trustEpfo: "",
@@ -5027,183 +4917,418 @@ export const MFSection = ({
             rt(ct), s("Numeric values should be positive ", "error");
             return
         }
-        const pt = d ? i.map(xt => xt.id === d.id ? {
+        const savedData = {
             ..._e,
+            currentAmount: Number(_e.currentAmount || 0),
+            roi: Number(_e.roi || 0)
+        };
+        const pt = d ? i.map(xt => xt.id === d.id ? {
+            ...savedData,
             id: d.id
         } : xt) : [...i, {
-            ..._e,
+            ...savedData,
             id: genId()
         }];
         DB.set("retirals", pt), a(pt), c(!1), h(null), rt([]), et(j), s("Retiral saved!", "success")
     }, nt = lt => {
         const ct = i.filter(pt => pt.id !== lt);
         DB.set("retirals", ct), a(ct), b(null), s("Record deleted", "success")
-    }, st = [{
-        key: "owner_id",
-        label: "Owner",
-        render: lt => jsxRuntimeExports.jsxs("span", {
-            className: "owner-chip",
-            children: [jsxRuntimeExports.jsx(Icon, {
-                name: "user",
-                size: 10
-            }), ownerName(lt, e)]
-        })
-    }, {
-        key: "category",
-        label: "Category",
-        render: lt => jsxRuntimeExports.jsx("span", {
-            className: "badge badge-gold",
-            children: lt
-        })
-    }, {
-        key: "trustEpfo",
-        label: "Trust / EPFO"
-    }, {
-        key: "currentAmount",
-        label: "Current Amount",
-        render: lt => jsxRuntimeExports.jsx("span", {
-            className: "mono",
-            style: {
-                color: theme.accentGreen
-            },
-            children: fmtCurr(lt)
-        })
-    }, {
-        key: "roi",
-        label: "ROI",
-        render: lt => jsxRuntimeExports.jsxs("span", {
-            className: "badge badge-blue",
-            children: [lt, "%"]
-        })
-    }], at = [{
-        key: "category",
-        label: "Category",
-        example: "EPF"
-    }, {
-        key: "trustEpfo",
-        label: "Trust / EPFO Name",
-        example: "EPFO Regional Office"
-    }, {
-        key: "currentAmount",
-        label: "Current Amount",
-        example: "850000"
-    }, {
-        key: "roi",
-        label: "ROI (%)",
-        example: "8.15"
-    }], dt = lt => {
-        const ct = [...i, ...lt];
-        DB.set("retirals", ct), a(ct), s(`${lt.length} retiral records imported!`, "success")
     };
-    return jsxRuntimeExports.jsxs(SectionWrap, {
-        title: "Retirals",
-        icon: "retire",
-        onAdd: () => {
-            h(null), et(j), rt([]), c(!0)
-        },
-        total: ot,
-        totalLabel: "Total Corpus",
-        importCfg: {
-            onImport: dt,
-            fields: at,
-            sectionName: "Retirals",
-            owners: e
-        },
-        children: [jsxRuntimeExports.jsx(DataTable, {
-            cols: st,
-            rows: i,
-            onEdit: lt => {
-                h(lt), et(lt), rt([]), c(!0)
-            },
-            onDelete: lt => b(lt)
-        }), o && jsxRuntimeExports.jsxs(Modal, {
-            title: d ? "Edit Retiral" : "Add Retiral",
-            onClose: () => {
-                c(!1), h(null), rt([])
-            },
-            children: [_.length > 0 && jsxRuntimeExports.jsx("div", {
-                style: {
-                    marginBottom: 16,
-                    padding: 12,
-                    background: theme.accentRed + "22",
-                    border: `1px solid ${theme.accentRed}44`,
-                    borderRadius: 8
-                },
-                children: _.map((lt, ct) => jsxRuntimeExports.jsxs("div", {
-                    style: {
-                        fontSize: 13,
-                        color: theme.accentRed,
-                        marginBottom: ct < _.length - 1 ? 4 : 0
-                    },
-                    children: ["• ", lt]
-                }, ct))
-            }), jsxRuntimeExports.jsxs("div", {
-                className: "form-grid form-grid-2",
-                children: [jsxRuntimeExports.jsx(Field, {
-                    label: "Owner",
-                    children: jsxRuntimeExports.jsx(OwnerSelect, {
-                        value: _e.owner_id,
-                        onChange: lt => tt("owner_id", lt),
-                        owners: e
+    const fmtIndian = (v) => "₹" + Math.round(Number(v || 0)).toLocaleString("en-IN");
+
+    const categoryStyles = {
+        EPF: { icon: "corporate_fare", iconBg: "bg-primary-fixed text-primary" },
+        VPF: { icon: "volunteer_activism", iconBg: "bg-secondary-container text-on-secondary-container" },
+        PPF: { icon: "account_balance", iconBg: "bg-tertiary-fixed text-on-tertiary-fixed-variant" },
+        NPS: { icon: "history_edu", iconBg: "bg-primary-fixed text-primary" },
+        Gratuity: { icon: "shield", iconBg: "bg-tertiary-fixed text-on-tertiary-fixed-variant" },
+        Superannuation: { icon: "savings", iconBg: "bg-secondary-container text-on-secondary-container" },
+        Other: { icon: "folder", iconBg: "bg-primary-fixed text-primary" }
+    };
+
+    const avgRoi = i.length > 0 ? (i.reduce((sum, item) => sum + Number(item.roi || 0), 0) / i.length) : 0;
+    const projected10 = ot * Math.pow(1 + (avgRoi / 100), 10);
+    const projected20 = ot * Math.pow(1 + (avgRoi / 100), 20);
+    const projected30 = ot * Math.pow(1 + (avgRoi / 100), 30);
+
+    const y0 = 90 - (ot / (projected30 || 1)) * 80;
+    const y10 = 90 - (projected10 / (projected30 || 1)) * 80;
+    const y20 = 90 - (projected20 / (projected30 || 1)) * 80;
+    const y30 = 10;
+
+    const pathD = `M 0 ${y0.toFixed(1)} Q 100 ${y10.toFixed(1)} 200 ${y20.toFixed(1)} T 400 ${y30.toFixed(1)}`;
+    const areaD = `${pathD} L 400 100 L 0 100 Z`;
+
+    const currentYear = new Date().getFullYear();
+
+    return jsxRuntimeExports.jsxs("div", {
+        className: "w-full px-4 py-8 pb-16 pt-24",
+        children: [
+            jsxRuntimeExports.jsxs("header", {
+                className: "flex justify-between items-end mb-12",
+                children: [
+                    jsxRuntimeExports.jsxs("div", {
+                        children: [
+                            jsxRuntimeExports.jsx("h1", {
+                                className: "text-headline-lg font-bold text-primary tracking-tight m-0 leading-tight",
+                                children: "Retirement Benefits"
+                            }),
+                            jsxRuntimeExports.jsx("p", {
+                                className: "text-body-lg text-on-surface-variant mt-2 m-0",
+                                children: "Strategic planning and long-term corpus orchestration."
+                            })
+                        ]
+                    }),
+                    jsxRuntimeExports.jsxs("button", {
+                        className: "bg-primary text-on-primary px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-primary/95 shadow-sm transition-all active:scale-95 border-none cursor-pointer",
+                        id: "add-retirement-btn",
+                        onClick: () => { h(null); et(j); rt([]); c(true); },
+                        children: [
+                            jsxRuntimeExports.jsx("span", {
+                                className: "material-symbols-outlined text-[20px]",
+                                children: "add"
+                            }),
+                            "Add Retirement Asset"
+                        ]
                     })
-                }), jsxRuntimeExports.jsx(Field, {
-                    label: "Category",
-                    children: jsxRuntimeExports.jsx("select", {
-                        value: _e.category,
-                        onChange: lt => tt("category", lt.target.value),
-                        children: ["EPF", "VPF", "PPF", "NPS", "Gratuity", "Superannuation", "Other"].map(lt => jsxRuntimeExports.jsx("option", {
-                            children: lt
-                        }, lt))
+                ]
+            }),
+            jsxRuntimeExports.jsxs("section", {
+                className: "space-y-8 mb-12",
+                children: [
+                    jsxRuntimeExports.jsxs("div", {
+                        className: "flex items-center justify-between",
+                        children: [
+                            jsxRuntimeExports.jsx("h2", {
+                                className: "text-headline-md font-bold text-on-surface m-0",
+                                children: "Asset Portfolio"
+                            }),
+                            jsxRuntimeExports.jsx("span", {
+                                className: "text-xs font-bold text-outline px-3 py-1 bg-surface-container-low rounded-full",
+                                children: `${i.length} ACCOUNT${i.length !== 1 ? "S" : ""} CONNECTED`
+                            })
+                        ]
+                    }),
+                    jsxRuntimeExports.jsx("div", {
+                        className: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6",
+                        children: i.map(item => {
+                            const style = categoryStyles[item.category] || categoryStyles.Other;
+                            return jsxRuntimeExports.jsxs("div", {
+                                className: "raised-card p-6 rounded-xl flex flex-col justify-between group hover:shadow-md transition-shadow relative",
+                                children: [
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "flex justify-between items-start mb-6",
+                                        children: [
+                                            jsxRuntimeExports.jsx("div", {
+                                                className: `p-2 rounded-lg ${style.iconBg} flex items-center justify-center w-10 h-10`,
+                                                children: jsxRuntimeExports.jsx("span", {
+                                                    className: "material-symbols-outlined",
+                                                    children: style.icon
+                                                })
+                                            }),
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "flex gap-2 opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("button", {
+                                                        onClick: (ev) => { ev.stopPropagation(); h(item); et(item); rt([]); c(true); },
+                                                        className: "text-primary hover:bg-primary-fixed p-1.5 rounded transition-colors border-none bg-transparent cursor-pointer flex items-center",
+                                                        title: "Edit Asset",
+                                                        children: jsxRuntimeExports.jsx("span", {
+                                                            className: "material-symbols-outlined text-[18px]",
+                                                            children: "edit"
+                                                        })
+                                                    }),
+                                                    jsxRuntimeExports.jsx("button", {
+                                                        onClick: (ev) => { ev.stopPropagation(); b(item); },
+                                                        className: "text-primary hover:bg-primary-fixed p-1.5 rounded transition-colors border-none bg-transparent cursor-pointer flex items-center",
+                                                        title: "Delete Asset",
+                                                        children: jsxRuntimeExports.jsx("span", {
+                                                            className: "material-symbols-outlined text-[18px]",
+                                                            children: "delete"
+                                                        })
+                                                    })
+                                                ]
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "mb-6",
+                                        children: [
+                                            jsxRuntimeExports.jsx("h3", {
+                                                className: "text-xs font-bold text-outline uppercase tracking-wider leading-none m-0",
+                                                children: item.trustEpfo
+                                            }),
+                                            jsxRuntimeExports.jsx("div", {
+                                                className: "text-headline-md font-numeric-data mt-2 font-bold text-primary",
+                                                children: fmtIndian(item.currentAmount)
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsx("div", {
+                                        className: "space-y-3 pt-4 border-t border-solid border-outline-variant/30",
+                                        children: jsxRuntimeExports.jsxs("div", {
+                                            className: "flex justify-between items-center",
+                                            children: [
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-xs text-on-surface-variant font-medium",
+                                                    children: "Interest Rate"
+                                                }),
+                                                jsxRuntimeExports.jsxs("span", {
+                                                    className: "text-sm font-bold text-primary",
+                                                    children: [Number(item.roi || 0).toFixed(2), "% p.a."]
+                                                })
+                                            ]
+                                        })
+                                    })
+                                ]
+                            }, item.id);
+                        })
                     })
-                }), jsxRuntimeExports.jsx(Field, {
-                    label: "Trust / EPFO Name",
-                    children: jsxRuntimeExports.jsx(NoNumbersInput, {
-                        value: _e.trustEpfo,
-                        onChange: lt => tt("trustEpfo", lt),
-                        placeholder: "Organization name"
-                    })
-                }), jsxRuntimeExports.jsx(Field, {
-                    label: "ROI (%)",
-                    children: jsxRuntimeExports.jsx(IndianNumberInput, {
-                        value: _e.roi,
-                        onChange: lt => tt("roi", lt),
-                        placeholder: "8.15"
-                    })
-                }), jsxRuntimeExports.jsx(Field, {
-                    label: "Current Amount (₹)",
-                    col: "1 / -1",
-                    children: jsxRuntimeExports.jsx(IndianNumberInput, {
-                        value: _e.currentAmount,
-                        onChange: lt => tt("currentAmount", lt),
-                        placeholder: "0.00"
-                    })
-                })]
-            }), jsxRuntimeExports.jsxs("div", {
-                style: {
-                    display: "flex",
-                    gap: 10,
-                    marginTop: 20,
-                    justifyContent: "flex-end"
-                },
-                children: [jsxRuntimeExports.jsx("button", {
-                    className: "btn btn-secondary",
-                    onClick: () => {
-                        c(!1), h(null)
-                    },
-                    children: "Cancel"
-                }), jsxRuntimeExports.jsxs("button", {
-                    className: "btn btn-primary",
-                    onClick: it,
-                    children: [jsxRuntimeExports.jsx(Icon, {
-                        name: "save"
-                    }), " Save"]
-                })]
-            })]
-        }), g && jsxRuntimeExports.jsx(ConfirmDialog, {
+                ]
+            }),
+            jsxRuntimeExports.jsx("section", {
+                className: "mb-12",
+                children: jsxRuntimeExports.jsxs("div", {
+                    className: "raised-card p-8 rounded-xl overflow-hidden relative min-h-[400px] flex flex-col",
+                    children: [
+                        jsxRuntimeExports.jsx("h2", {
+                            className: "text-headline-md font-bold text-on-surface mb-6 m-0",
+                            children: "Growth Projection (30Y)"
+                        }),
+                        jsxRuntimeExports.jsxs("div", {
+                            className: "flex-grow relative flex flex-col justify-end",
+                            children: [
+                                jsxRuntimeExports.jsx("div", {
+                                    className: "absolute inset-0 flex items-center justify-center opacity-10 pointer-events-none",
+                                    children: jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined text-[240px] text-primary",
+                                        children: "trending_up"
+                                    })
+                                }),
+                                jsxRuntimeExports.jsx("div", {
+                                    className: "relative w-full h-64 overflow-hidden",
+                                    children: jsxRuntimeExports.jsxs("svg", {
+                                        className: "w-full h-full",
+                                        preserveAspectRatio: "none",
+                                        viewBox: "0 0 400 100",
+                                        children: [
+                                            jsxRuntimeExports.jsx("path", {
+                                                d: areaD,
+                                                fill: "url(#gradient-green)"
+                                            }),
+                                            jsxRuntimeExports.jsx("defs", {
+                                                children: jsxRuntimeExports.jsxs("linearGradient", {
+                                                    id: "gradient-green",
+                                                    x1: "0",
+                                                    x2: "0",
+                                                    y1: "0",
+                                                    y2: "1",
+                                                    children: [
+                                                        jsxRuntimeExports.jsx("stop", {
+                                                            offset: "0%",
+                                                            stopColor: "#004532",
+                                                            stopOpacity: "0.2"
+                                                        }),
+                                                        jsxRuntimeExports.jsx("stop", {
+                                                            offset: "100%",
+                                                            stopColor: "#004532",
+                                                            stopOpacity: "0"
+                                                        })
+                                                    ]
+                                                })
+                                            }),
+                                            jsxRuntimeExports.jsx("path", {
+                                                d: pathD,
+                                                fill: "none",
+                                                stroke: "#004532",
+                                                strokeWidth: "3"
+                                            })
+                                        ]
+                                    })
+                                }),
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "relative z-10 flex justify-between text-xs font-bold text-outline pt-6",
+                                    children: [
+                                        jsxRuntimeExports.jsx("span", { children: currentYear }),
+                                        jsxRuntimeExports.jsx("span", { children: currentYear + 10 }),
+                                        jsxRuntimeExports.jsx("span", { children: currentYear + 20 }),
+                                        jsxRuntimeExports.jsx("span", { children: currentYear + 30 })
+                                    ]
+                                })
+                            ]
+                        })
+                    ]
+                })
+            }),
+        jsxRuntimeExports.jsxs("div", {
+            className: `fixed inset-0 z-[100] transition-opacity duration-300 ${o ? "visible pointer-events-auto" : "invisible pointer-events-none"}`,
+            children: [
+                jsxRuntimeExports.jsx("div", {
+                    className: `absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300 ${o ? "opacity-100" : "opacity-0"}`,
+                    onClick: () => { c(!1); h(null); rt([]); }
+                }),
+                jsxRuntimeExports.jsxs("aside", {
+                    className: `absolute right-0 top-0 h-full w-full max-w-xl bg-surface-bright shadow-2xl border-l border-solid border-outline-variant/30 transform transition-transform duration-300 ease-in-out overflow-y-auto ${o ? "translate-x-0" : "translate-x-full"}`,
+                    children: [
+                        jsxRuntimeExports.jsxs("div", {
+                            className: "p-8 border-b border-solid border-outline-variant/30 flex items-center justify-between bg-surface-container-low",
+                            children: [
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "flex flex-col",
+                                    children: [
+                                        jsxRuntimeExports.jsx("h2", {
+                                            className: "text-headline-md font-bold text-primary m-0",
+                                            children: d ? "Edit Retirement Asset" : "Add Retirement Asset"
+                                        }),
+                                        jsxRuntimeExports.jsx("p", {
+                                            className: "text-xs text-on-surface-variant m-0 mt-1",
+                                            children: "Strategically orchestrate your long-term corpus"
+                                        })
+                                    ]
+                                }),
+                                jsxRuntimeExports.jsx("button", {
+                                    type: "button",
+                                    className: "p-2 hover:bg-surface-container-highest rounded-full transition-colors border-none bg-transparent cursor-pointer flex items-center",
+                                    onClick: () => { c(!1); h(null); rt([]); },
+                                    children: jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined",
+                                        children: "close"
+                                    })
+                                })
+                            ]
+                        }),
+                        jsxRuntimeExports.jsx("div", {
+                            className: "p-8",
+                            children: jsxRuntimeExports.jsxs("form", {
+                                className: "flex flex-col gap-8",
+                                onSubmit: (event) => { event.preventDefault(); it(); },
+                                children: [
+                                    _.length > 0 && jsxRuntimeExports.jsx("div", {
+                                        className: "p-4 bg-error-container border border-solid border-error/20 rounded-lg",
+                                        children: _.map((err, idx) => jsxRuntimeExports.jsxs("div", {
+                                            className: "text-[13px] text-error",
+                                            children: ["• ", err]
+                                        }, idx))
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "grid grid-cols-1 gap-6",
+                                        children: [
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "flex flex-col gap-2",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("label", {
+                                                        className: "text-xs font-bold text-on-surface-variant uppercase tracking-wider",
+                                                        children: "Owner / Holder *"
+                                                    }),
+                                                    jsxRuntimeExports.jsx(OwnerSelect, {
+                                                        value: _e.owner_id,
+                                                        onChange: val => tt("owner_id", val),
+                                                        owners: e
+                                                    })
+                                                ]
+                                            }),
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "flex flex-col gap-2",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("label", {
+                                                        className: "text-xs font-bold text-on-surface-variant uppercase tracking-wider",
+                                                        children: "Asset Type *"
+                                                    }),
+                                                    jsxRuntimeExports.jsxs("select", {
+                                                        value: _e.category,
+                                                        onChange: lt => tt("category", lt.target.value),
+                                                        className: "bg-white border border-solid border-outline-variant rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236f7973%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:20px_20px] bg-[right_1rem_center] bg-no-repeat",
+                                                        required: !0,
+                                                        children: ["EPF", "VPF", "PPF", "NPS", "Gratuity", "Superannuation", "Other"].map(lt => jsxRuntimeExports.jsx("option", {
+                                                            value: lt,
+                                                            children: lt === "EPF" ? "Corporate EPF" : lt === "VPF" ? "Voluntary Fund (VPF)" : lt === "PPF" ? "Public Provident Fund" : lt === "NPS" ? "Pension System (NPS)" : lt
+                                                        }, lt))
+                                                    })
+                                                ]
+                                            }),
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "flex flex-col gap-2",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("label", {
+                                                        className: "text-xs font-bold text-on-surface-variant uppercase tracking-wider",
+                                                        children: "Account Name / Provider *"
+                                                    }),
+                                                    jsxRuntimeExports.jsx(NoNumbersInput, {
+                                                        value: _e.trustEpfo,
+                                                        onChange: val => tt("trustEpfo", val),
+                                                        placeholder: "e.g., EPFO North Zone",
+                                                        className: "bg-white border border-solid border-outline-variant rounded-lg px-4 py-3 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                                                    })
+                                                ]
+                                            }),
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "grid grid-cols-2 gap-4",
+                                                children: [
+                                                    jsxRuntimeExports.jsxs("div", {
+                                                        className: "flex flex-col gap-2",
+                                                        children: [
+                                                            jsxRuntimeExports.jsx("label", {
+                                                                className: "text-xs font-bold text-on-surface-variant uppercase tracking-wider",
+                                                                children: "Current Balance (₹) *"
+                                                            }),
+                                                            jsxRuntimeExports.jsx(IndianNumberInput, {
+                                                                value: _e.currentAmount,
+                                                                onChange: val => tt("currentAmount", val),
+                                                                placeholder: "0.00"
+                                                            })
+                                                        ]
+                                                    }),
+                                                    jsxRuntimeExports.jsxs("div", {
+                                                        className: "flex flex-col gap-2",
+                                                        children: [
+                                                            jsxRuntimeExports.jsx("label", {
+                                                                className: "text-xs font-bold text-on-surface-variant uppercase tracking-wider",
+                                                                children: "Interest Rate (%) *"
+                                                            }),
+                                                            jsxRuntimeExports.jsx(IndianNumberInput, {
+                                                                value: _e.roi,
+                                                                onChange: val => tt("roi", val),
+                                                                placeholder: "8.15"
+                                                            })
+                                                        ]
+                                                    })
+                                                ]
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsx("p", {
+                                        className: "text-xs text-outline italic m-0",
+                                        children: "* Required fields for retirement projection"
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "flex items-center gap-4 pt-4 border-t border-solid border-outline-variant/30",
+                                        children: [
+                                            jsxRuntimeExports.jsx("button", {
+                                                className: "flex-1 py-3 rounded-lg border border-solid border-outline-variant text-on-surface font-semibold hover:bg-surface-container transition-all bg-transparent cursor-pointer",
+                                                onClick: () => { c(!1); h(null); rt([]); },
+                                                type: "button",
+                                                children: "Cancel"
+                                            }),
+                                            jsxRuntimeExports.jsx("button", {
+                                                className: "flex-1 py-3 rounded-lg bg-primary text-on-primary font-semibold hover:bg-primary-container transition-all shadow-md border-none cursor-pointer",
+                                                type: "submit",
+                                                children: "Save Asset"
+                                            })
+                                        ]
+                                    })
+                                ]
+                            })
+                        })
+                    ]
+                })
+            ]
+        }),
+        g && jsxRuntimeExports.jsx(ConfirmDialog, {
             msg: "Delete this retiral?",
             onConfirm: () => nt(g),
             onCancel: () => b(null)
-        })]
+        })
+    ]
     })
 };
 
@@ -5744,62 +5869,7 @@ export const PropertySection = ({
     };
 
     const [i, a] = useState(() => {
-        let Bt = DB.get("loans");
-        const needsINRReset = Bt && Bt.some(loan => Number(loan.principal) < 2000000);
-        if (!Bt || Bt.length === 0 || needsINRReset) {
-            const nr = e && e.length > 0 ? e[0].id : "default";
-            Bt = [{
-                id: "loan-1",
-                owner_id: nr,
-                loanType: "Commercial Mortgage",
-                lender: "JP Morgan Chase",
-                accountNo: "**** 8291",
-                principal: 10000000,
-                outstanding: 8400000,
-                rate: 8.25,
-                emi: 64500,
-                startDate: "2022-01-12",
-                endDate: "2036-01-12",
-                tenure: 168,
-                purpose: "Real Estate",
-                assetLink: "Manhattan Penthouse",
-                coApplicant: "Eleanor Sterling (Spouse)"
-            }, {
-                id: "loan-2",
-                owner_id: nr,
-                loanType: "Luxury Vehicle Loan",
-                lender: "Bank of America",
-                accountNo: "**** 4402",
-                principal: 1200000,
-                outstanding: 724000,
-                rate: 7.9,
-                emi: 21000,
-                startDate: "2023-10-05",
-                endDate: "2026-06-05",
-                tenure: 32,
-                purpose: "Purchase",
-                assetLink: "Tesla Model S Plaid",
-                coApplicant: "Sterling J."
-            }, {
-                id: "loan-3",
-                owner_id: nr,
-                loanType: "Business Expansion Loan",
-                lender: "Silicon Valley Bank",
-                accountNo: "**** 9823",
-                principal: 3800000,
-                outstanding: 3276000,
-                rate: 9.5,
-                emi: 35000,
-                startDate: "2024-03-01",
-                endDate: "2034-03-01",
-                tenure: 120,
-                purpose: "Business Expansion",
-                assetLink: "HQ Office Expansion",
-                coApplicant: "Sterling J."
-            }];
-            DB.set("loans", Bt);
-        }
-        return Bt;
+        return DB.get("loans") || [];
     }), [o, c] = useState(!1), [d, h] = useState(!1), [g, b] = useState(null), [_, rt] = useState(null), [j, _e] = useState([]), [et, tt] = useState({
         "loan-1": !0,
         "loan-2": !0,
@@ -7561,79 +7631,7 @@ export const InsuranceSection = ({
         endDate: "",
         nominee: ""
     }, [it, nt] = useState(ot), [st, at] = useState({});
-    useEffect(() => {
-        var vt;
-        if (!i || i.length === 0) {
-            const It = ((vt = e[0]) == null ? void 0 : vt.id) || "owner-1",
-                Jt = [{
-                    id: "seed-allianz",
-                    owner_id: It,
-                    insurer: "Allianz Global",
-                    type: "Term Life",
-                    planName: "Allianz Elite Plan",
-                    policyNo: "POL-9821-AZ",
-                    sumAssured: 5e6,
-                    premium: 12400,
-                    premiumFreq: "Annual",
-                    startDate: "2024-10-12",
-                    endDate: "2044-10-12",
-                    nominee: "Sarah Jenkins"
-                }, {
-                    id: "seed-axa",
-                    owner_id: It,
-                    insurer: "AXA Partners",
-                    type: "Health Care",
-                    planName: "AXA Executive Care",
-                    policyNo: "POL-4401-AX",
-                    sumAssured: 15e5,
-                    premium: 8200,
-                    premiumFreq: "Annual",
-                    startDate: "2025-01-20",
-                    endDate: "2035-01-20",
-                    nominee: "James Jenkins"
-                }, {
-                    id: "seed-prudential",
-                    owner_id: It,
-                    insurer: "Prudential Assurance",
-                    type: "Property",
-                    planName: "Prudential Estate",
-                    policyNo: "POL-7729-PR",
-                    sumAssured: 425e4,
-                    premium: 15500,
-                    premiumFreq: "Annual",
-                    startDate: "2025-05-15",
-                    endDate: "2045-05-15",
-                    nominee: "Estate Trust"
-                }, {
-                    id: "seed-metlife",
-                    owner_id: It,
-                    insurer: "MetLife Inc",
-                    type: "Universal Life",
-                    planName: "MetLife Prestige",
-                    policyNo: "POL-1192-ML",
-                    sumAssured: 21e5,
-                    premium: 6400,
-                    premiumFreq: "Annual",
-                    startDate: "2024-08-28",
-                    endDate: "2039-08-28",
-                    nominee: "Sarah Jenkins"
-                }, {
-                    id: "seed-auto",
-                    owner_id: It,
-                    insurer: "Liberty Mutual",
-                    type: "Asset Policy",
-                    planName: "Auto Fleet Policy",
-                    policyNo: "POL-0038-LM",
-                    sumAssured: 8e5,
-                    premium: 4200,
-                    premiumFreq: "Annual",
-                    startDate: "2024-11-30",
-                    endDate: "2029-11-30",
-                    nominee: "Estate Trust"
-                }];
-            DB.set("insurance", Jt), a(Jt)
-        }
-    }, [i, e]);
+
     const dt = (vt, It) => nt(Jt => ({
             ...Jt,
             [vt]: It
@@ -7855,7 +7853,7 @@ export const InsuranceSection = ({
             year: "numeric"
         }) : "—";
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8",
+        className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
             children: `
         .glass-card {
@@ -9305,7 +9303,7 @@ export const RetirementSection = () => {
             })
         };
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         style: {
             display: "flex",
             flexDirection: "column",
@@ -10336,7 +10334,7 @@ export const SettingsSection = ({
         e("All data cleared. Refreshing...", "success"), setTimeout(() => window.location.reload(), 1500)
     };
     return jsxRuntimeExports.jsxs("div", {
-        className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
+        className: "w-full px-4 py-8",
         style: {
             display: "flex",
             flexDirection: "column",
