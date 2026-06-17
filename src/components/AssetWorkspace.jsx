@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { theme } from '../utils/constants';
-import { daysUntil } from '../utils/formatters';
+import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
 import { DB } from '../utils/db';
 import { ownerName } from './SharedComponents';
 
@@ -14,7 +14,33 @@ const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
   return showSymbol ? `₹${formatted}` : formatted;
 };
 
-
+const getNextEmiDueDate = (startDateStr) => {
+  if (!startDateStr) return null;
+  const start = new Date(startDateStr);
+  if (isNaN(start.getTime())) return null;
+  
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  const dueDay = start.getDate();
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  
+  let dueDayConstrained = Math.min(dueDay, new Date(year, month + 1, 0).getDate());
+  let dueDate = new Date(year, month, dueDayConstrained);
+  dueDate.setHours(0,0,0,0);
+  
+  if (dueDate < today) {
+    const nextMonth = month + 1;
+    dueDayConstrained = Math.min(dueDay, new Date(year, nextMonth + 1, 0).getDate());
+    dueDate = new Date(year, nextMonth, dueDayConstrained);
+    dueDate.setHours(0,0,0,0);
+  }
+  
+  const y = dueDate.getFullYear();
+  const m = String(dueDate.getMonth() + 1).padStart(2, '0');
+  const d = String(dueDate.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 
 const sumRows = (rows, getter) => rows.reduce((total, row) => total + Number(getter(row) || 0), 0);
 
@@ -155,6 +181,92 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       ltvRatio
     };
   }, [filteredData, liveOffsets, hasRealData, selectedOwner]);
+
+  const fdActionItems = useMemo(() => {
+    return (filteredData.fd || [])
+      .map(fd => {
+        const daysLeft = daysUntil(fd.maturityDate);
+        return {
+          id: fd.id,
+          type: 'fd',
+          title: fd.bankName || 'Fixed Deposit',
+          identifier: fd.fdNo || fd.id,
+          daysLeft,
+          amountText: `Principal: ${formatIndianCurrency(fd.principal)}` + 
+            (Number(fd.maturityAmt) > Number(fd.principal) 
+              ? ` + ${formatIndianCurrency(Number(fd.maturityAmt) - Number(fd.principal))} Interest` 
+              : ''),
+          actionLabel: 'Auto-Renew',
+          section: 'fd',
+          dateText: daysLeft === 0 ? 'Matures Today' : daysLeft < 0 ? `Matured (${Math.abs(daysLeft)}d ago)` : `Maturity: ${daysLeft} Days`,
+          borderColor: '#002d1f',
+          bulletColor: 'bg-[#002d1f]',
+          labelColor: 'text-[#002d1f]',
+          icon: 'refresh'
+        };
+      })
+      .filter(item => item.daysLeft !== null && !isNaN(item.daysLeft) && item.daysLeft <= 90);
+  }, [filteredData.fd]);
+
+  const loanActionItems = useMemo(() => {
+    return (filteredData.loans || [])
+      .map(loan => {
+        const dueDateStr = getNextEmiDueDate(loan.startDate);
+        const daysLeft = dueDateStr ? daysUntil(dueDateStr) : null;
+        const formattedDate = dueDateStr ? new Date(dueDateStr).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : '';
+        
+        return {
+          id: loan.id,
+          type: 'loan',
+          title: loan.loanType || 'Loan',
+          identifier: loan.lender || 'Credit Line',
+          daysLeft,
+          amountText: `Amount Due: ${formatIndianCurrency(loan.emi, true, 2)}`,
+          actionLabel: 'Manage Loan',
+          section: 'loans',
+          dateText: daysLeft === 0 ? 'Due Today' : `Due: ${formattedDate} (${daysLeft}d)`,
+          borderColor: '#ba1a1a',
+          bulletColor: 'bg-[#ba1a1a]',
+          labelColor: 'text-[#ba1a1a]',
+          icon: 'credit_card',
+          hasAutoPay: true
+        };
+      })
+      .filter(item => item.daysLeft !== null && !isNaN(item.daysLeft) && item.daysLeft <= 15);
+  }, [filteredData.loans]);
+
+  const insuranceActionItems = useMemo(() => {
+    return (filteredData.insurance || [])
+      .map(ins => {
+        const nextPremiumDate = calcNextPremiumDate(ins.startDate, ins.premiumFreq) || ins.startDate;
+        const daysLeft = nextPremiumDate ? daysUntil(nextPremiumDate) : null;
+        const formattedDate = nextPremiumDate ? new Date(nextPremiumDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : '';
+        
+        return {
+          id: ins.id,
+          type: 'insurance',
+          title: ins.planName || ins.insurer || 'Insurance Policy',
+          identifier: ins.insurer || 'Insurance',
+          daysLeft,
+          amountText: `Premium: ${formatIndianCurrency(ins.premium, true, 2)}`,
+          actionLabel: 'Pay Premium Now',
+          section: 'insurance',
+          dateText: daysLeft === 0 ? 'Premium Due Today' : `Renewal: ${formattedDate} (${daysLeft}d)`,
+          borderColor: '#725c00',
+          bulletColor: 'bg-[#725c00]',
+          labelColor: 'text-[#725c00]',
+          icon: 'credit_card'
+        };
+      })
+      .filter(item => item.daysLeft !== null && !isNaN(item.daysLeft) && item.daysLeft <= 30);
+  }, [filteredData.insurance]);
+
+  const actionRequiredItems = useMemo(() => {
+    const combined = [...fdActionItems, ...loanActionItems, ...insuranceActionItems];
+    return combined
+      .filter(item => item.daysLeft !== null && !isNaN(item.daysLeft))
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+  }, [fdActionItems, loanActionItems, insuranceActionItems]);
 
   const navigate = (section) => {
     if (typeof onNavigateToSection === 'function') {
@@ -556,51 +668,49 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </h2>
 
                 <div className="space-y-6">
-                  
-                  {/* FD Maturity */}
-                  <div className="relative pl-6 border-l-4 border-[#002d1f] group">
-                    <div className="absolute -left-[10px] top-0 w-4 h-4 bg-[#002d1f] rounded-full border-4 border-white group-hover:scale-125 transition-transform" />
-                    <p className="text-[10px] text-[#002d1f] uppercase tracking-wider font-extrabold mb-1">Maturity: 12 Days</p>
-                    <h4 className="font-bold text-[#191c1a] text-sm">Chase Fixed Deposit #9021</h4>
-                    <p className="text-xs text-[#404944] mt-1">Principal: {formatIndianCurrency(50000)} + {formatIndianCurrency(2400)} Interest</p>
-                    <button 
-                      onClick={() => navigate('fd')}
-                      className="btn-glow mt-3 px-4 py-2 border-2 border-[#002d1f] text-[#002d1f] rounded-lg text-xs font-bold flex items-center gap-2 hover:bg-[#b3efd4]/10 active:scale-95 transition-all"
-                    >
-                      Auto-Renew
-                      <span className="material-symbols-outlined text-[16px]">refresh</span>
-                    </button>
-                  </div>
-
-                  {/* Loan Due */}
-                  <div className="relative pl-6 border-l-4 border-[#ba1a1a] group">
-                    <div className="absolute -left-[10px] top-0 w-4 h-4 bg-[#ba1a1a] rounded-full border-4 border-white group-hover:scale-125 transition-transform" />
-                    <p className="text-[10px] text-[#ba1a1a] uppercase tracking-wider font-extrabold mb-1">Due: Oct 15</p>
-                    <h4 className="font-bold text-[#191c1a] text-sm">Mortgage EMI (HDFC)</h4>
-                    <p className="text-xs text-[#404944] mt-1">Amount Due: {formatIndianCurrency(3450, true, 2)}</p>
-                    <div className="mt-3 flex">
-                      <span className="bg-[#f2f4f1] text-[#404944] px-3 py-1 rounded-full text-[10px] font-bold flex items-center gap-1.5 border border-[#bfc9c2]/50">
-                        <span className="material-symbols-outlined text-[14px] text-[#002d1f]">check_circle</span>
-                        Auto-pay Scheduled
-                      </span>
+                  {actionRequiredItems.slice(0, 5).map((item) => (
+                    <div key={`${item.type}-${item.id}`} className="relative pl-6 border-l-4 group" style={{ borderColor: item.borderColor }}>
+                      <div 
+                        className={`absolute -left-[10px] top-0 w-4 h-4 rounded-full border-4 border-white group-hover:scale-125 transition-transform ${item.bulletColor}`} 
+                      />
+                      <p className={`text-[10px] uppercase tracking-wider font-extrabold mb-1 ${item.labelColor}`}>
+                        {item.dateText}
+                      </p>
+                      <h4 className="font-bold text-[#191c1a] text-sm">{item.title}</h4>
+                      <p className="text-xs text-[#404944] mt-1">{item.amountText}</p>
+                      
+                      {item.type === 'loan' ? (
+                        <div className="mt-3 flex">
+                          <span className="bg-[#f2f4f1] text-[#404944] px-3 py-1 rounded-full text-[10px] font-bold flex items-center gap-1.5 border border-[#bfc9c2]/50">
+                            <span className="material-symbols-outlined text-[14px] text-[#002d1f]">check_circle</span>
+                            Auto-pay Scheduled
+                          </span>
+                        </div>
+                      ) : (
+                        <button 
+                          onClick={() => navigate(item.section)}
+                          className={`mt-3 px-4 py-2 border-2 rounded-lg text-xs font-bold flex items-center gap-2 active:scale-95 transition-all ${
+                            item.type === 'fd' 
+                              ? 'btn-glow border-[#002d1f] text-[#002d1f] hover:bg-[#b3efd4]/10' 
+                              : 'btn-glow-gold border-[#725c00] text-[#725c00] hover:bg-[#fcdd7c]/20'
+                          }`}
+                        >
+                          {item.actionLabel}
+                          <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+                        </button>
+                      )}
                     </div>
-                  </div>
+                  ))}
 
-                  {/* Allianz Renewal */}
-                  <div className="relative pl-6 border-l-4 border-[#725c00] group">
-                    <div className="absolute -left-[10px] top-0 w-4 h-4 bg-[#725c00] rounded-full border-4 border-white group-hover:scale-125 transition-transform" />
-                    <p className="text-[10px] text-[#725c00] uppercase tracking-wider font-extrabold mb-1">Renewal: Oct 28</p>
-                    <h4 className="font-bold text-[#191c1a] text-sm">Allianz Health Premium</h4>
-                    <p className="text-xs text-[#404944] mt-1">Premium: {formatIndianCurrency(1200, true, 2)}</p>
-                    <button 
-                      onClick={() => navigate('insurance')}
-                      className="btn-glow-gold mt-3 px-4 py-2 border-2 border-[#725c00] text-[#725c00] rounded-lg text-xs font-bold flex items-center gap-2 hover:bg-[#fcdd7c]/20 active:scale-95 transition-all"
-                    >
-                      Pay Premium Now
-                      <span className="material-symbols-outlined text-[16px]">credit_card</span>
-                    </button>
-                  </div>
-
+                  {actionRequiredItems.length === 0 && (
+                    <div className="flex flex-col items-center justify-center py-8 px-4 text-center rounded-xl bg-[#b3efd4]/5 border border-[#b3efd4]/20">
+                      <span className="material-symbols-outlined text-[#002d1f] text-4xl mb-3 animate-pulse">
+                        verified
+                      </span>
+                      <h4 className="font-bold text-[#002d1f] text-sm">All Systems Nominal</h4>
+                      <p className="text-xs text-[#404944] mt-1">No urgent actions required. Your portfolio is fully optimized.</p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Quick Commands */}
