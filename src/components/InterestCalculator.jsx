@@ -914,7 +914,7 @@ export default function InterestCalculator() {
   };
 
   return (
-    <div className="dashboard-page" style={{ position: 'relative', color: '#181c1a' }}>
+    <div className="w-full px-4 md:px-8 py-6 text-[#181c1a] font-sans antialiased">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
         @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap');
@@ -975,17 +975,13 @@ export default function InterestCalculator() {
         }
       `}</style>
 
-      <section className="dashboard-section" style={{ marginTop: 28, marginBottom: 48, textAlign: 'center' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, borderRadius: 12, background: 'rgba(6, 95, 70, 0.1)', color: '#065f46', marginBottom: 18 }}>
-          <span className="material-symbols-outlined" style={{ fontSize: 26 }}>terminal</span>
+      {/* Hero Header */}
+      <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Financial Intelligence Engine</h1>
+          <p className="text-sm text-[#404944] mt-1">{modeResult.subtitle}</p>
         </div>
-        <h1 style={{ fontSize: 42, lineHeight: 1.08, fontWeight: 700, color: '#065f46', letterSpacing: '-0.03em', marginBottom: 8 }}>
-          Financial Intelligence Engine
-        </h1>
-        <p style={{ fontSize: 16, lineHeight: 1.7, color: '#3f4944', maxWidth: 640, margin: '0 auto' }}>
-          {modeResult.subtitle}
-        </p>
-      </section>
+      </header>
 
       <section style={{ marginBottom: 48 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 2, padding: 4, borderRadius: 12, background: '#ecefeb' }}>

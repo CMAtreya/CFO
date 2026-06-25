@@ -123,7 +123,7 @@ export const Field = ({ label, children, col }) => (
 );
 
 // ─── Indian Number Input ──────────────────────────────────────────────────────
-export const IndianNumberInput = ({ value, onChange, placeholder, style, disabled }) => {
+export const IndianNumberInput = ({ value, onChange, placeholder, className, style, disabled }) => {
   const ref = useRef(null);
   const [display, setDisplay] = useState(formatIndianNumber(value));
 
@@ -184,6 +184,7 @@ export const IndianNumberInput = ({ value, onChange, placeholder, style, disable
       value={display}
       onChange={handleChange}
       placeholder={placeholder}
+      className={className}
       style={style}
       disabled={disabled}
     />
@@ -521,8 +522,8 @@ export const ExcelImportBtn = ({ onImport, fields, sectionName, owners, existing
 };
 
 // ─── Owner Select ──────────────────────────────────────────────────────────────
-export const OwnerSelect = ({ value, onChange, owners }) => (
-  <select value={value} onChange={e => onChange(e.target.value)}>
+export const OwnerSelect = ({ value, onChange, owners, className, style }) => (
+  <select value={value} onChange={e => onChange(e.target.value)} className={className} style={style}>
     <option value="">Select owner…</option>
     {owners.map(o => (
       <option key={o.id} value={o.id}>{o.name} ({o.relationship})</option>

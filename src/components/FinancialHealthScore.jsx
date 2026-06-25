@@ -70,58 +70,50 @@ function trendPath(values, width = 640, height = 220) {
 function MetricCard({ title, value, maxValue, insight, trend, color, positive, onClick }) {
   const pct = clamp((value / maxValue) * 100, 0, 100);
   return (
-    <article onClick={onClick} style={{
-      background: `linear-gradient(180deg, rgba(255,255,255,0.98), rgba(247,250,255,0.96))`,
-      border: '1px solid rgba(214,223,236,0.95)',
-      borderRadius: 18,
-      padding: 18,
-      display: 'grid',
-      gap: 14,
-      minHeight: 212,
-      cursor: 'pointer',
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+    <article 
+      onClick={onClick} 
+      className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[212px] cursor-pointer"
+    >
+      <div className="flex justify-between items-start gap-12">
         <div>
-          <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: theme.textMuted, marginBottom: 6 }}>{title}</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: theme.text }}>{value} / {maxValue}</div>
+          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">{title}</p>
+          <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">{value} / {maxValue}</h3>
         </div>
-        <div style={{ color: positive ? palette.emerald : palette.error, fontSize: 12, fontWeight: 700, textTransform: 'uppercase' }}>{positive ? '+ Strong' : 'Risk'}</div>
+        <div className={`text-[10px] font-bold uppercase ${positive ? 'text-[#1b6b51]' : 'text-[#ba1a1a]'}`}>
+          {positive ? '+ Strong' : 'Risk'}
+        </div>
       </div>
 
-      <div style={{ height: 8, borderRadius: 999, background: theme.surfaceAlt, overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 999, background: `linear-gradient(90deg, ${color} 0%, rgba(255,255,255,0.28) 100%)`, transition: 'width 800ms ease' }} />
+      <div className="h-2 rounded-full bg-[#ecefeb] overflow-hidden my-3">
+        <div 
+          className="h-full rounded-full transition-all duration-500" 
+          style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${color} 0%, rgba(27,107,81,0.3) 100%)` }} 
+        />
       </div>
 
-      <svg viewBox="0 0 120 34" style={{ width: '100%', height: 34 }}>
+      <svg viewBox="0 0 120 34" className="w-full h-8 my-2">
         <path d={sparklinePath(trend)} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" opacity="0.95" />
       </svg>
 
-      <p style={{ fontSize: 13, lineHeight: 1.7, color: theme.textMuted }}>{insight}</p>
+      <p className="text-[#404944] text-xs leading-relaxed mt-2">{insight}</p>
     </article>
   );
 }
 
 function RecommendationCard({ title, detail, points, priority, impact, cta, color }) {
   return (
-    <article style={{
-      background: `linear-gradient(180deg, rgba(255,255,255,0.96), rgba(247,250,255,0.96))`,
-      border: '1px solid rgba(214,223,236,0.95)',
-      borderRadius: 18,
-      padding: 18,
-      display: 'grid',
-      gap: 10,
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
+    <article className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col gap-2">
+      <div className="flex justify-between gap-12 items-start">
         <div>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.12em', color: theme.textMuted, marginBottom: 6 }}>Priority: {priority}</div>
-          <h4 style={{ fontSize: 18, color: theme.text, marginBottom: 6 }}>{title}</h4>
+          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Priority: {priority}</p>
+          <h4 className="text-sm font-bold text-[#191c1a]">{title}</h4>
         </div>
-        <div style={{ color, fontSize: 13, fontWeight: 700 }}>+{points} pts</div>
+        <div className="text-xs font-bold text-[#002d1f]">+{points} pts</div>
       </div>
-      <p style={{ color: theme.textMuted, fontSize: 13, lineHeight: 1.7 }}>{detail}</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <span className="badge" style={{ background: `${color}18`, color }}>{impact}</span>
-        <button className="btn btn-secondary btn-sm">{cta}</button>
+      <p className="text-[#404944] text-xs leading-relaxed">{detail}</p>
+      <div className="flex gap-2 flex-wrap items-center mt-2">
+        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase" style={{ background: `${color}18`, color }}>{impact}</span>
+        <button type="button" className="px-2 py-1 bg-[#f1f4f0] border-none rounded text-[#002d1f] font-bold text-[10px] hover:bg-[#ecefeb] transition-colors">{cta}</button>
       </div>
     </article>
   );
@@ -413,280 +405,246 @@ export default function FinancialHealthScore({ owners = [], compact = false }) {
   const dashOffset = circumference * (1 - animatedScore / 100);
   const status = getStatus(scoreData.total);
   const fullTrendPath = trendPath(scoreData.monthlyTrend);
-
-  const hero = (
-    <section style={{
-      background: 'linear-gradient(135deg, rgba(20,26,28,0.98), rgba(10,12,14,0.98))',
-      border: '1px solid rgba(142,145,146,0.18)',
-      borderRadius: 28,
-      padding: compact ? 24 : 28,
-      boxShadow: '0 30px 80px rgba(0,0,0,0.35)',
-      display: 'grid',
-      gridTemplateColumns: compact ? 'minmax(0, 1fr) 280px' : 'minmax(0, 1.3fr) 300px',
-      gap: 24,
-      alignItems: 'center',
-    }}>
-      <div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 999, border: '1px solid rgba(142,145,146,0.18)', color: palette.silver, background: 'rgba(255,255,255,0.02)', fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 700, marginBottom: 16 }}>
-          Financial Health Score
-        </div>
-        <h2 className="page-title" style={{ fontSize: compact ? 28 : 34, marginBottom: 10 }}>
-          Wealth intelligence for disciplined private capital.
-        </h2>
-        <p className="page-subtitle" style={{ maxWidth: 760, marginBottom: 18 }}>
-          A premium family office score built from allocation quality, liquidity depth, retirement preparedness, income stability, diversification, and leverage discipline.
-        </p>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <span className="badge badge-gold">Status: {status.label}</span>
-          <span className="badge" style={{ background: `${palette.blue}18`, color: palette.blue }}>Yearly progress: {scoreData.yearlyGrowth > 0 ? '+' : ''}{scoreData.yearlyGrowth} pts</span>
-          <span className="badge" style={{ background: `${palette.emerald}18`, color: palette.emerald }}>Projected: {scoreData.projectedFutureScore}/100</span>
-          {scoreData.interestProjection?.projectedValue && (
-            <span className="badge" style={{ background: `${palette.gold}18`, color: palette.gold }}>
-              Interest Calc: {fmtCurr(scoreData.interestProjection.projectedValue, true)}
+  return (
+    <>
+      <div className="w-full px-4 md:px-8 py-6 flex flex-col gap-8">
+        
+        {/* Hero Header Section */}
+        <section className="bg-[#002d1f] text-white rounded-xl p-6 md:p-8 shadow-md flex flex-col lg:flex-row justify-between items-center gap-6">
+          <div className="flex-1">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/20 text-[#b3efd4] bg-white/5 text-[9px] font-black uppercase tracking-widest mb-4">
+              Financial Health Score
             </span>
-          )}
-        </div>
-      </div>
-
-      <div style={{ display: 'grid', placeItems: 'center' }}>
-        <div style={{ position: 'relative', width: scoreRingSize, height: scoreRingSize, filter: `drop-shadow(0 0 18px ${status.color}22)` }}>
-          <svg width={scoreRingSize} height={scoreRingSize} viewBox={`0 0 ${scoreRingSize} ${scoreRingSize}`}>
-            <defs>
-              <linearGradient id="health-ring" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor={status.color} />
-                <stop offset="100%" stopColor={palette.silver} />
-              </linearGradient>
-            </defs>
-            <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="16" />
-            <circle
-              cx="100"
-              cy="100"
-              r="82"
-              fill="none"
-              stroke="url(#health-ring)"
-              strokeWidth="16"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              transform="rotate(-90 100 100)"
-              style={{ transition: 'stroke-dashoffset 900ms ease' }}
-            />
-          </svg>
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
-            <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.14em', color: theme.textMuted, marginBottom: 8, fontWeight: 700 }}>Score</div>
-            <div className="syne" style={{ fontSize: 42, lineHeight: 1, color: theme.text, fontWeight: 800 }}>{animatedScore}</div>
-            <div style={{ fontSize: 13, color: theme.textMuted, marginTop: 8 }}> / 100</div>
-            <div className="badge" style={{ marginTop: 12, background: `${status.color}18`, color: status.color }}>{status.label}</div>
+            <h2 className="text-3xl font-extrabold tracking-tight text-white mb-3">
+              Wealth intelligence for disciplined private capital.
+            </h2>
+            <p className="text-white/70 text-sm leading-relaxed mb-6 max-w-3xl">
+              A premium family office score built from allocation quality, liquidity depth, retirement preparedness, income stability, diversification, and leverage discipline.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <span className="px-2.5 py-1 bg-white/10 text-white rounded text-[10px] font-bold uppercase tracking-wider">Status: {status.label}</span>
+              <span className="px-2.5 py-1 bg-[#1b6b51]/30 text-[#b3efd4] rounded text-[10px] font-bold uppercase tracking-wider">Yearly progress: {scoreData.yearlyGrowth > 0 ? '+' : ''}{scoreData.yearlyGrowth} pts</span>
+              <span className="px-2.5 py-1 bg-[#ffe080]/30 text-[#fff0c2] rounded text-[10px] font-bold uppercase tracking-wider">Projected: {scoreData.projectedFutureScore}/100</span>
+            </div>
           </div>
-        </div>
-      </div>
-    </section>
-  );
 
-  const breakdownGrid = (
-    <section style={{ display: 'grid', gap: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h3 className="page-card-title" style={{ marginBottom: 4 }}>Score Breakdown</h3>
-          <p className="page-subtitle">A modular view of the six core health layers.</p>
-        </div>
-        <span className="badge" style={{ background: 'rgba(255,255,255,0.03)', color: palette.silver }}>Auto-calculated from private wealth data</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: compact ? 'repeat(auto-fit, minmax(220px, 1fr))' : 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-        {scoreData.breakdown.map((item) => (
-          <MetricCard
-            key={item.key}
-            title={item.key}
-            value={item.score}
-            maxValue={item.max}
-            insight={item.insight}
-            trend={buildMiniTrend(item.score)}
-            color={item.color}
-            positive={item.positive}
-            onClick={() => setSelectedMetric(item)}
-          />
-        ))}
-      </div>
-    </section>
-  );
-
-  const insightPanel = (
-    <section style={{ display: 'grid', gridTemplateColumns: compact ? '1fr' : 'minmax(0, 1.05fr) minmax(0, 0.95fr)', gap: 16 }}>
-      <div style={{ background: 'linear-gradient(180deg, rgba(26,33,35,0.96), rgba(18,23,25,0.96))', border: '1px solid rgba(142,145,146,0.15)', borderRadius: 20, padding: 20 }}>
-        <h3 className="page-card-title" style={{ marginBottom: 14 }}>Financial Fitness Summary</h3>
-        <div style={{ display: 'grid', gap: 12 }}>
-          <SummaryRow label="Strongest area" value={scoreData.strongest.key} accent={palette.emerald} />
-          <SummaryRow label="Weakest area" value={scoreData.weakest.key} accent={palette.error} />
-          <SummaryRow label="Overall outlook" value={scoreData.outlook} accent={palette.silver} />
-          <SummaryRow label="Projected future score" value={`${scoreData.projectedFutureScore}/100`} accent={palette.gold} />
-          {scoreData.interestProjection?.projectedValue && (
-            <SummaryRow label="Interest calculator forecast" value={fmtCurr(scoreData.interestProjection.projectedValue, true)} accent={palette.blue} />
-          )}
-        </div>
-      </div>
-
-      <div style={{ background: 'linear-gradient(180deg, rgba(26,33,35,0.96), rgba(18,23,25,0.96))', border: '1px solid rgba(142,145,146,0.15)', borderRadius: 20, padding: 20 }}>
-        <h3 className="page-card-title" style={{ marginBottom: 14 }}>Insights & Recommendations</h3>
-        <div style={{ display: 'grid', gap: 12 }}>
-          {scoreData.recommendations.length ? scoreData.recommendations.map((recommendation) => (
-            <RecommendationCard key={recommendation.title} {...recommendation} />
-          )) : (
-            <div style={{ color: theme.textMuted, fontSize: 13, lineHeight: 1.8 }}>No critical actions required. Maintain current discipline and revisit allocation quarterly.</div>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-
-  const drillDownModal = selectedMetric ? (
-    <div className="modal-overlay" onClick={() => setSelectedMetric(null)}>
-      <div className="modal" style={{ maxWidth: 760 }} onClick={(event) => event.stopPropagation()}>
-        <div className="section-header">
-          <div>
-            <div className="section-title">{selectedMetric.key}</div>
-            <div style={{ color: theme.textMuted, fontSize: 13 }}>Detailed explanation of how this score is calculated.</div>
-          </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => setSelectedMetric(null)}>Close</button>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 20, alignItems: 'center', marginBottom: 18 }}>
-          <div style={{ display: 'grid', placeItems: 'center' }}>
-            <div style={{ width: 180, height: 180, borderRadius: '50%', background: `radial-gradient(circle at center, ${selectedMetric.color}22 0%, rgba(0,0,0,0) 72%)`, border: `1px solid rgba(255,255,255,0.06)`, display: 'grid', placeItems: 'center' }}>
-              <div style={{ textAlign: 'center' }}>
-                <div className="syne" style={{ fontSize: 34, color: theme.text, fontWeight: 800 }}>{selectedMetric.score}/{selectedMetric.max}</div>
-                <div style={{ color: selectedMetric.color, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.12em', marginTop: 8 }}>Section score</div>
+          <div className="flex flex-col items-center justify-center min-w-[200px]">
+            <div className="relative w-44 h-44 flex items-center justify-center">
+              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="42" stroke="rgba(255,255,255,0.08)" strokeWidth="8" fill="transparent" />
+                <circle cx="50" cy="50" r="42" stroke={status.color} strokeWidth="8.5" fill="transparent"
+                  strokeDasharray={2 * Math.PI * 42}
+                  strokeDashoffset={(2 * Math.PI * 42) * (1 - animatedScore / 100)}
+                  strokeLinecap="round"
+                  style={{ transition: 'stroke-dashoffset 900ms ease' }}
+                />
+              </svg>
+              <div className="absolute flex flex-col items-center justify-center text-center">
+                <span className="text-white/60 text-[9px] uppercase tracking-widest font-black">Score</span>
+                <span className="text-3xl font-black text-white">{animatedScore}</span>
+                <span className="text-white/50 text-[10px]">/ 100</span>
               </div>
             </div>
           </div>
-          <div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-              <span className="badge" style={{ background: `${selectedMetric.color}18`, color: selectedMetric.color }}>Score driver</span>
-              <span className="badge" style={{ background: selectedMetric.positive ? `${palette.emerald}18` : `${palette.error}18`, color: selectedMetric.positive ? palette.emerald : palette.error }}>
-                {selectedMetric.positive ? 'Positive' : 'Needs work'}
-              </span>
+        </section>
+
+        {/* Score Breakdown Section */}
+        <section className="flex flex-col gap-4">
+          <div className="flex justify-between items-end gap-4 flex-wrap">
+            <div>
+              <h3 className="text-xl font-bold text-[#002d1f] tracking-tight">Score Breakdown</h3>
+              <p className="text-xs text-[#404944] mt-1">A modular view of the six core health layers.</p>
             </div>
-            <p style={{ color: theme.textMuted, lineHeight: 1.8, fontSize: 14, marginBottom: 14 }}>{selectedMetric.insight}</p>
-            <p style={{ color: theme.text, lineHeight: 1.8, fontSize: 14 }}><strong style={{ color: theme.text }}>Action:</strong> {selectedMetric.detail?.recommendation}</p>
+            <span className="px-2.5 py-1 bg-[#f1f4f0] text-[#002d1f] rounded text-[10px] font-bold">Auto-calculated from private wealth data</span>
           </div>
-        </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 18 }}>
-          {(selectedMetric.detail?.notes || []).map((note) => (
-            <div key={note} style={{ padding: 14, borderRadius: 14, background: palette.surface, border: '1px solid rgba(142,145,146,0.12)', color: theme.text, fontSize: 13, lineHeight: 1.6 }}>{note}</div>
-          ))}
-        </div>
-
-        {selectedMetric.key === 'Asset Allocation' && (
-          <div style={{ display: 'grid', gap: 10 }}>
-            <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', color: theme.textMuted, fontWeight: 700 }}>Target mix</div>
-            {Object.entries(selectedMetric.detail.targetMix).map(([label, target]) => (
-              <div key={label} style={{ display: 'grid', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                  <span style={{ color: theme.text }}>{label}</span>
-                  <span style={{ color: theme.textMuted }}>{Math.round(target * 100)}%</span>
-                </div>
-                <div style={{ height: 8, borderRadius: 999, background: theme.surfaceAlt, overflow: 'hidden' }}>
-                  <div style={{ width: `${Math.round((selectedMetric.detail.shares[label] || 0) * 100)}%`, height: '100%', borderRadius: 999, background: selectedMetric.color }} />
-                </div>
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {scoreData.breakdown.map((item) => (
+              <MetricCard
+                key={item.key}
+                title={item.key}
+                value={item.score}
+                maxValue={item.max}
+                insight={item.insight}
+                trend={buildMiniTrend(item.score)}
+                color={item.color}
+                positive={item.positive}
+                onClick={() => setSelectedMetric(item)}
+              />
             ))}
           </div>
-        )}
-      </div>
-    </div>
-  ) : null;
+        </section>
 
-  const trendPanel = (
-    <section style={{ display: 'grid', gridTemplateColumns: compact ? '1fr' : 'minmax(0, 1.15fr) minmax(0, 0.85fr)', gap: 16 }}>
-      <div style={{ background: 'linear-gradient(180deg, rgba(26,33,35,0.96), rgba(18,23,25,0.96))', border: '1px solid rgba(142,145,146,0.15)', borderRadius: 20, padding: 20 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap' }}>
-          <div>
-            <h3 className="page-card-title" style={{ marginBottom: 4 }}>Score Trend</h3>
-            <p className="page-subtitle">Monthly score progression and disciplined improvement over time.</p>
+        {/* Insight Panels */}
+        <section className="grid grid-cols-1 lg:grid-cols-[1.2fr_1.8fr] gap-6">
+          
+          {/* Fitness Summary */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
+            <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Financial Fitness Summary</h3>
+            <div className="flex flex-col gap-3">
+              <SummaryRow label="Strongest area" value={scoreData.strongest.key} accent={palette.emerald} />
+              <SummaryRow label="Weakest area" value={scoreData.weakest.key} accent={palette.error} />
+              <SummaryRow label="Overall outlook" value={scoreData.outlook} accent={palette.silver} />
+              <SummaryRow label="Projected future score" value={`${scoreData.projectedFutureScore}/100`} accent={palette.gold} />
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <span className="badge" style={{ background: `${palette.blue}18`, color: palette.blue }}>12M trend</span>
-            <span className="badge" style={{ background: `${palette.emerald}18`, color: palette.emerald }}>Yearly +{scoreData.yearlyGrowth}</span>
+
+          {/* Recommendations */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
+            <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Insights & Recommendations</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {scoreData.recommendations.length ? scoreData.recommendations.map((recommendation) => (
+                <RecommendationCard key={recommendation.title} {...recommendation} />
+              )) : (
+                <div className="col-span-2 text-xs text-[#404944] italic">No critical actions required. Maintain current discipline and revisit allocation quarterly.</div>
+              )}
+            </div>
           </div>
-        </div>
 
-        <svg viewBox="0 0 640 240" style={{ width: '100%', height: compact ? 220 : 240, display: 'block' }}>
-          <defs>
-            <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={palette.blue} stopOpacity="0.28" />
-              <stop offset="100%" stopColor={palette.blue} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[40, 92, 144, 196].map((line) => (
-            <line key={line} x1="0" x2="640" y1={line} y2={line} stroke="rgba(255,255,255,0.05)" />
-          ))}
-          <path d={`${fullTrendPath} L 640 228 L 0 228 Z`} fill="url(#trend-fill)" />
-          <path d={fullTrendPath} fill="none" stroke={palette.blue} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </div>
+        </section>
 
-      <div style={{ display: 'grid', gap: 16 }}>
-        <div style={{ background: 'linear-gradient(180deg, rgba(26,33,35,0.96), rgba(18,23,25,0.96))', border: '1px solid rgba(142,145,146,0.15)', borderRadius: 20, padding: 20 }}>
-          <h3 className="page-card-title" style={{ marginBottom: 14 }}>Improve Your Score</h3>
-          <div style={{ display: 'grid', gap: 12 }}>
-            {scoreData.improvements.map((card) => (
-              <div key={card.title} style={{ padding: 16, borderRadius: 16, border: '1px solid rgba(142,145,146,0.12)', background: palette.surfaceHigh, display: 'grid', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
-                  <div>
-                    <div style={{ fontSize: 15, color: theme.text, fontWeight: 700, marginBottom: 4 }}>{card.title}</div>
-                    <div style={{ fontSize: 12, color: theme.textMuted }}>{card.note}</div>
+        {/* Trend Panel */}
+        <section className="grid grid-cols-1 lg:grid-cols-[1.8fr_1.2fr] gap-6">
+          
+          {/* Chart Card */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
+            <div className="flex justify-between items-start mb-2 gap-4 flex-wrap">
+              <div>
+                <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider">Score Trend</h3>
+                <p className="text-xs text-[#404944] mt-1">Monthly score progression and disciplined improvement over time.</p>
+              </div>
+              <div className="flex gap-2">
+                <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-[#ecefeb] text-[#404944] uppercase tracking-wider">12M trend</span>
+                <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-[#ffe080]/20 text-[#725c00] uppercase tracking-wider">Yearly +{scoreData.yearlyGrowth}</span>
+              </div>
+            </div>
+
+            <div className="relative h-56 w-full bg-gradient-to-t from-[#1b6b51]/5 to-transparent rounded-lg border-b border-l border-[#bec9c2] flex items-end">
+              <svg className="absolute inset-0 w-full h-full" viewBox="0 0 640 240" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1b6b51" stopOpacity="0.25" />
+                    <stop offset="100%" stopColor="#1b6b51" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <path d={`${fullTrendPath} L 640 228 L 0 228 Z`} fill="url(#trend-fill)" />
+                <path d={fullTrendPath} fill="none" stroke="#1b6b51" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Improve score / coverage */}
+          <div className="flex flex-col gap-6">
+            
+            <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
+              <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Improve Your Score</h3>
+              <div className="flex flex-col gap-3">
+                {scoreData.improvements.map((card) => (
+                  <div key={card.title} className="p-4 rounded-xl border border-[#e1e3e0] bg-[#f8faf6] flex justify-between items-start gap-4">
+                    <div>
+                      <div className="text-xs font-bold text-[#191c1a]">{card.title}</div>
+                      <div className="text-[10px] text-[#404944] mt-0.5">{card.note}</div>
+                    </div>
+                    <span className="text-xs font-bold text-[#002d1f] whitespace-nowrap">{card.impact}</span>
                   </div>
-                  <div style={{ color: card.color, fontWeight: 700 }}>{card.impact}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="badge" style={{ background: `${card.color}18`, color: card.color }}>Actionable</span>
-                  <span className="badge" style={{ background: 'rgba(255,255,255,0.04)', color: theme.textMuted }}>Private banking style guidance</span>
+                ))}
+              </div>
+            </div>
+
+            {!compact && (
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
+                <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Coverage Snapshot</h3>
+                <div className="flex flex-col gap-3">
+                  {[
+                    { label: 'Assets monitored', value: fmtCurr(scoreData.assets, true) },
+                    { label: 'Liabilities monitored', value: fmtCurr(scoreData.liabilities, true) },
+                    { label: 'Liquid reserves', value: fmtCurr(scoreData.liquid, true) },
+                    { label: 'Retirement assets', value: fmtCurr(scoreData.retirementAssets, true) },
+                  ].map((item) => (
+                    <div key={item.label} className="flex justify-between items-center pb-2 border-b border-[#e1e3e0]/50 last:border-none text-xs">
+                      <span className="text-[#404944]">{item.label}</span>
+                      <span className="font-bold text-[#191c1a]">{item.value}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
+            )}
 
-        {!compact && (
-          <div style={{ background: 'linear-gradient(180deg, rgba(26,33,35,0.96), rgba(18,23,25,0.96))', border: '1px solid rgba(142,145,146,0.15)', borderRadius: 20, padding: 20 }}>
-            <h3 className="page-card-title" style={{ marginBottom: 10 }}>Coverage Snapshot</h3>
-            <div style={{ display: 'grid', gap: 12 }}>
-              {[
-                { label: 'Assets monitored', value: fmtCurr(scoreData.assets, true) },
-                { label: 'Liabilities monitored', value: fmtCurr(scoreData.liabilities, true) },
-                { label: 'Liquid reserves', value: fmtCurr(scoreData.liquid, true) },
-                { label: 'Retirement assets', value: fmtCurr(scoreData.retirementAssets, true) },
-              ].map((item) => (
-                <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, paddingBottom: 10, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                  <span style={{ color: theme.textMuted, fontSize: 13 }}>{item.label}</span>
-                  <span style={{ color: theme.text, fontSize: 13, fontWeight: 700 }}>{item.value}</span>
+          </div>
+
+        </section>
+
+      </div>
+
+      {/* Drill-down modal */}
+      {selectedMetric && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs" onClick={() => setSelectedMetric(null)}>
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 max-w-2xl w-full premium-shadow flex flex-col gap-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-start border-b border-[#e1e3e0]/50 pb-4">
+              <div>
+                <h3 className="text-xl font-bold text-[#002d1f]">{selectedMetric.key}</h3>
+                <p className="text-xs text-[#404944] mt-1">Detailed explanation of how this score is calculated.</p>
+              </div>
+              <button className="px-3 py-1 bg-white border border-[#bec9c2] hover:bg-[#f1f4f0] text-[#002d1f] font-bold text-xs rounded transition-all cursor-pointer" onClick={() => setSelectedMetric(null)}>
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-[180px_1fr] gap-6 items-center">
+              <div className="flex justify-center">
+                <div className="w-36 h-36 rounded-full flex flex-col items-center justify-center text-center border-4" style={{ borderColor: selectedMetric.color }}>
+                  <span className="text-2xl font-black text-[#191c1a]">{selectedMetric.score} / {selectedMetric.max}</span>
+                  <span className="text-[9px] uppercase tracking-wider font-bold text-[#404944] mt-1">Section Score</span>
+                </div>
+              </div>
+              <div className="flex flex-col gap-3">
+                <div className="flex gap-2">
+                  <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase text-white" style={{ backgroundColor: selectedMetric.color }}>Score Driver</span>
+                  <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${selectedMetric.positive ? 'bg-growth-indicator/20 text-[#1b6b51]' : 'bg-loss-indicator/20 text-[#ba1a1a]'}`}>
+                    {selectedMetric.positive ? 'Positive' : 'Needs work'}
+                  </span>
+                </div>
+                <p className="text-[#404944] text-xs leading-relaxed">{selectedMetric.insight}</p>
+                <p className="text-xs text-[#191c1a] leading-relaxed"><strong className="text-[#002d1f]">Action:</strong> {selectedMetric.detail?.recommendation}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(selectedMetric.detail?.notes || []).map((note) => (
+                <div key={note} className="p-3 rounded-xl bg-[#f8faf6] border border-[#e1e3e0] text-xs text-[#404944] leading-relaxed">
+                  {note}
                 </div>
               ))}
             </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
 
-  return (
-    <>
-    <div style={{ display: 'grid', gap: 24, paddingBottom: 28 }}>
-      {hero}
-      {breakdownGrid}
-      {insightPanel}
-      {trendPanel}
-    </div>
-    {drillDownModal}
+            {selectedMetric.key === 'Asset Allocation' && (
+              <div className="flex flex-col gap-3 pt-4 border-t border-[#e1e3e0]/50">
+                <div className="text-[10px] uppercase font-bold text-[#404944] tracking-wider">Target mix</div>
+                {Object.entries(selectedMetric.detail.targetMix).map(([label, target]) => (
+                  <div key={label} className="flex flex-col gap-1.5">
+                    <div className="flex justify-between text-xs font-semibold text-[#191c1a]">
+                      <span>{label}</span>
+                      <span className="text-[#404944]">{Math.round(target * 100)}%</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#ecefeb] overflow-hidden">
+                      <div className="h-full bg-[#002d1f]" style={{ width: `${Math.round((selectedMetric.detail.shares[label] || 0) * 100)}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }
 
 function SummaryRow({ label, value, accent }) {
   return (
-    <div style={{ padding: '14px 16px', borderRadius: 14, background: palette.surface, border: '1px solid rgba(142,145,146,0.12)', display: 'grid', gap: 4 }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: theme.textMuted }}>{label}</div>
-      <div style={{ fontSize: 15, lineHeight: 1.65, color: theme.text, fontWeight: 700 }}>
+    <div className="p-4 rounded-xl bg-white border border-[#e1e3e0] flex flex-col gap-1">
+      <div className="text-[10px] text-[#404944] uppercase tracking-wider font-bold">{label}</div>
+      <div className="text-sm font-bold text-[#191c1a] flex items-center gap-2">
         <span style={{ color: accent }}>●</span> {value}
       </div>
     </div>

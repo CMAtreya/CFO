@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Utility
   getDbPath:   ()                 => ipcRenderer.invoke('db:getPath'),
   getSystemInfo: ()               => ipcRenderer.invoke('system:getInfo'),
+  fetchUrl:      (url, options)   => ipcRenderer.invoke('net:fetchUrl', { url, options }),
 
   // Is running inside Electron?
   isElectron:  true,

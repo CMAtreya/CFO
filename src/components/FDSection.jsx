@@ -435,27 +435,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       `}</style>
 
       {/* Page wrapper */}
-      <div className="w-full px-6 py-8">
+      <div className="w-full px-4 md:px-8 py-6">
 
         {/* Hero Header */}
-        <div className="mb-8">
-          <nav className="flex items-center gap-2 mb-4 text-[#3f4944] text-xs font-semibold uppercase tracking-wider">
-            <button
-              onClick={() => goBack?.()}
-              className="hover:text-[#004532] bg-transparent border-none p-0 cursor-pointer font-bold text-[#3f4944]"
-            >
-              Assets
-            </button>
-            <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-            <span className="text-[#004532] font-bold">Fixed Deposits</span>
-          </nav>
+        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Fixed Deposits</h1>
+            <p className="text-sm text-[#404944] mt-1">Algorithmic management of fixed-term yields and maturity timelines.</p>
+          </div>
           
-          <div className="flex items-end justify-between flex-wrap gap-4">
-            <div>
-              <h1 className="font-extrabold text-3xl text-[#181c1a] m-0 tracking-tight">Fixed Deposits Management</h1>
-              <p className="text-sm text-[#3f4944] mt-1">Algorithmic management of fixed-term yields and maturity timelines.</p>
-            </div>
-            
+          <div className="flex items-center gap-3">
             <button 
               type="button"
               className="flex items-center gap-2 px-6 py-2.5 bg-[#004532] text-white rounded-full font-bold hover:bg-[#065f46] hover:-translate-y-0.5 hover:shadow-lg active:scale-95 transition-all shadow-md cursor-pointer border-none group text-sm"
@@ -465,48 +454,48 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               <span>Add Fixed Deposit</span>
             </button>
           </div>
-        </div>
+        </header>
 
         {/* Summary Metric Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
           
           {/* Card 1 */}
-          <div className="bg-white border border-[#bec9c2] p-6 rounded-xl shadow-sm">
-            <p className="text-xs font-bold text-[#3f4944] uppercase tracking-wider mb-2">Total Invested Value</p>
-            <h3 className="text-4xl font-extrabold text-[#004532] tracking-tight transition-all duration-300">
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested Value</p>
+            <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
               {formatIndianCurrency(summaryMetrics.liveTotalInvested, true, 2)}
             </h3>
-            <div className="flex items-center gap-1 text-[#004532] mt-2 font-bold text-xs">
-              <span className="material-symbols-outlined text-[16px]">trending_up</span>
+            <div className="flex items-center gap-1 text-[#004532] mt-2 font-bold text-[10px]">
+              <span className="material-symbols-outlined text-[14px]">trending_up</span>
               <span>+4.2% YoY</span>
             </div>
           </div>
 
           {/* Card 2 */}
-          <div className="bg-white border border-[#bec9c2] p-6 rounded-xl shadow-sm">
-            <p className="text-xs font-bold text-[#3f4944] uppercase tracking-wider mb-2">Avg. Interest Rate</p>
-            <h3 className="text-4xl font-extrabold text-[#725c00] tracking-tight">
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Avg. Interest Rate</p>
+            <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
               {summaryMetrics.avgRate.toFixed(2)}%
             </h3>
-            <p className="text-xs font-semibold text-[#3f4944] mt-2">Benchmark: 6.80% (TBills)</p>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold">Weighted average</p>
           </div>
 
           {/* Card 3 */}
-          <div className="bg-white border border-[#bec9c2] p-6 rounded-xl shadow-sm">
-            <p className="text-xs font-bold text-[#3f4944] uppercase tracking-wider mb-2">Next Maturity</p>
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Next Maturity</p>
             {summaryMetrics.nextMaturity ? (
               <>
-                <h3 className="text-4xl font-extrabold text-[#652925] tracking-tight">
+                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">
                   {summaryMetrics.nextMaturityDays} Days
                 </h3>
-                <p className="text-xs font-semibold text-[#3f4944] mt-2 truncate">
+                <p className="text-[#404944] text-[10px] mt-2 font-semibold truncate">
                   {summaryMetrics.nextMaturity.bankName} • {formatIndianCurrency(summaryMetrics.nextMaturity.principal)}
                 </p>
               </>
             ) : (
               <>
-                <h3 className="text-4xl font-extrabold text-[#652925] tracking-tight">—</h3>
-                <p className="text-xs font-semibold text-[#3f4944] mt-2">No active maturities</p>
+                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">—</h3>
+                <p className="text-[#404944] text-[10px] mt-2 font-semibold">No active maturities</p>
               </>
             )}
           </div>
@@ -654,8 +643,8 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         {/* Yield Map Section */}
         <section className="mb-10">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-bold text-[#181c1a] m-0">Yield Map</h2>
-            <span className="text-xs text-[#3f4944] uppercase font-bold tracking-wider">Projected Annual Interest Income</span>
+            <h2 className="text-lg font-bold text-[#191c1a] m-0">Yield Map</h2>
+            <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Projected Annual Interest Income</span>
           </div>
 
           <div className="bg-white p-6 rounded-2xl border border-[#bec9c2] relative shadow-sm">
@@ -710,8 +699,8 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         {/* Bank Portfolio Folders Ledger Section */}
         <section className="mb-10 pt-4">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-bold text-[#181c1a] m-0">Bank Portfolio Folders</h2>
-            <span className="text-xs text-[#3f4944] uppercase font-bold tracking-wider">Modular Ledger View</span>
+            <h2 className="text-lg font-bold text-[#191c1a] m-0">Bank Portfolio Folders</h2>
+            <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Modular Ledger View</span>
           </div>
 
           <div className="space-y-6">
@@ -786,7 +775,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           {/* Active Portfolio Cards list */}
           <div className="lg:col-span-8 space-y-6">
             <div className="flex items-center justify-between px-2">
-              <h2 className="text-lg font-bold text-[#181c1a]">Active Portfolio Cards</h2>
+              <h2 className="text-lg font-bold text-[#191c1a]">Active Portfolio Cards</h2>
               <div className="flex gap-1">
                 <button className="p-2 rounded-lg hover:bg-[#e6e9e5] text-[#3f4944] transition-colors bg-transparent border-none cursor-pointer">
                   <span className="material-symbols-outlined text-sm">filter_list</span>

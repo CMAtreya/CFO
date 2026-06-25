@@ -88,101 +88,131 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
   const ringGradient = `linear-gradient(135deg, ${theme.accent} 0%, ${theme.accentGreen} 100%)`;
 
   return (
-    <div style={{ display: 'grid', gap: 24, paddingBottom: 40 }}>
-      <section style={{
-        background: 'linear-gradient(135deg, rgba(36,43,45,0.95) 0%, rgba(22,29,31,0.96) 100%)',
-        border: '1px solid rgba(142,145,146,0.15)',
-        borderRadius: 24,
-        padding: 24,
-        boxShadow: '0 30px 80px rgba(0,0,0,0.28)',
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1.5fr) minmax(320px, 0.9fr)',
-        gap: 24,
-        alignItems: 'center',
-      }}>
-        <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ position: 'relative', padding: 8, borderRadius: '50%', background: ringGradient }}>
-            <div style={{ padding: 6, borderRadius: '50%', background: theme.bg }}>
-              <MemberAvatar member={primaryMember || { name: 'Family Profile' }} size={112} />
+    <div className="w-full px-4 md:px-8 py-6">
+      
+      {/* Hero Header */}
+      <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Family Profile</h1>
+          <p className="text-sm text-[#404944] mt-1">
+            Algorithmic aggregation of family members, primary holders, and net worth ownership.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <button 
+            type="button"
+            onClick={() => onNavigateToSection?.('dashboard')}
+            className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]">dashboard</span>
+            Back to Dashboard
+          </button>
+          <button 
+            type="button"
+            onClick={() => onNavigateToSection?.('owners')}
+            className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+          >
+            <span className="material-symbols-outlined text-[18px]">group</span>
+            Open Members Editor
+          </button>
+        </div>
+      </header>
+
+      {/* KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-8">
+        {[
+          { label: 'Family members', value: owners.length || 0 },
+          { label: 'Primary holders', value: owners.filter((owner) => owner.is_primary).length || 0 },
+          { label: 'Photos added', value: owners.filter((owner) => owner.photo).length || 0 },
+          { label: 'Photo coverage', value: `${photoCoverage}%` },
+        ].map((item) => (
+          <div key={item.label} className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[100px]">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">{item.label}</p>
+            <h3 className="text-2xl font-black text-[#191c1a] tracking-tight mt-2">{item.value}</h3>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 mb-8">
+        
+        {/* Primary Member Info */}
+        <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow">
+          <div className="flex flex-col sm:flex-row items-center gap-6">
+            <div className="relative p-1 rounded-full bg-gradient-to-tr from-[#1b6b51] to-[#725c00]">
+              <div className="p-1 rounded-full bg-white">
+                <MemberAvatar member={primaryMember || { name: 'Family Profile' }} size={96} />
+              </div>
+            </div>
+            
+            <div className="flex-1 text-center sm:text-left">
+              <span className="text-[#404944] text-[10px] font-bold uppercase tracking-wider">Primary Family Member</span>
+              <h2 className="text-2xl font-black text-[#191c1a] mt-1">{primaryMember?.name || 'No members registered'}</h2>
+              <div className="flex flex-wrap gap-2 justify-center sm:justify-start mt-2">
+                {primaryMember && <span className="px-2 py-0.5 bg-[#002d1f]/10 text-[#002d1f] rounded text-[10px] font-bold">Primary</span>}
+                {primaryMember && <span className="px-2 py-0.5 bg-[#ecefeb] text-[#404944] rounded text-[10px] font-bold">{primaryMember.relationship || 'Other'}</span>}
+              </div>
+              <p className="text-[#404944] text-xs mt-3 leading-relaxed">
+                This page is driven by your family members list. Names, relationships, and primary ownership are pulled automatically.
+              </p>
             </div>
           </div>
+        </div>
+
+        {/* Dynamic profile notes */}
+        <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md relative overflow-hidden flex flex-col justify-between">
           <div>
-            <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.18em', color: theme.textMuted, fontWeight: 700, marginBottom: 8 }}>
-              Family Profile
+            <div className="flex items-center gap-2 mb-3 text-[#b3efd4]">
+              <span className="material-symbols-outlined text-[20px]">info</span>
+              <span className="font-label-sm text-[10px] uppercase font-black tracking-widest">Profile Guidelines</span>
             </div>
-            <h1 className="page-title" style={{ fontSize: 34, marginBottom: 10 }}>
-              {primaryMember?.name || 'Family members will appear here'}
-            </h1>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-              {primaryMember && <span className="badge badge-gold">Primary member</span>}
-              {primaryMember && <span className="badge badge-blue">{primaryMember.relationship || 'Other'}</span>}
-              <span className="badge" style={{ background: `${theme.accentGreen}22`, color: theme.accentGreen }}>Auto-filled from members data</span>
-            </div>
-            <p style={{ maxWidth: 640, color: theme.textMuted, fontSize: 14, lineHeight: 1.8 }}>
-              This page is driven by your family members list. Names, relationships, and primary ownership are pulled automatically, while profile photos can be added per member without manual re-entry.
-            </p>
-            <div style={{ display: 'flex', gap: 12, marginTop: 18, flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" onClick={() => onNavigateToSection?.('dashboard')}>Back to dashboard</button>
-              <button className="btn btn-secondary" onClick={() => document.getElementById('profile-members')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-                View members
-              </button>
-            </div>
+            <ul className="text-white/70 text-xs space-y-2 list-disc pl-4">
+              <li>Profile content comes from the family members table automatically.</li>
+              <li>Photo uploads are optional and can be added per member when available.</li>
+              <li>Primary member status is shown prominently and can be toggled inline.</li>
+              <li>Designed to reduce repeated manual entry while keeping the data editable.</li>
+            </ul>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-          {[
-            { label: 'Family members', value: owners.length || 0 },
-            { label: 'Primary holders', value: owners.filter((owner) => owner.is_primary).length || 0 },
-            { label: 'Photos added', value: owners.filter((owner) => owner.photo).length || 0 },
-            { label: 'Photo coverage', value: `${photoCoverage}%` },
-          ].map((item) => (
-            <div key={item.label} style={{ background: theme.surface, border: `1px solid ${theme.border}`, borderRadius: 18, padding: 16 }}>
-              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: theme.textMuted, marginBottom: 8 }}>{item.label}</div>
-              <div className="syne" style={{ fontSize: 22, color: theme.text, fontWeight: 700 }}>{item.value}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+      </div>
 
-      <section style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(320px, 0.8fr)', gap: 24 }}>
-        <div id="profile-members" style={{ background: theme.surface, border: `1px solid ${theme.border}`, borderRadius: 20, padding: 20 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <h2 className="page-card-title" style={{ marginBottom: 4 }}>Family members</h2>
-              <p className="page-subtitle">Photos, relationship labels, and primary status are kept in sync with the members table.</p>
-            </div>
-            <button className="btn btn-secondary" onClick={() => onNavigateToSection?.('owners')}>Open members editor</button>
-          </div>
+      <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6">
+        
+        {/* Left Column: Member Cards */}
+        <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow">
+          <h2 className="text-xl font-bold text-[#002d1f] tracking-tight mb-2">Family Members</h2>
+          <p className="text-xs text-[#404944] mb-6">Photos, relationship labels, and primary status are kept in sync with the members table.</p>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {owners.map((owner) => (
-              <article key={owner.id} style={{
-                background: 'linear-gradient(180deg, rgba(26,33,35,0.95), rgba(18,23,25,0.95))',
-                border: `1px solid ${owner.is_primary ? theme.accentGold : theme.border}`,
-                borderRadius: 18,
-                padding: 18,
-                position: 'relative',
-                overflow: 'hidden',
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-                  <MemberAvatar member={owner} size={72} />
-                  <div style={{ textAlign: 'right' }}>
-                    {!!owner.is_primary && <span className="badge badge-gold">Primary</span>}
-                  </div>
+              <div 
+                key={owner.id} 
+                className="bg-white border border-[#e1e3e0] rounded-xl p-4 hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between"
+              >
+                <div className="flex justify-between items-start mb-4">
+                  <MemberAvatar member={owner} size={64} />
+                  {!!owner.is_primary && (
+                    <span className="px-2 py-0.5 bg-[#ffe080] text-[#231b00] rounded text-[9px] font-bold uppercase tracking-wider">Primary</span>
+                  )}
                 </div>
-                <h3 className="page-card-title" style={{ marginBottom: 6 }}>{owner.name || 'Unnamed member'}</h3>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-                  <span className="badge badge-blue">{owner.relationship || 'Other'}</span>
-                  <span className="badge" style={{ background: `${theme.accent}18`, color: theme.accent }}>Family-linked</span>
+                <h3 className="text-sm font-bold text-[#191c1a]">{owner.name || 'Unnamed member'}</h3>
+                <div className="flex gap-2 mt-1 mb-3">
+                  <span className="px-2 py-0.5 bg-[#ecefeb] text-[#404944] rounded text-[9px] font-bold uppercase">{owner.relationship || 'Other'}</span>
                 </div>
-                <div style={{ fontSize: 13, color: theme.textMuted, lineHeight: 1.7, marginBottom: 14 }}>
-                  Auto-generated member profile. Add a photo to personalize this card without retyping any member details.
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button className="btn btn-secondary btn-sm" onClick={() => setEditingId(owner.id)}>Upload photo</button>
-                  <button className="btn btn-ghost btn-sm" onClick={() => updateOwner(owner.id, { is_primary: owner.is_primary ? 0 : 1 })}>
-                    {owner.is_primary ? 'Unset primary' : 'Set primary'}
+                <div className="flex gap-2 mt-auto pt-2 border-t border-[#e1e3e0]/30">
+                  <button 
+                    type="button" 
+                    className="px-3 py-1 bg-white border border-[#bec9c2] hover:bg-[#f1f4f0] text-[#002d1f] font-bold text-[10px] rounded transition-all cursor-pointer"
+                    onClick={() => setEditingId(owner.id)}
+                  >
+                    Upload Photo
+                  </button>
+                  <button 
+                    type="button" 
+                    className="px-3 py-1 bg-transparent hover:bg-[#f1f4f0] text-[#404944] font-bold text-[10px] rounded transition-all cursor-pointer border-none"
+                    onClick={() => updateOwner(owner.id, { is_primary: owner.is_primary ? 0 : 1 })}
+                  >
+                    {owner.is_primary ? 'Unset Primary' : 'Set Primary'}
                   </button>
                 </div>
                 <input
@@ -194,47 +224,40 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                   style={{ display: 'none' }}
                   onChange={(event) => handlePhotoUpload(owner.id, event.target.files?.[0])}
                 />
-              </article>
+              </div>
             ))}
             {!owners.length && (
-              <div className="empty-state" style={{ gridColumn: '1 / -1' }}>
-                <div className="empty-icon">👤</div>
-                <div className="empty-text">Family members will show up here automatically</div>
-                <div className="empty-sub">Add members in the Members section and their profile cards will appear here.</div>
+              <div className="col-span-2 text-center py-12 bg-[#f8faf6] rounded-xl border border-dashed border-[#bec9c2] text-xs text-[#404944] italic">
+                Family members will show up here automatically. Add members in the Members section.
               </div>
             )}
           </div>
         </div>
 
-        <aside style={{ display: 'grid', gap: 16 }}>
-          <div style={{ background: theme.surface, border: `1px solid ${theme.border}`, borderRadius: 20, padding: 20 }}>
-            <h3 className="page-card-title" style={{ marginBottom: 14 }}>Relationship mix</h3>
-            <div style={{ display: 'grid', gap: 12 }}>
-              {relationshipCounts.length ? relationshipCounts.map((item) => (
-                <div key={item.label}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 8 }}>
-                    <span style={{ color: theme.text }}>{item.label}</span>
-                    <span style={{ color: theme.textMuted }}>{item.value}</span>
-                  </div>
-                  <div style={{ height: 6, borderRadius: 999, background: theme.surfaceAlt, overflow: 'hidden' }}>
-                    <div style={{ width: `${Math.max(12, (item.value / owners.length) * 100)}%`, height: '100%', borderRadius: 999, background: theme.accent }} />
-                  </div>
+        {/* Right Column: Relationship Mix */}
+        <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow">
+          <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-6">Relationship Mix</h3>
+          <div className="space-y-4">
+            {relationshipCounts.length ? relationshipCounts.map((item) => (
+              <div key={item.label}>
+                <div className="flex justify-between text-xs font-semibold mb-1 text-[#191c1a]">
+                  <span>{item.label}</span>
+                  <span className="text-[#404944]">{item.value}</span>
                 </div>
-              )) : <div style={{ color: theme.textMuted, fontSize: 13 }}>No relationship data yet.</div>}
-            </div>
+                <div className="h-1.5 rounded-full bg-[#ecefeb] overflow-hidden">
+                  <div 
+                    className="h-full bg-[#002d1f]" 
+                    style={{ width: `${Math.max(12, (item.value / owners.length) * 100)}%` }} 
+                  />
+                </div>
+              </div>
+            )) : (
+              <div className="text-xs text-[#404944] italic">No relationship data yet.</div>
+            )}
           </div>
+        </div>
 
-          <div style={{ background: theme.surface, border: `1px solid ${theme.border}`, borderRadius: 20, padding: 20 }}>
-            <h3 className="page-card-title" style={{ marginBottom: 12 }}>Dynamic profile notes</h3>
-            <ul style={{ marginLeft: 18, color: theme.textMuted, lineHeight: 1.8, fontSize: 13 }}>
-              <li>Profile content comes from the family members table automatically.</li>
-              <li>Photo uploads are optional and can be added per member when available.</li>
-              <li>Primary member status is shown prominently and can be toggled inline.</li>
-              <li>The page is designed to reduce repeated manual entry while keeping the data editable.</li>
-            </ul>
-          </div>
-        </aside>
-      </section>
+      </div>
     </div>
   );
 }

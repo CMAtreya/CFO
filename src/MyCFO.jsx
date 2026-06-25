@@ -4962,7 +4962,7 @@ export const MFSection = ({
     const currentYear = new Date().getFullYear();
 
     return jsxRuntimeExports.jsxs("div", {
-        className: "w-full px-4 py-8 pb-16 pt-24",
+        className: "w-full px-6 lg:px-8 py-8 pb-16 pt-6",
         children: [
             jsxRuntimeExports.jsxs("header", {
                 className: "flex justify-between items-end mb-12",

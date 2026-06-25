@@ -1,0 +1,734 @@
+<!DOCTYPE html><html class="light" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>MyCFO Retirement Intelligence</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "growth-indicator": "#1b6b51",
+                        "surface-container-lowest": "#ffffff",
+                        "primary-fixed-dim": "#97d3b9",
+                        "error-container": "#ffdad6",
+                        "inverse-primary": "#97d3b9",
+                        "inverse-on-surface": "#eff1ee",
+                        "loss-indicator": "#ba1a1a",
+                        "surface-tint": "#1b6b51",
+                        "surface": "#f8faf6",
+                        "on-background": "#191c1a",
+                        "on-secondary-fixed-variant": "#564500",
+                        "on-error": "#ffffff",
+                        "error": "#ba1a1a",
+                        "secondary-fixed": "#ffe080",
+                        "on-error-container": "#93000a",
+                        "on-tertiary-fixed-variant": "#6d3731",
+                        "outline-muted": "#bec9c2",
+                        "on-secondary": "#ffffff",
+                        "outline-variant": "#bfc9c2",
+                        "surface-container-low": "#f2f4f1",
+                        "on-tertiary": "#ffffff",
+                        "secondary-fixed-dim": "#e2c466",
+                        "on-tertiary-container": "#dc948b",
+                        "inverse-surface": "#2e312f",
+                        "background": "#f8faf6",
+                        "on-primary": "#ffffff",
+                        "on-tertiary-fixed": "#370d09",
+                        "surface-base": "#f7faf6",
+                        "outline": "#707974",
+                        "on-primary-fixed-variant": "#12503c",
+                        "tertiary": "#451813",
+                        "on-surface-variant": "#3f4944",
+                        "surface-container": "#edeeeb",
+                        "on-secondary-container": "#776005",
+                        "on-surface": "#191c1a",
+                        "on-primary-fixed": "#002116",
+                        "surface-bright": "#f8faf6",
+                        "tertiary-container": "#602d27",
+                        "surface-container-high": "#e7e9e5",
+                        "primary-container": "#004532",
+                        "surface-container-highest": "#e1e3e0",
+                        "secondary": "#725c00",
+                        "surface-dim": "#d8dbd7",
+                        "secondary-container": "#fcdd7c",
+                        "on-secondary-fixed": "#231b00",
+                        "on-primary-container": "#78b299",
+                        "tertiary-fixed-dim": "#ffb4aa",
+                        "tertiary-fixed": "#ffdad5",
+                        "primary-fixed": "#b3efd4",
+                        "surface-variant": "#e1e3e0",
+                        "primary": "#002d1f"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "section-gap": "64px",
+                        "container-padding-desktop": "40px",
+                        "container-padding-mobile": "20px",
+                        "nav-height": "80px",
+                        "unit": "8px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "label-md": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "caption-xs": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "body-md": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "numeric-data": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-lg": ["Inter"]
+                    },
+                    "fontSize": {
+                        "label-md": ["14px", {"lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "500"}],
+                        "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "500"}],
+                        "caption-xs": ["10px", {"lineHeight": "12px", "letterSpacing": "0.2em", "fontWeight": "700"}],
+                        "body-lg": ["18px", {"lineHeight": "28px", "fontWeight": "400"}],
+                        "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                        "display-lg": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "600"}],
+                        "numeric-data": ["20px", {"lineHeight": "24px", "fontWeight": "500"}],
+                        "label-sm": ["12px", {"lineHeight": "16px", "letterSpacing": "0.03em", "fontWeight": "600"}],
+                        "headline-lg": ["32px", {"lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "600"}]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        body { font-family: 'Inter', sans-serif; }
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .active-nav-link {
+            border-bottom: 2px solid #002d1f;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #bec9c2;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface">
+<!-- Top Navigation Bar -->
+<header class="fixed top-0 w-full z-50 bg-surface shadow-sm h-nav-height flex items-center justify-between px-container-padding-desktop max-w-[1200px] left-1/2 -translate-x-1/2">
+<div class="flex items-center gap-8">
+<span class="font-headline-md text-headline-md font-bold text-primary">MyCFO</span>
+<nav class="hidden md:flex items-center gap-6">
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" href="#">Portfolio</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" href="#">FinScore</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" href="#">Assets</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" href="#">Loan</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" href="#">Insurance</a>
+<a class="font-label-md text-label-md text-primary border-b-2 border-primary pb-1" href="#">Retirement</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" href="#">Report</a>
+</nav>
+</div>
+<div class="flex items-center gap-4">
+
+<button class="material-symbols-outlined text-on-surface-variant hover:text-primary transition-transform active:scale-95">notifications</button>
+<button class="material-symbols-outlined text-on-surface-variant hover:text-primary transition-transform active:scale-95">settings</button>
+<div class="w-8 h-8 rounded-full bg-primary-container flex items-center justify-center overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="A professional headshot of a mature financial advisor with a calm and confident expression, wearing a tailored charcoal suit against a clean, light gray studio background. High-key lighting highlights the sophisticated and authoritative brand personality of MyCFO." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA_I3Ftel4dCIVHXZoim7ejOy7XlqpkPi1iyTtPTR7kwXv4qknYd89nPFm5XOEin5iJptpd7M3sllK0OXmHJTx9GjW9pEmtYOVAV1jnDaWRyfXnzeLhO0NhrQCGPQmB32lABQt39jQHmbmbdG3rj4SVv4HgvYJEUgIX24LJWy1VhG2Jq9xPeESEc_j7P9UfuiszzZRrnt_lY5DevL2rtEphfSpw_7GIfE6dp9MGUKzjJQCmiNtaCp_QJX7PJWO91lYeoSvAMMa3pPMA">
+</div>
+</div>
+</header>
+<main class="max-w-[1200px] mx-auto pt-24 pb-12 px-container-padding-desktop space-y-8">
+<!-- Header Section -->
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+<div>
+<h1 class="font-headline-lg text-headline-lg text-primary">Retirement Intelligence</h1>
+<p class="font-body-md text-body-md text-on-surface-variant mt-1">Strategic planning and long-term corpus orchestration.</p>
+</div>
+<div class="flex gap-3">
+<button class="flex items-center gap-2 px-4 py-2 border border-outline-variant rounded-lg font-label-md text-label-md hover:bg-surface-container transition-colors">
+<span class="material-symbols-outlined text-[20px]">refresh</span>
+                    Recalculate Plan
+                </button>
+<button class="flex items-center gap-2 px-4 py-2 bg-growth-indicator text-surface-container-lowest rounded-lg font-label-md text-label-md hover:opacity-90 active:scale-95 transition-all" id="open-drawer-btn">
+<span class="material-symbols-outlined text-[20px]">add</span>
+                    Add / Update Asset
+                </button>
+</div>
+</div>
+<!-- Summary Section -->
+<div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+<div class="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Retirement Health</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">info</span>
+</div>
+<div class="mt-4 flex items-baseline gap-2">
+<span class="font-display-lg text-display-lg text-growth-indicator">92</span>
+<span class="font-headline-md text-headline-md text-on-surface-variant">/100</span>
+</div>
+<div class="mt-2 flex items-center justify-between">
+<span class="font-label-md text-label-md text-growth-indicator font-bold">Strong</span>
+<div class="w-24 h-8 bg-surface-container rounded overflow-hidden">
+<!-- Sparkline Placeholder -->
+<div class="w-full h-full opacity-20 bg-growth-indicator" style="clip-path: polygon(0 80%, 20% 60%, 40% 70%, 60% 40%, 80% 30%, 100% 10%, 100% 100%, 0% 100%);"></div>
+</div>
+</div>
+</div>
+<div class="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Corpus at Age 95</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">payments</span>
+</div>
+<div class="mt-4">
+<span class="font-headline-lg text-headline-lg text-primary">₹24.8 Cr</span>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">In today's value</p>
+</div>
+<div class="mt-4 flex justify-end">
+<span class="material-symbols-outlined text-primary-container opacity-20 text-[48px]">database</span>
+</div>
+</div>
+<div class="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Monthly Income</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">account_balance_wallet</span>
+</div>
+<div class="mt-4">
+<span class="font-headline-lg text-headline-lg text-primary">₹9.4 L</span>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Expected (Today's value)</p>
+</div>
+<div class="mt-4 flex justify-end">
+<span class="material-symbols-outlined text-primary-container opacity-20 text-[48px]">nest_remote_comfort_sensor</span>
+</div>
+</div>
+<div class="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow" style="transform: translateY(0px); transition: transform 0.2s ease-out;">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Success Probability</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">analytics</span>
+</div>
+<div class="mt-4 flex items-center gap-6">
+<div>
+<span class="font-headline-lg text-headline-lg text-growth-indicator">94%</span>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Very High</p>
+</div>
+<div class="relative w-16 h-16">
+<svg class="w-16 h-16 transform -rotate-90" viewBox="0 0 36 36">
+<path class="text-surface-container stroke-current" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke-width="3"></path>
+<path class="text-growth-indicator stroke-current" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke-dasharray="94, 100" stroke-linecap="round" stroke-width="3"></path>
+</svg>
+</div>
+</div>
+</div>
+</div>
+<!-- Main Intelligence Row -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+<!-- Left: AI Advisor -->
+<div class="lg:col-span-3 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm flex flex-col">
+<div class="flex items-center gap-2 mb-6">
+<span class="material-symbols-outlined text-growth-indicator">auto_awesome</span>
+<h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider">AI CFO Advisor</h3>
+</div>
+<ul class="space-y-4 flex-grow">
+<li class="flex gap-3">
+<span class="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
+<p class="font-label-md text-label-md text-on-surface-variant">You are financially independent.</p>
+</li>
+<li class="flex gap-3">
+<span class="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
+<p class="font-label-md text-label-md text-on-surface-variant">Retirement corpus is expected to sustain until age 95.</p>
+</li>
+<li class="flex gap-3">
+<span class="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
+<p class="font-label-md text-label-md text-on-surface-variant">Medical inflation risk is buffered by dedicated insurance.</p>
+</li>
+<li class="flex gap-3">
+<span class="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
+<p class="font-label-md text-label-md text-on-surface-variant">Education and marriage goals adequately funded.</p>
+</li>
+<li class="flex gap-3">
+<span class="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
+<p class="font-label-md text-label-md text-on-surface-variant">Real estate contributes 42% of family wealth stability.</p>
+</li>
+</ul>
+</div>
+<!-- Middle: Wealth Journey Chart -->
+<div class="lg:col-span-6 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm relative overflow-hidden">
+<div class="flex items-center justify-between mb-4">
+<h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider">Wealth Journey (Projected)</h3>
+<span class="material-symbols-outlined text-on-surface-variant text-[20px] cursor-help">info</span>
+</div>
+<div class="h-64 w-full relative flex items-end justify-between px-4 pb-8 border-b border-l border-outline-variant">
+<!-- Simplified Visual Chart Overlay -->
+<div class="absolute inset-x-8 bottom-8 h-48 pointer-events-none opacity-20">
+<svg height="100%" preserveAspectRatio="none" viewBox="0 0 400 100" width="100%">
+<path d="M0,80 Q50,75 100,60 T200,40 T300,30 T400,20 L400,100 L0,100 Z" fill="#1b6b51"></path>
+<path d="M0,80 Q50,75 100,60 T200,40 T300,30 T400,20" fill="none" stroke="#1b6b51" stroke-width="2"></path>
+</svg>
+</div>
+<!-- Axis Labels -->
+<div class="absolute bottom-2 left-0 right-0 flex justify-between px-4 font-caption-xs text-caption-xs text-on-surface-variant">
+<span class="">Age 55</span>
+<span class="">60</span>
+<span class="">70</span>
+<span class="">80</span>
+<span class="">95</span>
+</div>
+<div class="absolute left-[-20px] top-0 bottom-0 flex flex-col justify-between py-4 font-caption-xs text-caption-xs text-on-surface-variant -rotate-90 origin-left translate-y-full">
+<span class="">Corpus (₹ Cr)</span>
+</div>
+<!-- Data Points -->
+<div class="relative z-10 flex flex-col items-center group cursor-pointer">
+<span class="font-label-sm text-label-sm mb-1 opacity-0 group-hover:opacity-100 transition-opacity">₹11.2 Cr</span>
+<div class="w-3 h-3 rounded-full bg-growth-indicator border-2 border-surface shadow-sm"></div>
+</div>
+<div class="relative z-10 flex flex-col items-center group cursor-pointer mb-[10%]">
+<span class="font-label-sm text-label-sm mb-1 opacity-0 group-hover:opacity-100 transition-opacity">₹15.8 Cr</span>
+<div class="w-3 h-3 rounded-full bg-growth-indicator border-2 border-surface shadow-sm"></div>
+</div>
+<div class="relative z-10 flex flex-col items-center group cursor-pointer mb-[25%]">
+<span class="font-label-sm text-label-sm mb-1 opacity-0 group-hover:opacity-100 transition-opacity">₹24.3 Cr</span>
+<div class="w-3 h-3 rounded-full bg-growth-indicator border-2 border-surface shadow-sm"></div>
+</div>
+<div class="relative z-10 flex flex-col items-center group cursor-pointer mb-[35%]">
+<span class="font-label-sm text-label-sm mb-1 opacity-0 group-hover:opacity-100 transition-opacity">₹31.2 Cr</span>
+<div class="w-3 h-3 rounded-full bg-growth-indicator border-2 border-surface shadow-sm"></div>
+</div>
+<div class="relative z-10 flex flex-col items-center group cursor-pointer mb-[30%]">
+<span class="font-label-sm text-label-sm mb-1 opacity-0 group-hover:opacity-100 transition-opacity">₹24.8 Cr</span>
+<div class="w-3 h-3 rounded-full bg-growth-indicator border-2 border-surface shadow-sm"></div>
+</div>
+</div>
+</div>
+<!-- Right: Upcoming Events -->
+<div class="lg:col-span-3 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm flex flex-col" style="transform: translateY(0px); transition: transform 0.2s ease-out;">
+<div class="flex items-center gap-2 mb-6">
+<span class="material-symbols-outlined text-primary">calendar_month</span>
+<h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider">Upcoming Major Events</h3>
+</div>
+<div class="space-y-6 flex-grow">
+<div class="flex items-center justify-between border-b border-outline-variant pb-2">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">school</span>
+<div>
+<p class="font-label-md text-label-md font-bold">Education</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant">Year 2026</p>
+</div>
+</div>
+<span class="font-label-md text-label-md font-bold">₹30 L</span>
+</div>
+<div class="flex items-center justify-between border-b border-outline-variant pb-2">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">directions_car</span>
+<div>
+<p class="font-label-md text-label-md font-bold">Car Purchase</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant">Year 2028</p>
+</div>
+</div>
+<span class="font-label-md text-label-md font-bold">₹20 L</span>
+</div>
+<div class="flex items-center justify-between border-b border-outline-variant pb-2">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">favorite</span>
+<div>
+<p class="font-label-md text-label-md font-bold">Marriage</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant">Year 2032</p>
+</div>
+</div>
+<span class="font-label-md text-label-md font-bold">₹1.00 Cr</span>
+</div>
+</div>
+<button class="mt-4 text-center w-full font-label-sm text-label-sm text-primary hover:underline transition-all" id="view-all-goals-btn">View All Goals →</button>
+</div>
+</div>
+<!-- 1. Strategic Metric Strip -->
+<div class="grid grid-cols-2 md:grid-cols-6 gap-4">
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
+<span class="material-symbols-outlined text-growth-indicator mb-2">trending_up</span>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Assets Grow till 95</p>
+<p class="font-label-md text-label-md font-bold text-primary mt-1">PROJECTION</p>
+</div>
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
+<span class="material-symbols-outlined text-primary mb-2">stars</span>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Projected Legacy (95)</p>
+<p class="font-label-md text-label-md font-bold text-primary mt-1">₹24.8 Cr</p>
+</div>
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
+<span class="material-symbols-outlined text-growth-indicator mb-2">lock_open</span>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Can Retire Today?</p>
+<p class="font-label-md text-label-md font-bold text-growth-indicator mt-1">YES</p>
+</div>
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
+<span class="material-symbols-outlined text-primary mb-2">shopping_cart</span>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Expected Monthly Spend</p>
+<p class="font-label-md text-label-md font-bold text-primary mt-1">₹6.8 L</p>
+</div>
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
+<span class="material-symbols-outlined text-loss-indicator mb-2">warning</span>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Major Risk</p>
+<p class="font-label-md text-label-md font-bold text-loss-indicator mt-1">Inflation</p>
+</div>
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
+<span class="material-symbols-outlined text-secondary mb-2">celebration</span>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Next Major Event</p>
+<p class="font-label-md text-label-md font-bold text-primary mt-1">Marriage 2032</p>
+</div>
+</div>
+<!-- Asset Portfolio Section -->
+<div>
+<div class="flex items-center justify-between mb-6">
+<h2 class="font-headline-md text-headline-md text-primary">Asset Portfolio Details</h2>
+<div class="flex gap-2">
+<button class="p-2 border border-outline-variant rounded-lg hover:bg-surface-container-low transition-colors"><span class="material-symbols-outlined text-[20px]">filter_list</span></button>
+<button class="p-2 border border-outline-variant rounded-lg hover:bg-surface-container-low transition-colors"><span class="material-symbols-outlined text-[20px]">sort</span></button>
+</div>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+<!-- Card 1 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-4">
+<div class="bg-surface-container p-2 rounded-lg text-primary">
+<span class="material-symbols-outlined">work</span>
+</div>
+<button class="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm edit-asset-trigger">Edit</button>
+</div>
+<h4 class="font-label-md text-label-md font-bold text-primary">Corporate EPF</h4>
+<div class="mt-4 flex items-end justify-between">
+<div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
+<p class="font-numeric-data text-numeric-data font-bold">₹1.42 Cr</p>
+</div>
+<div class="text-right">
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Interest</p>
+<p class="font-label-md text-label-md text-growth-indicator">8.15%</p>
+</div>
+</div>
+<div class="mt-4 w-full bg-surface-container-low h-[2px] rounded-full overflow-hidden">
+<div class="bg-growth-indicator h-full w-[65%]"></div>
+</div>
+</div>
+<!-- Card 2 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-4">
+<div class="bg-surface-container p-2 rounded-lg text-primary">
+<span class="material-symbols-outlined">volunteer_activism</span>
+</div>
+<button class="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm edit-asset-trigger">Edit</button>
+</div>
+<h4 class="font-label-md text-label-md font-bold text-primary">Voluntary Fund (VPF)</h4>
+<div class="mt-4 flex items-end justify-between">
+<div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
+<p class="font-numeric-data text-numeric-data font-bold">₹82.4 L</p>
+</div>
+<div class="text-right">
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Interest</p>
+<p class="font-label-md text-label-md text-growth-indicator">8.15%</p>
+</div>
+</div>
+<div class="mt-4 w-full bg-surface-container-low h-[2px] rounded-full overflow-hidden">
+<div class="bg-growth-indicator h-full w-[40%]"></div>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-4">
+<div class="bg-surface-container p-2 rounded-lg text-primary">
+<span class="material-symbols-outlined">account_balance</span>
+</div>
+<button class="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm edit-asset-trigger">Edit</button>
+</div>
+<h4 class="font-label-md text-label-md font-bold text-primary">Public Provident Fund</h4>
+<div class="mt-4 flex items-end justify-between">
+<div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
+<p class="font-numeric-data text-numeric-data font-bold">₹28.5 L</p>
+</div>
+<div class="text-right">
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Interest</p>
+<p class="font-label-md text-label-md text-growth-indicator">7.1%</p>
+</div>
+</div>
+<div class="mt-4 w-full bg-surface-container-low h-[2px] rounded-full overflow-hidden">
+<div class="bg-growth-indicator h-full w-[20%]"></div>
+</div>
+</div>
+<!-- Card 4 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-4">
+<div class="bg-surface-container p-2 rounded-lg text-primary">
+<span class="material-symbols-outlined">security</span>
+</div>
+<button class="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm edit-asset-trigger">Edit</button>
+</div>
+<h4 class="font-label-md text-label-md font-bold text-primary">Pension System (NPS)</h4>
+<div class="mt-4 flex items-end justify-between">
+<div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
+<p class="font-numeric-data text-numeric-data font-bold">₹1.15 Cr</p>
+</div>
+<div class="text-right">
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Return</p>
+<p class="font-label-md text-label-md text-growth-indicator">~10.5%</p>
+</div>
+</div>
+<div class="mt-4 w-full bg-surface-container-low h-[2px] rounded-full overflow-hidden">
+<div class="bg-growth-indicator h-full w-[55%]"></div>
+</div>
+</div>
+<!-- Card 5 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-4">
+<div class="bg-surface-container p-2 rounded-lg text-primary">
+<span class="material-symbols-outlined">redeem</span>
+</div>
+<button class="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm edit-asset-trigger">Edit</button>
+</div>
+<h4 class="font-label-md text-label-md font-bold text-primary">Gratuity</h4>
+<div class="mt-4 flex items-end justify-between">
+<div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
+<p class="font-numeric-data text-numeric-data font-bold">₹20.0 L</p>
+</div>
+<div class="text-right">
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Vesting</p>
+<p class="font-label-md text-label-md text-secondary">Complete</p>
+</div>
+</div>
+<div class="mt-4 w-full bg-surface-container-low h-[2px] rounded-full overflow-hidden">
+<div class="bg-growth-indicator h-full w-[15%]"></div>
+</div>
+</div>
+<!-- Card 6 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-4">
+<div class="bg-surface-container p-2 rounded-lg text-primary">
+<span class="material-symbols-outlined">trending_up</span>
+</div>
+<button class="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm edit-asset-trigger">Edit</button>
+</div>
+<h4 class="font-label-md text-label-md font-bold text-primary">Superannuation</h4>
+<div class="mt-4 flex items-end justify-between">
+<div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
+<p class="font-numeric-data text-numeric-data font-bold">₹42.8 L</p>
+</div>
+<div class="text-right">
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Return</p>
+<p class="font-label-md text-label-md text-growth-indicator">8.5%</p>
+</div>
+</div>
+<div class="mt-4 w-full bg-surface-container-low h-[2px] rounded-full overflow-hidden">
+<div class="bg-growth-indicator h-full w-[30%]"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Growth Projection Section -->
+<section class="bg-surface-container-lowest p-8 rounded-xl border border-outline-variant shadow-sm">
+<div class="flex items-center justify-between mb-8">
+<div>
+<h2 class="font-headline-md text-headline-md text-primary">Growth Projection (30Y)</h2>
+<p class="font-body-md text-body-md text-on-surface-variant">Aggregated terminal value projection across all asset classes.</p>
+</div>
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-primary"></div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Conservative</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-growth-indicator"></div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Optimistic</span>
+</div>
+</div>
+</div>
+<div class="h-80 w-full relative">
+<!-- Large Area Chart Concept -->
+<svg class="overflow-visible" height="100%" preserveAspectRatio="none" viewBox="0 0 1000 300" width="100%">
+<defs>
+<linearGradient id="grad-primary" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#002d1f;stop-opacity:0.2"></stop>
+<stop offset="100%" style="stop-color:#002d1f;stop-opacity:0"></stop>
+</linearGradient>
+<linearGradient id="grad-growth" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#1b6b51;stop-opacity:0.3"></stop>
+<stop offset="100%" style="stop-color:#1b6b51;stop-opacity:0"></stop>
+</linearGradient>
+</defs>
+<!-- Grid Lines -->
+<line stroke="#e1e3e0" stroke-width="1" x1="0" x2="1000" y1="250" y2="250"></line>
+<line stroke="#e1e3e0" stroke-width="1" x1="0" x2="1000" y1="200" y2="200"></line>
+<line stroke="#e1e3e0" stroke-width="1" x1="0" x2="1000" y1="150" y2="150"></line>
+<line stroke="#e1e3e0" stroke-width="1" x1="0" x2="1000" y1="100" y2="100"></line>
+<line stroke="#e1e3e0" stroke-width="1" x1="0" x2="1000" y1="50" y2="50"></line>
+<!-- Area Paths -->
+<path d="M0,250 L200,230 L400,180 L600,120 L800,80 L1000,40 L1000,300 L0,300 Z" fill="url(#grad-growth)"></path>
+<path d="M0,250 L200,240 L400,200 L600,160 L800,140 L1000,120 L1000,300 L0,300 Z" fill="url(#grad-primary)"></path>
+<!-- Line Paths -->
+<path d="M0,250 L200,230 L400,180 L600,120 L800,80 L1000,40" fill="none" stroke="#1b6b51" stroke-linecap="round" stroke-width="3"></path>
+<path d="M0,250 L200,240 L400,200 L600,160 L800,140 L1000,120" fill="none" stroke="#002d1f" stroke-dasharray="8,8" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+<!-- Chart Labels -->
+<div class="absolute bottom-[-30px] left-0 right-0 flex justify-between font-label-sm text-label-sm text-on-surface-variant">
+<span class="">Current Year</span>
+<span class="">5 Years</span>
+<span class="">10 Years</span>
+<span class="">15 Years</span>
+<span class="">20 Years</span>
+<span class="">25 Years</span>
+<span class="">30 Years</span>
+</div>
+</div>
+</section>
+<!-- 2. Position Overview (Summary & Details) -->
+<section class="space-y-6">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-6 border-b border-outline-variant w-full">
+<button class="font-label-md text-label-md text-primary border-b-2 border-primary pb-3 px-1">Summary</button>
+<button class="font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors pb-3 px-1">Details</button>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+<!-- Earnings Card -->
+<div class="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-3">
+<div class="bg-surface-container p-1.5 rounded-lg text-primary">
+<span class="material-symbols-outlined text-[20px]">payments</span>
+</div>
+</div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Earnings</p>
+<p class="font-numeric-data text-numeric-data font-bold mt-1 text-primary">₹2.43 Cr</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Total Annual Income</p>
+<button class="mt-4 font-label-sm text-label-sm text-primary hover:underline transition-all">View Details</button>
+</div>
+<!-- Financial Assets Card -->
+<div class="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-3">
+<div class="bg-surface-container p-1.5 rounded-lg text-primary">
+<span class="material-symbols-outlined text-[20px]">account_balance_wallet</span>
+</div>
+</div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Financial Assets</p>
+<p class="font-numeric-data text-numeric-data font-bold mt-1 text-primary">₹14.2 Cr</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Liquid &amp; Investments</p>
+<button class="mt-4 font-label-sm text-label-sm text-primary hover:underline transition-all">View Details</button>
+</div>
+<!-- Real Estate Card -->
+<div class="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-3">
+<div class="bg-surface-container p-1.5 rounded-lg text-primary">
+<span class="material-symbols-outlined text-[20px]">domain</span>
+</div>
+</div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Real Estate</p>
+<p class="font-numeric-data text-numeric-data font-bold mt-1 text-primary">₹10.6 Cr</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Total Valuation</p>
+<button class="mt-4 font-label-sm text-label-sm text-primary hover:underline transition-all">View Details</button>
+</div>
+<!-- Annual Expenses Card -->
+<div class="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-3">
+<div class="bg-surface-container p-1.5 rounded-lg text-primary">
+<span class="material-symbols-outlined text-[20px]">receipt_long</span>
+</div>
+</div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Annual Expenses</p>
+<p class="font-numeric-data text-numeric-data font-bold mt-1 text-primary">₹82.4 L</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Current Lifestyle</p>
+<button class="mt-4 font-label-sm text-label-sm text-primary hover:underline transition-all">View Details</button>
+</div>
+<!-- Goals Card -->
+<div class="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-3">
+<div class="bg-surface-container p-1.5 rounded-lg text-primary">
+<span class="material-symbols-outlined text-[20px]">track_changes</span>
+</div>
+</div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Goals</p>
+<p class="font-numeric-data text-numeric-data font-bold mt-1 text-primary">12 Active</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Future Milestones</p>
+<button class="mt-4 font-label-sm text-label-sm text-primary hover:underline transition-all">View Details</button>
+</div>
+<!-- Assumptions Card -->
+<div class="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
+<div class="flex justify-between items-start mb-3">
+<div class="bg-surface-container p-1.5 rounded-lg text-primary">
+<span class="material-symbols-outlined text-[20px]">rule_settings</span>
+</div>
+</div>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Assumptions</p>
+<p class="font-numeric-data text-numeric-data font-bold mt-1 text-primary">6% Infl.</p>
+<p class="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Model Parameters</p>
+<button class="mt-4 font-label-sm text-label-sm text-primary hover:underline transition-all">View Details</button>
+</div>
+</div>
+</section>
+</main>
+<script>
+        // Simple micro-interaction for cards
+        document.querySelectorAll('.bg-surface-container-lowest, .bg-surface-container-low').forEach(card => {
+            card.addEventListener('mouseenter', () => {
+                card.style.transform = 'translateY(-2px)';
+                card.style.transition = 'transform 0.2s ease-out';
+            });
+            card.addEventListener('mouseleave', () => {
+                card.style.transform = 'translateY(0)';
+            });
+        });
+    </script>
+<!-- Drawer Backdrop -->
+<div class="fixed inset-0 bg-on-background/40 z-50 transition-opacity duration-300 opacity-0 hidden" id="drawer-backdrop"></div><div class="fixed inset-0 bg-on-background/40 backdrop-blur-sm z-50 transition-opacity duration-300 opacity-0 hidden" id="goals-drawer-backdrop"></div>
+<!-- Right Side Drawer -->
+<div class="fixed top-0 right-0 h-full w-full md:w-[400px] bg-surface-container-lowest z-50 shadow-xl transform transition-transform duration-300 ease-in-out flex flex-col translate-x-full" id="asset-drawer">
+<!-- Drawer Header -->
+<div class="p-6 border-b border-outline-variant flex items-center justify-between">
+<h2 class="font-headline-md text-headline-md text-primary">Add / Update Asset</h2>
+<button class="material-symbols-outlined text-on-surface-variant hover:text-primary transition-colors" id="close-drawer">close</button>
+</div>
+<!-- Drawer Content (Form) -->
+<div class="flex-grow overflow-y-auto p-6 space-y-6">
+<div class="space-y-2"><h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider mb-4">Asset Details</h3>
+<label class="font-label-md text-label-md text-on-surface-variant">Asset Type</label>
+<select class="w-full p-3 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md">
+<option>Corporate EPF</option>
+<option>Voluntary Fund (VPF)</option>
+<option>Public Provident Fund</option>
+<option>Pension System (NPS)</option>
+<option>Gratuity</option>
+<option>Superannuation</option>
+</select>
+</div>
+<div class="space-y-2">
+<label class="font-label-md text-label-md text-on-surface-variant">Account Name / Provider</label>
+<input class="w-full p-3 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="e.g. HDFC Bank, EPFO" type="text">
+</div>
+<div class="space-y-2">
+<label class="font-label-md text-label-md text-on-surface-variant">Current Balance</label>
+<div class="relative">
+<span class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-body-md">₹</span>
+<input class="w-full p-3 pl-8 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="0.00" type="number">
+</div>
+</div>
+<div class="space-y-2">
+<label class="font-label-md text-label-md text-on-surface-variant">Interest Rate / Growth Rate</label>
+<div class="relative">
+<span class="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-body-md">%</span>
+<input class="w-full p-3 pr-8 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="0.00" step="0.01" type="number">
+</div>
+</div>
+<div class="pt-4 border-t border-outline-variant"><h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider mb-4">Financial Goals &amp; Events</h3><div class="space-y-4"><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Goal Name</label><input class="w-full p-3 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="e.g. Child's Education" type="text"></div><div class="grid grid-cols-2 gap-4"><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Target Year</label><input class="w-full p-3 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="2030" type="number"></div><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Estimated Amount</label><div class="relative"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-body-md">₹</span><input class="w-full p-3 pl-8 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="0.00" type="number"></div></div></div><button class="flex items-center gap-2 text-primary font-label-sm text-label-sm hover:underline"><span class="material-symbols-outlined text-[18px]">add_circle</span> Add Another Goal</button></div></div><div class="pt-4 border-t border-outline-variant"><h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider mb-4">Monthly Spending &amp; Expenses</h3><div class="space-y-4"><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Current Monthly Expenses</label><div class="relative"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-body-md">₹</span><input class="w-full p-3 pl-8 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="0.00" type="number"></div></div><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Expected Post-Retirement Spending (%)</label><div class="relative"><span class="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-body-md">%</span><input class="w-full p-3 pr-8 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="80" type="number"></div></div></div></div><div class="pt-4 border-t border-outline-variant"><h3 class="font-label-md text-label-md font-bold text-primary uppercase tracking-wider mb-4">Retirement Assumptions</h3><div class="space-y-4"><div class="grid grid-cols-2 gap-4"><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Retirement Age</label><input class="w-full p-3 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="60" type="number"></div><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Life Expectancy</label><input class="w-full p-3 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="95" type="number"></div></div><div class="space-y-2"><label class="font-label-md text-label-md text-on-surface-variant">Annual Inflation Rate (%)</label><div class="relative"><span class="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-body-md">%</span><input class="w-full p-3 pr-8 rounded-lg border border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-body-md" placeholder="6.00" step="0.1" type="number"></div></div></div></div></div>
+<!-- Drawer Footer -->
+<div class="p-6 border-t border-outline-variant flex gap-4">
+<button class="flex-grow py-3 border border-outline-variant rounded-lg font-label-md text-label-md hover:bg-surface-container transition-colors" id="cancel-drawer">Cancel</button>
+<button class="flex-grow py-3 bg-growth-indicator text-surface-container-lowest rounded-lg font-label-md text-label-md hover:opacity-90 active:scale-95 transition-all">Update Portfolio</button>
+</div>
+</div><div class="fixed top-0 right-0 h-full w-full md:w-[400px] bg-surface-container-lowest z-50 shadow-xl transform transition-transform duration-300 ease-in-out flex flex-col translate-x-full" id="goals-drawer"><div class="p-6 border-b border-outline-variant flex items-center justify-between"><h2 class="font-headline-md text-headline-md text-primary">Financial Goals &amp; Milestones</h2><button class="material-symbols-outlined text-on-surface-variant hover:text-primary transition-colors" id="close-goals-drawer">close</button></div><div class="flex-grow overflow-y-auto p-6 space-y-4"><div class="p-4 rounded-xl border border-outline-variant bg-surface-container-low flex flex-col gap-2"><div class="flex justify-between items-start"><div class="flex items-center gap-3"><span class="material-symbols-outlined text-primary">school</span><p class="font-label-md text-label-md font-bold">Education</p></div><span class="font-label-sm text-label-sm text-growth-indicator bg-growth-indicator/10 px-2 py-0.5 rounded-full">On Track</span><button class="material-symbols-outlined text-on-surface-variant hover:text-loss-indicator transition-colors ml-2 text-[18px]" title="Delete Goal">delete</button></div><div class="flex justify-between items-end mt-2"><div><p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Target Year</p><p class="font-label-md text-label-md">2026</p></div><div class="text-right"><p class="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Amount</p><p class="font-numeric-data text-numeric-data font-bold">₹30 L</p></div></div></div><div class="p-4 rounded-xl border border-outline-variant bg-surface-container-low flex flex-col gap-2"><div class="flex justify-between items-start"><div class="flex items-center gap-3"><span class="material-symbols-outlined text-primary">directions_car</span><p class="font-label-md text-label-md font-bold">Car Purchase</p></div><span class="font-label-sm te
+<truncated 7235 bytes>
+
+NOTE: The output was truncated because it was too long. Use a more targeted query or a smaller range to get the information you need.

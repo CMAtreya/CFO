@@ -20,11 +20,15 @@ import FDSection from './components/FDSection';
 // Import all sections from MyCFO.jsx
 import {
   SavingsSection, StocksSection, MFSection,
-  RetiralsSection, BondsSection, CommoditiesSection, PMSSection,
+  RetiralsSection,
   PropertySection, LoansSection, InsuranceSection,
-  SnapshotsSection, ReportsSection, RetirementSection,
+  SnapshotsSection, ReportsSection,
   OwnersSection, SettingsSection
 } from './MyCFO';
+import RetirementSection from './components/RetirementSection';
+import BondsSection from './components/BondsSection';
+import CommoditiesSection from './components/CommoditiesSection';
+import PMSSection from './components/PMSSection';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -47,25 +51,24 @@ export default function App() {
 
       // Check if auth exists
       const auth = await DB.getAuth();
-      if (!auth) {
-        // No auth set up yet - show auth screen
-        setIsAuthenticated(false);
+      const hasSession = sessionStorage.getItem('mycfo_session') === 'true';
+      if (auth && hasSession) {
+        setIsAuthenticated(true);
       } else {
-        // Auth exists - still need to login
         setIsAuthenticated(false);
       }
 
       const ownersData = DB.get("owners");
       setOwners(ownersData);
       console.log("📊 Loaded owners on mount:", ownersData);
+      setCheckingAuth(false);
     };
  
-      setCheckingAuth(false);
-   
     init();
   }, []);
 
   const handleAuthenticated = () => {
+    sessionStorage.setItem('mycfo_session', 'true');
     setIsAuthenticated(true);
     setOwners(DB.get('owners'));
   };
@@ -140,7 +143,7 @@ export default function App() {
       setOwners={setOwners}  // ← ADD THIS LINE
       showToast={showToast} 
     />,
-    retirement: <RetirementSection />,
+    retirement: <RetirementSection {...commonProps} />,
     owners: <OwnersSection owners={owners} setOwners={setOwners} showToast={showToast} />,
     settings: <SettingsSection {...commonProps} />,
   };
@@ -167,7 +170,7 @@ export default function App() {
     }
 
     if (topTab === 'retirement' && active === 'dashboard') {
-      return <RetiralsSection {...commonProps} />;
+      return <RetirementSection {...commonProps} />;
     }
 
     if (topTab === 'report' && active === 'dashboard') {
@@ -232,13 +235,16 @@ export default function App() {
             setTopTab(tab);
           }}
           isElectron={isElectronApp}
-          onLogout={() => setIsAuthenticated(false)}
+          onLogout={() => {
+            sessionStorage.removeItem('mycfo_session');
+            setIsAuthenticated(false);
+          }}
         />
         <div style={{ 
             flex: 1, 
             overflowY: 'auto', 
-            padding: 'clamp(12px, 2vw, 28px) clamp(16px, 3vw, 40px)',
-            paddingTop: '88px'
+            padding: (active === 'retirals' || active === 'retirement' || (active === 'dashboard' && topTab === 'retirement')) ? '0' : 'clamp(12px, 2vw, 28px) clamp(16px, 3vw, 40px)',
+            paddingTop: (active === 'retirals' || active === 'retirement' || (active === 'dashboard' && topTab === 'retirement')) ? '64px' : '88px'
           }}>
         {renderSection()}
         </div>

@@ -9,33 +9,41 @@
  * @param {string} symbol - Stock symbol (e.g., "RELIANCE.NS", "TCS.BO")
  * @returns {Object} { success, data: { symbol, name, price, currency } }
  */
+const fetchText = async (url, options = {}) => {
+  if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.fetchUrl === 'function') {
+    const res = await window.electronAPI.fetchUrl(url, options);
+    if (!res.success) {
+      throw new Error(res.error || 'Failed to fetch via Electron IPC');
+    }
+    return res.text;
+  } else {
+    const corsProxy = 'https://corsproxy.io/?';
+    const proxiedUrl = corsProxy + encodeURIComponent(url);
+    const response = await fetch(proxiedUrl, options);
+    if (!response.ok) throw new Error(`HTTP error ${response.status}`);
+    return response.text();
+  }
+};
+
+const fetchJson = async (url, options = {}) => {
+  const text = await fetchText(url, options);
+  return JSON.parse(text);
+};
+
 export const fetchStockPrice = async (symbol) => {
   try {
     // Clean symbol - ensure it has exchange suffix
     let cleanSymbol = symbol.trim().toUpperCase();
     
-    // Auto-add .NS (NSE) if no suffix
-    if (!cleanSymbol.includes('.')) {
+    // Auto-add .NS (NSE) if no suffix, but don't add for futures (=) or indices (^)
+    if (!cleanSymbol.includes('.') && !cleanSymbol.includes('=') && !cleanSymbol.includes('^')) {
       cleanSymbol = `${cleanSymbol}.NS`;
     }
     
     // Yahoo Finance API URL
     const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${cleanSymbol}`;
     
-    // Use CORS proxy - choose one that works:
-    // Option 1: allorigins.win (free, reliable)
-    //const corsProxy = 'https://api.allorigins.win/raw?url=';
-    const corsProxy = 'https://corsproxy.io/?';
-    const url = corsProxy + encodeURIComponent(yahooUrl);
-    
-    // Option 2: If above doesn't work, try corsproxy.io
-    // const corsProxy = 'https://corsproxy.io/?';
-    // const url = corsProxy + encodeURIComponent(yahooUrl);
-    
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Failed to fetch');
-    
-    const json = await response.json();
+    const json = await fetchJson(yahooUrl);
     
     if (!json.chart?.result?.[0]) {
       throw new Error('No data found');
@@ -266,11 +274,7 @@ export const searchYahooFinanceMutualFunds = async (query) => {
   try {
     if (!query || query.trim().length < 2) return [];
     const yahooUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`;
-    const corsProxy = "https://corsproxy.io/?";
-    const url = corsProxy + encodeURIComponent(yahooUrl);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Search failed");
-    const json = await response.json();
+    const json = await fetchJson(yahooUrl);
     return json.quotes
       ? json.quotes
           .filter(
@@ -298,11 +302,7 @@ export const searchYahooFinanceStocks = async (query) => {
   try {
     if (!query || query.trim().length < 2) return [];
     const yahooUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`;
-    const corsProxy = "https://corsproxy.io/?";
-    const url = corsProxy + encodeURIComponent(yahooUrl);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Search failed");
-    const json = await response.json();
+    const json = await fetchJson(yahooUrl);
     return json.quotes
       ? json.quotes
           .filter(
@@ -339,11 +339,7 @@ export const fetchStockHistory = async (symbol, exchange = "", range = "1y", int
       }
     }
     const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${cleanSymbol}?range=${range}&interval=${interval}`;
-    const corsProxy = "https://corsproxy.io/?";
-    const url = corsProxy + encodeURIComponent(yahooUrl);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Failed to fetch history");
-    const json = await response.json();
+    const json = await fetchJson(yahooUrl);
     const result = json.chart?.result?.[0];
     if (!result) throw new Error("No history data found");
     const timestamps = result.timestamp || [];
@@ -395,11 +391,7 @@ export const fetchLiveHomeLoanRates = async () => {
     }
     if (!rates) {
       const paisaBazaarUrl = "https://www.paisabazaar.com/home-loan/interest-rates/";
-      const corsProxy = "https://corsproxy.io/?";
-      const url = corsProxy + encodeURIComponent(paisaBazaarUrl);
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Failed to fetch home loan rates via proxy");
-      const html = await response.text();
+      const html = await fetchText(paisaBazaarUrl);
       rates = {};
       const regex = /<tr[^>]*>\s*<td[^>]*>(?:<a href="[^"]*">)?([^<]+?)(?:<\/a>)?<\/td>\s*<td[^>]*>(?:<span[^>]*>)?([\d.]+)\s*%/gi;
       let match;

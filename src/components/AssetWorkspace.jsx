@@ -4,14 +4,30 @@ import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
 import { DB } from '../utils/db';
 import { ownerName } from './SharedComponents';
 
-// Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
+// Format currency using Indian number system (e.g. ₹28,45,000 or -₹3,450.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
   const num = Number(value) || 0;
-  const formatted = num.toLocaleString('en-IN', {
+  const absNum = Math.abs(num);
+  const formatted = absNum.toLocaleString('en-IN', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-  return showSymbol ? `₹${formatted}` : formatted;
+  const prefix = num < 0 ? '-' : '';
+  return showSymbol ? `${prefix}₹${formatted}` : `${prefix}${formatted}`;
+};
+
+const getOwnerAvatar = (ownerNameStr) => {
+  const name = (ownerNameStr || "").toLowerCase();
+  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("vikram")) {
+    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
+  }
+  if (name.includes("mother") || name.includes("mom") || name.includes("anita")) {
+    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
+  }
+  if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
+    return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
+  }
+  return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
 };
 
 const getNextEmiDueDate = (startDateStr) => {
@@ -63,6 +79,12 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
   const [selectedOwner, setSelectedOwner] = useState(null); // null means "All Family Members"
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('savings');
+
+  const handleCardClick = (tabId) => {
+    setActiveTab(tabId);
+    document.getElementById('portfolio-directory')?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   // Live real-time ticker offset multipliers (statically set for stocks, mf, and commodities)
   const liveOffsets = { stocks: 0.042, mf: -0.015, commodities: 0.028 };
@@ -289,7 +311,407 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       { label: 'High', pct: Math.round((high / total) * 100) || 20, color: '#ba1a1a' }
     ];
   }, [aggregates]);
+  const tabs = [
+    { id: 'savings', label: 'Savings', icon: 'account_balance', count: filteredData.savings?.length || 0 },
+    { id: 'fd', label: 'Fixed Deposits', icon: 'timer', count: filteredData.fd?.length || 0 },
+    { id: 'stocks', label: 'Stocks', icon: 'show_chart', count: filteredData.stocks?.length || 0 },
+    { id: 'mf', label: 'Mutual Funds', icon: 'pie_chart', count: filteredData.mf?.length || 0 },
+    { id: 'retirals', label: 'Retirals', icon: 'elderly', count: filteredData.retirals?.length || 0 },
+    { id: 'bonds', label: 'Bonds', icon: 'confirmation_number', count: filteredData.bonds?.length || 0 },
+    { id: 'commodities', label: 'Commodities', icon: 'table_bar', count: filteredData.commodities?.length || 0 },
+    { id: 'pms', label: 'PMS / Alts', icon: 'more_horiz', count: filteredData.pms?.length || 0 },
+    { id: 'property', label: 'Properties', icon: 'home', count: filteredData.property?.length || 0 },
+    { id: 'loans', label: 'Loans', icon: 'credit_card', count: filteredData.loans?.length || 0 },
+    { id: 'insurance', label: 'Insurance', icon: 'security', count: filteredData.insurance?.length || 0 }
+  ];
 
+  const renderTabContent = () => {
+    const tableHeaderClass = "px-6 py-4 font-label-sm text-label-sm text-on-surface-variant";
+    const tableRowClass = "hover:bg-surface-container-low transition-colors group cursor-pointer text-xs font-semibold";
+    const cellClass = "px-6 py-4 text-left";
+
+    switch (activeTab) {
+      case 'savings':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Bank Name</th>
+                <th className={tableHeaderClass}>Account No</th>
+                <th className={tableHeaderClass}>Owner</th>
+                <th className={tableHeaderClass}>Balance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.savings.map(row => {
+                const owner = dbData.owners.find(o => o.id === row.owner_id);
+                return (
+                  <tr key={row.id} onClick={() => navigate('savings')} className={tableRowClass}>
+                    <td className={cellClass}>{row.bankName}</td>
+                    <td className={cellClass}>{row.accountNo || 'N/A'}</td>
+                    <td className={cellClass}>
+                      {owner ? (
+                        <div className="flex items-center gap-2">
+                          <img alt={owner.name} className="w-5 h-5 rounded-full object-cover" src={getOwnerAvatar(owner.name)} />
+                          <span>{owner.name}</span>
+                        </div>
+                      ) : 'N/A'}
+                    </td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.balance)}</td>
+                  </tr>
+                );
+              })}
+              {filteredData.savings.length === 0 && (
+                <tr>
+                  <td colSpan="4" className="text-center py-6 text-on-surface-variant italic">No savings accounts recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'fd':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Bank Name</th>
+                <th className={tableHeaderClass}>FD Number</th>
+                <th className={tableHeaderClass}>Principal</th>
+                <th className={tableHeaderClass}>Interest Rate</th>
+                <th className={tableHeaderClass}>Maturity Date</th>
+                <th className={tableHeaderClass}>Maturity Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.fd.map(row => (
+                <tr key={row.id} onClick={() => navigate('fd')} className={tableRowClass}>
+                  <td className={cellClass}>{row.bankName}</td>
+                  <td className={cellClass}>{row.fdNo || 'N/A'}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.principal)}</td>
+                  <td className={cellClass}>{row.interestRate}%</td>
+                  <td className={cellClass}>{row.maturityDate}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.maturityAmt)}</td>
+                </tr>
+              ))}
+              {filteredData.fd.length === 0 && (
+                <tr>
+                  <td colSpan="6" className="text-center py-6 text-on-surface-variant italic">No fixed deposits recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'stocks':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Stock Name</th>
+                <th className={tableHeaderClass}>Symbol</th>
+                <th className={tableHeaderClass}>Quantity</th>
+                <th className={tableHeaderClass}>Avg Price</th>
+                <th className={tableHeaderClass}>CMP (Live)</th>
+                <th className={tableHeaderClass}>Current Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.stocks.map(row => {
+                const cmp = Number(row.cmp) || 0;
+                const valueAtMarket = Number(row.qty || 0) * cmp * (1 + liveOffsets.stocks);
+                return (
+                  <tr key={row.id} onClick={() => navigate('stocks')} className={tableRowClass}>
+                    <td className={cellClass}>{row.name}</td>
+                    <td className={`${cellClass} uppercase font-bold`}>{row.symbol}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{row.qty}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.avgPrice)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(cmp * (1 + liveOffsets.stocks), true, 2)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(valueAtMarket)}</td>
+                  </tr>
+                );
+              })}
+              {filteredData.stocks.length === 0 && (
+                <tr>
+                  <td colSpan="6" className="text-center py-6 text-on-surface-variant italic">No stocks recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'mf':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Scheme Name</th>
+                <th className={tableHeaderClass}>Folio No</th>
+                <th className={tableHeaderClass}>Units</th>
+                <th className={tableHeaderClass}>NAV (Live)</th>
+                <th className={tableHeaderClass}>Current Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.mf.map(row => {
+                const nav = Number(row.nav) || 0;
+                const valueAtMarket = Number(row.units || 0) * nav * (1 + liveOffsets.mf);
+                return (
+                  <tr key={row.id} onClick={() => navigate('mf')} className={tableRowClass}>
+                    <td className={cellClass}>{row.schemeName}</td>
+                    <td className={cellClass}>{row.folioNo || 'N/A'}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{row.units}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(nav * (1 + liveOffsets.mf), true, 4)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(valueAtMarket)}</td>
+                  </tr>
+                );
+              })}
+              {filteredData.mf.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="text-center py-6 text-on-surface-variant italic">No mutual funds recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'retirals':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Scheme Name</th>
+                <th className={tableHeaderClass}>Category</th>
+                <th className={tableHeaderClass}>Owner</th>
+                <th className={tableHeaderClass}>Current Amount</th>
+                <th className={tableHeaderClass}>Interest Rate</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.retirals.map(row => {
+                const owner = dbData.owners.find(o => o.id === row.owner_id);
+                return (
+                  <tr key={row.id} onClick={() => navigate('retirals')} className={tableRowClass}>
+                    <td className={cellClass}>{row.name}</td>
+                    <td className={cellClass}>{row.category}</td>
+                    <td className={cellClass}>
+                      {owner ? (
+                        <div className="flex items-center gap-2">
+                          <img alt={owner.name} className="w-5 h-5 rounded-full object-cover" src={getOwnerAvatar(owner.name)} />
+                          <span>{owner.name}</span>
+                        </div>
+                      ) : 'N/A'}
+                    </td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.currentAmount)}</td>
+                    <td className={cellClass}>{row.interestRate || 'N/A'}%</td>
+                  </tr>
+                );
+              })}
+              {filteredData.retirals.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="text-center py-6 text-on-surface-variant italic">No retiral holdings recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'bonds':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Bond Name</th>
+                <th className={tableHeaderClass}>Bond Type</th>
+                <th className={tableHeaderClass}>Principal</th>
+                <th className={tableHeaderClass}>Coupon Rate</th>
+                <th className={tableHeaderClass}>Maturity Date</th>
+                <th className={tableHeaderClass}>Current Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.bonds.map(row => (
+                <tr key={row.id} onClick={() => navigate('bonds')} className={tableRowClass}>
+                  <td className={cellClass}>{row.name}</td>
+                  <td className={cellClass}>{row.bondType}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.principal)}</td>
+                  <td className={cellClass}>{row.interestRate}%</td>
+                  <td className={cellClass}>{row.maturityDate}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.valueAtMarket)}</td>
+                </tr>
+              ))}
+              {filteredData.bonds.length === 0 && (
+                <tr>
+                  <td colSpan="6" className="text-center py-6 text-on-surface-variant italic">No bonds recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'commodities':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Name</th>
+                <th className={tableHeaderClass}>Category</th>
+                <th className={tableHeaderClass}>Commodity Type</th>
+                <th className={tableHeaderClass}>Weight</th>
+                <th className={tableHeaderClass}>Rate/Gram</th>
+                <th className={tableHeaderClass}>Current Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.commodities.map(row => {
+                const currentVal = Number(row.amount || 0) * (1 + liveOffsets.commodities);
+                return (
+                  <tr key={row.id} onClick={() => navigate('commodities')} className={tableRowClass}>
+                    <td className={cellClass}>{row.name}</td>
+                    <td className={cellClass}>{row.category}</td>
+                    <td className={cellClass}>{row.commodityType}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{row.grams} g</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.ratePerGram)}/g</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(currentVal)}</td>
+                  </tr>
+                );
+              })}
+              {filteredData.commodities.length === 0 && (
+                <tr>
+                  <td colSpan="6" className="text-center py-6 text-on-surface-variant italic">No commodities recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'pms':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Fund Name</th>
+                <th className={tableHeaderClass}>Manager</th>
+                <th className={tableHeaderClass}>Category</th>
+                <th className={tableHeaderClass}>Invested Capital</th>
+                <th className={tableHeaderClass}>Current Value</th>
+                <th className={tableHeaderClass}>XIRR</th>
+                <th className={tableHeaderClass}>Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.pms.map(row => (
+                <tr key={row.id} onClick={() => navigate('pms')} className={tableRowClass}>
+                  <td className={cellClass}>{row.name}</td>
+                  <td className={cellClass}>{row.manager || row.company || 'N/A'}</td>
+                  <td className={cellClass}>{row.investmentType}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.investedAmount)}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.currentAmount)}</td>
+                  <td className={cellClass}>{row.xirr}%</td>
+                  <td className={cellClass}>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                      row.status === 'ACTIVE' 
+                        ? 'bg-growth-indicator/10 text-growth-indicator border-growth-indicator/20' 
+                        : 'bg-secondary-container/10 text-on-secondary-container border-secondary-container/20'
+                    }`}>
+                      {row.status || 'ACTIVE'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {filteredData.pms.length === 0 && (
+                <tr>
+                  <td colSpan="7" className="text-center py-6 text-on-surface-variant italic">No PMS / alternative holdings recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'property':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Property Name</th>
+                <th className={tableHeaderClass}>Type</th>
+                <th className={tableHeaderClass}>Market Value</th>
+                <th className={tableHeaderClass}>Outstanding Loan</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.property.map(row => (
+                <tr key={row.id} onClick={() => navigate('property')} className={tableRowClass}>
+                  <td className={cellClass}>{row.propertyName}</td>
+                  <td className={cellClass}>{row.propertyType}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.marketValue)}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{row.outstandingLoan ? formatIndianCurrency(row.outstandingLoan) : 'None'}</td>
+                </tr>
+              ))}
+              {filteredData.property.length === 0 && (
+                <tr>
+                  <td colSpan="4" className="text-center py-6 text-on-surface-variant italic">No properties recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'loans':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Lender</th>
+                <th className={tableHeaderClass}>Loan Type</th>
+                <th className={tableHeaderClass}>Outstanding</th>
+                <th className={tableHeaderClass}>EMI</th>
+                <th className={tableHeaderClass}>Interest Rate</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.loans.map(row => (
+                <tr key={row.id} onClick={() => navigate('loans')} className={tableRowClass}>
+                  <td className={cellClass}>{row.lender}</td>
+                  <td className={cellClass}>{row.loanType}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.outstanding)}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.emi)}</td>
+                  <td className={cellClass}>{row.interestRate}%</td>
+                </tr>
+              ))}
+              {filteredData.loans.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="text-center py-6 text-on-surface-variant italic">No loans recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      case 'insurance':
+        return (
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                <th className={tableHeaderClass}>Insurer</th>
+                <th className={tableHeaderClass}>Plan Name</th>
+                <th className={tableHeaderClass}>Premium</th>
+                <th className={tableHeaderClass}>Sum Assured</th>
+                <th className={tableHeaderClass}>Premium Freq</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {filteredData.insurance.map(row => (
+                <tr key={row.id} onClick={() => navigate('insurance')} className={tableRowClass}>
+                  <td className={cellClass}>{row.insurer}</td>
+                  <td className={cellClass}>{row.planName}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.premium)}</td>
+                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.sumAssured)}</td>
+                  <td className={`${cellClass} capitalize`}>{row.premiumFreq}</td>
+                </tr>
+              ))}
+              {filteredData.insurance.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="text-center py-6 text-on-surface-variant italic">No insurance policies recorded.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        );
+      default:
+        return null;
+    }
+  };
   return (
     <div className="bg-[#f8faf6] min-h-screen text-[#191c1a] antialiased -mt-10">
       <style>{`
@@ -616,20 +1038,27 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </div>
 
               {/* Property Card */}
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow hover:border-[#002d1f]/20 transition-all duration-300">
-                <div className="flex items-center gap-3 mb-6">
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg">
-                    home
+              <div 
+                onClick={() => navigate('property')}
+                className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow hover:border-[#002d1f] hover:shadow-md cursor-pointer active:scale-[0.99] transition-all duration-300 group"
+              >
+                <div className="flex items-center justify-between mb-6">
+                  <div className="flex items-center gap-3">
+                    <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                      home
+                    </span>
+                    <h3 className="font-bold text-lg text-[#191c1a] group-hover:text-[#002d1f] transition-colors">Property Assets</h3>
+                  </div>
+                  <span className="material-symbols-outlined text-[#002d1f] opacity-0 group-hover:opacity-100 transition-opacity">
+                    arrow_forward
                   </span>
-                  <h3 className="font-bold text-lg text-[#191c1a]">Property Assets</h3>
                 </div>
 
                 <div className="space-y-3">
                   {filteredData.property.map((prop) => (
                     <div
                       key={prop.id}
-                      onClick={() => navigate('property')}
-                      className="flex items-center justify-between p-3 hover:bg-[#f2f4f1] rounded-lg cursor-pointer transition-colors text-sm"
+                      className="flex items-center justify-between p-3 hover:bg-[#f2f4f1] rounded-lg transition-colors text-sm"
                     >
                       <div className="flex items-center gap-3">
                         <span className="material-symbols-outlined text-[#404944]">
@@ -643,7 +1072,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   
                   {filteredData.property.length === 0 && (
                     <div className="text-center py-4 text-xs text-[#404944] italic">
-                      No property assets recorded.
+                      No property assets recorded. Click to open and add property.
                     </div>
                   )}
                 </div>

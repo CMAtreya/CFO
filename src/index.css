@@ -93,3 +93,32 @@ button:focus-visible {
   background: #E9ECEF;
   border-radius: 10px;
 }
+
+/* Typography Utility Fallbacks to ensure standard sans-serif rendering */
+.font-caption-xs, .text-caption-xs {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-body-md, .text-body-md {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-label-md, .text-label-md {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-headline-md, .text-headline-md {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-numeric-data, .text-numeric-data {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-display-lg, .text-display-lg {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-body-lg, .text-body-lg {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-headline-lg, .text-headline-lg {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+.font-label-sm, .text-label-sm {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
