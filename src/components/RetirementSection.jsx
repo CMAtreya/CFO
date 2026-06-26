@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { DB } from '../utils/db';
+import { IndianNumberInput } from './SharedComponents';
 
 export default function RetirementSection({ owners = [], showToast }) {
   // 1. Initial State Setup
@@ -284,29 +285,32 @@ export default function RetirementSection({ owners = [], showToast }) {
   const handleUpdatePortfolioSubmit = (e) => {
     e.preventDefault();
 
+    const strip = (v) => String(v || '').replace(/,/g, '');
+
     // Update configuration settings
     const updatedCfg = {
       ...cfg,
-      monthlyExpenses: Number(formCfg.currentMonthlyExpenses) || 50000,
-      postRetirementSpendingPct: Number(formCfg.postRetirementPct) || 80,
-      currentAge: Number(formCfg.currentAge) || 35,
-      retireAge: Number(formCfg.retireAge) || 60,
-      lifeExp: Number(formCfg.lifeExp) || 95,
-      inflation: Number(formCfg.inflation) || 6,
-      monthlyIncome: Number(formCfg.monthlyIncome) || 150000,
-      expectedReturn: Number(formCfg.expectedReturn) || 10
+      monthlyExpenses: Number(strip(formCfg.currentMonthlyExpenses)) || 50000,
+      postRetirementSpendingPct: Number(strip(formCfg.postRetirementPct)) || 80,
+      currentAge: Number(strip(formCfg.currentAge)) || 35,
+      retireAge: Number(strip(formCfg.retireAge)) || 60,
+      lifeExp: Number(strip(formCfg.lifeExp)) || 95,
+      inflation: Number(strip(formCfg.inflation)) || 6,
+      monthlyIncome: Number(strip(formCfg.monthlyIncome)) || 150000,
+      expectedReturn: Number(strip(formCfg.expectedReturn)) || 10
     };
     DB.setObj("retirement_cfg", updatedCfg);
     setCfg(updatedCfg);
 
     // Save/Update asset if currentAmount has been filled
     let updatedRetirals = [...retirals];
-    if (formAsset.currentAmount !== '') {
+    const rawAmt = strip(formAsset.currentAmount);
+    if (rawAmt !== '') {
       const newAsset = {
         category: formAsset.category,
         trustEpfo: formAsset.trustEpfo || `${formAsset.category} Account`,
-        currentAmount: Number(formAsset.currentAmount) || 0,
-        roi: Number(formAsset.roi) || 0,
+        currentAmount: Number(rawAmt) || 0,
+        roi: Number(strip(formAsset.roi)) || 0,
         owner_id: formAsset.owner_id || owners[0]?.id || ''
       };
 
@@ -322,12 +326,14 @@ export default function RetirementSection({ owners = [], showToast }) {
     }
 
     // Save/Add goal if goal fields have been filled
-    if (formGoal.name !== '' && formGoal.year !== '' && formGoal.amount !== '') {
+    const rawGoalAmt = strip(formGoal.amount);
+    const rawGoalYear = strip(formGoal.year);
+    if (formGoal.name !== '' && rawGoalYear !== '' && rawGoalAmt !== '') {
       const newGoal = {
         id: 'goal_' + Date.now(),
         name: formGoal.name,
-        year: Number(formGoal.year),
-        amount: Number(formGoal.amount)
+        year: Number(rawGoalYear),
+        amount: Number(rawGoalAmt)
       };
       const updatedGoals = [...goals, newGoal];
       DB.setObj("retirement_goals", updatedGoals);
@@ -980,21 +986,18 @@ export default function RetirementSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Current Balance (₹)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formAsset.currentAmount}
-                    onChange={(e) => setFormAsset({ ...formAsset, currentAmount: e.target.value })}
+                    onChange={(val) => setFormAsset({ ...formAsset, currentAmount: val })}
                     placeholder="0"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Return Rate (%)</label>
-                  <input 
-                    type="number" 
-                    step="0.01"
+                  <IndianNumberInput 
                     value={formAsset.roi}
-                    onChange={(e) => setFormAsset({ ...formAsset, roi: e.target.value })}
+                    onChange={(val) => setFormAsset({ ...formAsset, roi: val })}
                     placeholder="8.15"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
@@ -1020,20 +1023,18 @@ export default function RetirementSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Target Year</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formGoal.year}
-                    onChange={(e) => setFormGoal({ ...formGoal, year: e.target.value })}
+                    onChange={(val) => setFormGoal({ ...formGoal, year: val })}
                     placeholder="2030"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Estimated Cost (₹)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formGoal.amount}
-                    onChange={(e) => setFormGoal({ ...formGoal, amount: e.target.value })}
+                    onChange={(val) => setFormGoal({ ...formGoal, amount: val })}
                     placeholder="5,00,000"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
@@ -1049,20 +1050,18 @@ export default function RetirementSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Active Expenses (₹/mo)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.currentMonthlyExpenses}
-                    onChange={(e) => setFormCfg({ ...formCfg, currentMonthlyExpenses: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, currentMonthlyExpenses: val })}
                     placeholder="50000"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Post-Retire Spend (%)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.postRetirementPct}
-                    onChange={(e) => setFormCfg({ ...formCfg, postRetirementPct: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, postRetirementPct: val })}
                     placeholder="80"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
@@ -1078,20 +1077,18 @@ export default function RetirementSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Current Age</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.currentAge}
-                    onChange={(e) => setFormCfg({ ...formCfg, currentAge: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, currentAge: val })}
                     placeholder="35"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Retirement Age</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.retireAge}
-                    onChange={(e) => setFormCfg({ ...formCfg, retireAge: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, retireAge: val })}
                     placeholder="60"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
@@ -1100,21 +1097,18 @@ export default function RetirementSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Life Expectancy</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.lifeExp}
-                    onChange={(e) => setFormCfg({ ...formCfg, lifeExp: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, lifeExp: val })}
                     placeholder="95"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Inflation Rate (%)</label>
-                  <input 
-                    type="number"
-                    step="0.1"
+                  <IndianNumberInput 
                     value={formCfg.inflation}
-                    onChange={(e) => setFormCfg({ ...formCfg, inflation: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, inflation: val })}
                     placeholder="6"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
@@ -1123,20 +1117,18 @@ export default function RetirementSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Monthly Income (₹)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.monthlyIncome}
-                    onChange={(e) => setFormCfg({ ...formCfg, monthlyIncome: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, monthlyIncome: val })}
                     placeholder="150000"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />
                 </div>
                 <div className="space-y-2">
                   <label className="font-label-sm text-label-sm text-on-surface-variant block">Return Rate (%)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     value={formCfg.expectedReturn}
-                    onChange={(e) => setFormCfg({ ...formCfg, expectedReturn: e.target.value })}
+                    onChange={(val) => setFormCfg({ ...formCfg, expectedReturn: val })}
                     placeholder="10"
                     className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
                   />

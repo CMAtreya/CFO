@@ -596,6 +596,17 @@ export default function CommoditiesSection({ owners, showToast }) {
       `}</style>
 
       <div className="w-full px-4 md:px-8 py-6">
+        <nav className="flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm">
+          <button 
+            type="button" 
+            onClick={() => goBack ? goBack() : null}
+            className="hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant"
+          >
+            Assets
+          </button>
+          <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+          <span className="text-primary font-bold">Commodities</span>
+        </nav>
         
         {/* Header Section */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

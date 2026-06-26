@@ -284,6 +284,67 @@ export default function BondsSection({ owners, showToast }) {
     ];
   }, [totalCost, averageYield]);
 
+  // AI Bond Concentration intelligence
+  const concentrationAlert = useMemo(() => {
+    if (data.length === 0) return null;
+    const sorted = [...allocation].sort((a, b) => b.value - a.value);
+    const top = sorted[0];
+    const topPct = top ? Math.round((top.value / (totalMarket || 1)) * 100) : 0;
+    const topName = top ? top.name : "";
+    return { topName, topPct, sorted };
+  }, [allocation, totalMarket]);
+
+  // Owner vs Bond Type Matrix
+  const matrixData = useMemo(() => {
+    const types = ["Government Bond", "Corporate Debt", "Tax-Free Bond", "RBI Sovereign"];
+    const rows = owners.map(owner => {
+      const ownerBonds = data.filter(b => String(b.owner_id) === String(owner.id));
+      const typeContributions = types.map(type => {
+        const sum = ownerBonds
+          .filter(b => b.bondType === type)
+          .reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
+        return { type, sum };
+      });
+      const total = ownerBonds.reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
+      const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
+      return { owner, initials, typeContributions, total };
+    });
+
+    const typeTotals = types.map(type => {
+      const sum = data
+        .filter(b => b.bondType === type)
+        .reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
+      return { type, sum };
+    });
+
+    const grandTotal = data.reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
+
+    return { types, rows, typeTotals, grandTotal };
+  }, [data, owners]);
+
+  // Folder type ledger view
+  const typeFolders = useMemo(() => {
+    const types = ["Government Bond", "Corporate Debt", "Tax-Free Bond", "RBI Sovereign", "Other"];
+    const colors = [
+      { bg: "bg-[#a6f2d1] text-[#00513b]", icon: "corporate_fare" },
+      { bg: "bg-[#ffe081] text-[#564500]", icon: "payments" },
+      { bg: "bg-[#ffdad6] text-[#73332f]", icon: "account_balance_wallet" },
+      { bg: "bg-[#e6e9e5] text-[#181c1a]", icon: "apartment" },
+      { bg: "bg-[#f1f4f0] text-[#404944]", icon: "folder" }
+    ];
+
+    return types.map((type, idx) => {
+      const typeBonds = data.filter(b => (b.bondType || "Other") === type || (type === "Other" && !types.includes(b.bondType)));
+      if (typeBonds.length === 0) return null;
+      return {
+        typeName: type,
+        style: colors[idx % colors.length],
+        bonds: typeBonds,
+        activeEntries: typeBonds.length
+      };
+    }).filter(Boolean);
+  }, [data]);
+
   // Search Filter
   const filteredBonds = useMemo(() => {
     return data.filter(b => {
@@ -491,8 +552,18 @@ export default function BondsSection({ owners, showToast }) {
           color: #231b00;
         }
       `}</style>
-
       <div className="w-full px-4 md:px-8 py-6">
+        <nav className="flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm">
+          <button 
+            type="button" 
+            onClick={() => goBack ? goBack() : null}
+            className="hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant"
+          >
+            Assets
+          </button>
+          <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+          <span className="text-primary font-bold">Bonds</span>
+        </nav>
         
         {/* Hero Header */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -505,277 +576,350 @@ export default function BondsSection({ owners, showToast }) {
           
           <div className="flex items-center gap-3">
             <button 
+              type="button"
               onClick={handleExport}
-              className="flex items-center gap-2.5 px-5 py-2.5 rounded-lg border border-[#bec9c2] text-[#002d1f] hover:bg-[#f1f4f0] transition-all bg-white font-bold text-xs shadow-sm cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
             >
-              <span className="material-symbols-outlined text-lg">download</span>
-              Export
+              <span className="material-symbols-outlined text-[18px]">download</span>
+              Export Report
             </button>
             
-            <label className="flex items-center gap-2.5 px-5 py-2.5 rounded-lg border border-[#bec9c2] text-[#002d1f] hover:bg-[#f1f4f0] transition-all bg-white font-bold text-xs shadow-sm cursor-pointer">
-              <span className="material-symbols-outlined text-lg">upload_file</span>
-              Import
+            <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
+              <span className="material-symbols-outlined text-[18px]">upload_file</span>
+              Import Holdings
               <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
             </label>
-            
+
             <button 
+              type="button"
+              className="flex items-center gap-2 px-6 py-2.5 bg-[#004532] text-white rounded-full font-bold hover:bg-[#065f46] hover:-translate-y-0.5 hover:shadow-lg active:scale-95 transition-all shadow-md cursor-pointer border-none group text-sm"
               onClick={openAddDrawer}
-              className="flex items-center gap-2.5 px-5 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-transform active:scale-95 hover:bg-[#002116] shadow-md border-none cursor-pointer"
             >
-              <span className="material-symbols-outlined text-xl">add</span>
-              <div className="text-left leading-tight">
-                <div>Add</div>
-                <div>Bond</div>
-              </div>
+              <span className="material-symbols-outlined text-[18px] transition-transform group-hover:rotate-90">add</span>
+              <span>Add Bond</span>
             </button>
           </div>
         </header>
 
-        {/* KPI Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-8">
+        {/* Summary Metric Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
           
-          {/* Portfolio Value */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between h-28">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Portfolio Value</p>
-            <div className="flex flex-col">
-              <span className="text-2xl font-black text-[#002d1f] tracking-tight">
-                {formatIndianCurrency(totalMarket)}
-              </span>
-              <span className={`${totalGainLoss >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} text-[10px] flex items-center mt-1 font-bold`}>
-                <span className="material-symbols-outlined text-[12px] mr-1">
-                  {totalGainLoss >= 0 ? 'trending_up' : 'trending_down'}
-                </span>
-                {totalGainLoss >= 0 ? '+' : ''}{gainLossPct.toFixed(2)}%
-              </span>
+          {/* Card 1 */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested Value</p>
+            <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
+              {formatIndianCurrency(totalMarket, true, 2)}
+            </h3>
+            <div className="flex items-center gap-1 text-[#004532] mt-2 font-bold text-[10px]">
+              <span className="material-symbols-outlined text-[14px]">trending_up</span>
+              <span>{totalGainLoss >= 0 ? '+' : ''}{gainLossPct.toFixed(2)}% YoY</span>
             </div>
           </div>
 
-          {/* Annual Coupon */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between h-28">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Annual Coupon</p>
-            <div className="flex flex-col">
-              <span className="text-2xl font-black text-[#191c1a] tracking-tight">
-                {formatIndianCurrency(annualCoupon)}
-              </span>
-              <span className="text-[#404944] text-[10px] mt-1 font-medium">
-                {formatIndianCurrency(monthlyAverageCoupon)}/mo avg
-              </span>
-            </div>
+          {/* Card 2 */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Avg. Yield</p>
+            <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
+              {averageYield.toFixed(2)}%
+            </h3>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold">Weighted average</p>
           </div>
 
-          {/* Average Yield */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between h-28">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Average Yield</p>
-            <div className="flex flex-col">
-              <span className="text-2xl font-black text-[#725c00] tracking-tight">
-                {averageYield.toFixed(2)}%
-              </span>
-              <span className="text-growth-indicator text-[10px] mt-1 font-bold">
-                BM: 5.80%
-              </span>
-            </div>
-          </div>
-
-          {/* Upcoming Maturities */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300 flex flex-col justify-between h-28">
+          {/* Card 3 */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Upcoming Maturities</p>
-            <div className="flex flex-col">
-              <span className="text-2xl font-black text-[#ba1a1a] tracking-tight">
-                {upcomingMaturitiesCount} {upcomingMaturitiesCount === 1 ? 'Bond' : 'Bonds'}
-              </span>
-              <span className="text-[#404944] text-[10px] mt-1 font-medium">
-                {formatIndianCurrencyCompact(upcomingMaturitiesValue)} within 12m
-              </span>
-            </div>
+            <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">
+              {upcomingMaturitiesCount} {upcomingMaturitiesCount === 1 ? 'Bond' : 'Bonds'}
+            </h3>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold">
+              {formatIndianCurrencyCompact(upcomingMaturitiesValue)} within 12m
+            </p>
           </div>
 
+        </div>
+
+        {/* AI Concentration Panel */}
+        {concentrationAlert && (
+          <div className="bg-white border border-[#bec9c2] p-6 rounded-2xl mb-10 shadow-sm transition-all hover:shadow-md">
+            <div className="flex items-center gap-2 mb-4 text-[#004532]">
+              <span className="material-symbols-outlined">psychology</span>
+              <h2 className="font-bold text-lg">AI Bond Concentration Intelligence</h2>
+            </div>
+            
+            <div className="bg-[#004532]/5 border border-[#004532]/10 p-4 rounded-xl mb-6">
+              <div className="flex items-start gap-3 text-sm">
+                <span className="material-symbols-outlined text-[#004532]">warning</span>
+                <p className="text-[#181c1a] font-medium">
+                  <span className="text-[#004532] font-bold">
+                    {concentrationAlert.topPct >= 35 ? "High Concentration Alert:" : "Balanced Concentration:"}
+                  </span>{" "}
+                  {concentrationAlert.topPct}% of total debt portfolio is concentrated in {concentrationAlert.topName} holdings.
+                </p>
+              </div>
+            </div>
+
+            <ul className="space-y-3 pl-0 list-none m-0 text-sm">
+              <li className="flex items-start gap-3">
+                <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
+                <p className="text-[#3f4944]">
+                  {concentrationAlert.topPct >= 35 
+                    ? "Diversifying into alternate fixed-income types is recommended to hedge interest rate exposure."
+                    : "Fixed-income type diversification is currently within standard risk-mitigation limits."}
+                </p>
+              </li>
+              {concentrationAlert.sorted[1] && concentrationAlert.sorted[1].value > 0 && (
+                <li className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
+                  <p className="text-[#3f4944]">
+                    {concentrationAlert.sorted[1].name} holdings constitute secondary buffer exposure of {Math.round((concentrationAlert.sorted[1].value / (totalMarket || 1)) * 100)}%.
+                  </p>
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
+
+        {/* Matrix Section */}
+        <section className="mb-10">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-xl font-bold text-[#181c1a] m-0">Owner vs Bond Type Contributions Matrix</h2>
+            <span className="text-xs text-[#3f4944] uppercase font-bold tracking-wider">Invested Amount by Family & Bond Type</span>
+          </div>
+
+          <div className="bg-white border border-[#bec9c2] rounded-2xl overflow-hidden p-6 shadow-sm">
+            <div className="overflow-x-auto no-scrollbar">
+              <table className="w-full min-w-[700px] border-collapse">
+                <thead>
+                  <tr className="border-b border-[#bec9c2]/30 text-left">
+                    <th className="pb-4 w-[25%] font-bold text-xs uppercase text-[#3f4944] tracking-wider">Family Member</th>
+                    <th className="pb-4 w-[50%] font-bold text-xs uppercase text-[#3f4944] tracking-wider text-center">Bond Type Contributions</th>
+                    <th className="pb-4 w-[25%] font-bold text-xs uppercase text-[#004532] tracking-wider text-right">Total Assets</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#bec9c2]/20">
+                  {matrixData.rows.map((row) => (
+                    <tr key={row.owner.id} className="align-middle">
+                      <td className="py-6 flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-xs">
+                          {row.initials}
+                        </div>
+                        <span className="font-semibold text-sm text-[#181c1a]">{row.owner.name}</span>
+                      </td>
+                      
+                      <td className="py-6">
+                        <div className="flex gap-4 justify-center flex-wrap">
+                          {row.typeContributions.map((contrib, cIdx) => (
+                            contrib.sum > 0 ? (
+                              <div key={`${contrib.type}-${cIdx}`} className="bg-white p-3 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group min-w-[150px] shadow-sm">
+                                <div className="absolute top-0 left-0 w-1 h-full bg-[#004532]"></div>
+                                <span className="text-[10px] text-[#3f4944] uppercase font-bold block mb-1">{contrib.type}</span>
+                                <span className="text-base font-bold text-[#004532]">{formatIndianCurrency(contrib.sum)}</span>
+                              </div>
+                            ) : (
+                              <div key={`${contrib.type}-${cIdx}`} className="bg-[#f1f4f0] p-3 rounded-xl border border-dashed border-[#bec9c2]/50 flex flex-col justify-center min-w-[150px] text-center">
+                                <span className="text-[10px] text-[#3f4944]/40 uppercase font-bold mb-1 block">{contrib.type}</span>
+                                <span className="text-[#3f4944]/40 font-bold text-sm">—</span>
+                              </div>
+                            )
+                          ))}
+                        </div>
+                      </td>
+
+                      <td className="py-6 text-right">
+                        <div className="bg-[#004532]/5 p-3 rounded-xl border border-[#004532]/15 inline-block min-w-[160px] text-center">
+                          <p className="text-[#004532] font-black text-lg tracking-tight">
+                            {formatIndianCurrency(row.total)}
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+
+                  {/* Totals Row */}
+                  <tr className="align-middle font-bold bg-[#f7faf6]/40">
+                    <td className="py-6">
+                      <span className="text-xs font-black uppercase text-[#3f4944] tracking-wider">Total by Type</span>
+                    </td>
+                    <td className="py-6">
+                      <div className="flex gap-4 justify-center flex-wrap">
+                        {matrixData.typeTotals.map((tot, tIdx) => (
+                          <div key={`${tot.type}-${tIdx}`} className="bg-[#ecefeb] p-3 rounded-xl border border-[#bec9c2]/50 min-w-[150px]">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold block mb-1">{tot.type} Total</span>
+                            <span className="text-base font-black text-[#181c1a]">{formatIndianCurrency(tot.sum)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-6 text-right">
+                      <div className="bg-[#004532] p-3.5 rounded-xl text-center inline-block min-w-[160px] shadow-sm">
+                        <p className="text-white font-black text-lg tracking-tight">
+                          {formatIndianCurrency(matrixData.grandTotal)}
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
-        {/* Bento Grid */}
-        <section className="bento-grid mb-10">
-          
-          {/* Left Column */}
-          <div className="flex flex-col gap-6">
-            
-            {/* AI intelligence */}
-            <div className="bg-primary-container text-on-primary-container rounded-xl p-6 shadow-md bg-[#002d1f]">
-              <div className="flex items-center gap-3 mb-4 text-[#b3efd4]">
-                <span className="material-symbols-outlined text-[20px]">psychology</span>
-                <h3 className="font-label-md text-label-md uppercase tracking-wider font-extrabold text-xs">AI Bond Intelligence</h3>
-              </div>
-              <ul className="space-y-4">
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-[20px] text-primary-fixed mt-1 text-[#b3efd4]">auto_awesome</span>
-                  <p className="font-body-md text-body-md opacity-90 text-sm text-[#eff1ee]">
-                    {data.length > 0 
-                      ? `${govtPct}% of your debt allocation is placed in safe government and sovereign securities.` 
-                      : "Government securities account for 62% of standard debt allocation, providing high safety."}
-                  </p>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-[20px] text-primary-fixed mt-1 text-[#b3efd4]">payments</span>
-                  <p className="font-body-md text-body-md opacity-90 text-sm text-[#eff1ee]">
-                    {data.length > 0
-                      ? `Your annual coupon income is projected to deliver a steady average of ${formatIndianCurrency(monthlyAverageCoupon)} per month.`
-                      : "Coupon income expected to increase by 14% next year based on reinvestment logic."}
-                  </p>
-                </li>
-              </ul>
-            </div>
-
-            {/* Bond Allocation doughnut */}
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
-              <h3 className="font-label-md text-label-md text-on-surface-variant uppercase mb-6 flex items-center justify-between font-bold text-xs">
-                Bond Allocation
-                <span className="material-symbols-outlined text-primary cursor-pointer">info</span>
-              </h3>
-              <div className="flex flex-col md:flex-row items-center gap-10">
-                <div className="relative w-40 h-40 flex items-center justify-center">
-                  <svg width="160" height="160" viewBox="0 0 36 36" className="transform -rotate-90">
-                    <circle cx="18" cy="18" r="16" fill="transparent" stroke="#f1f4f0" strokeWidth="4" />
-                    {doughnutSectors.map((sector) => (
-                      <circle
-                        key={sector.name}
-                        cx="18"
-                        cy="18"
-                        r="16"
-                        fill="transparent"
-                        stroke={sector.color}
-                        strokeWidth="4.5"
-                        strokeDasharray={sector.strokeDasharray}
-                        strokeDashoffset={sector.strokeDashoffset}
-                        className="transition-all duration-500"
-                        title={`${sector.name}: ${sector.pct}%`}
-                      />
-                    ))}
-                  </svg>
-                  <div className="absolute flex flex-col items-center text-center">
-                    <span className="font-numeric-data text-xl font-bold text-primary">{formatIndianCurrencyCompact(totalMarket)}</span>
-                    <span className="font-caption-xs text-[10px] text-on-surface-variant uppercase font-semibold">Total</span>
-                  </div>
-                </div>
-                
-                <div className="flex-1 grid grid-cols-2 gap-4 text-xs font-semibold">
-                  {doughnutSectors.map((sector) => (
-                    <div key={sector.name} className="flex items-center gap-2.5 text-[#191c1a]">
-                      <span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: sector.color }} />
-                      <span>{sector.name} ({sector.pct}%)</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
+        {/* Yield Map Section */}
+        <section className="mb-10">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-lg font-bold text-[#191c1a] m-0">Yield Map</h2>
+            <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Projected Annual Coupon Income</span>
           </div>
 
-          {/* Right Column */}
-          <div className="flex flex-col gap-6">
-            
-            {/* Bonds Analysis */}
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="font-label-md text-label-md text-on-surface-variant uppercase font-bold text-xs">Bonds Analysis</h3>
-                <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-[#b3efd4] font-caption-xs uppercase text-[10px] font-bold bg-[#002d1f]">
-                  {data.length > 0 ? (averageYield >= 7.0 ? 'Robust' : 'Conservative') : 'Robust'}
-                </span>
-              </div>
-              
-              <div className="space-y-6 text-xs font-bold">
-                
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="font-label-md text-[#404944]">Interest Coverage</span>
-                    <span className="text-growth-indicator">{interestCoverageWidth >= 75 ? 'High' : interestCoverageWidth >= 45 ? 'Moderate' : 'Low'}</span>
-                  </div>
-                  <div className="h-2 bg-surface-container rounded-full overflow-hidden bg-[#f1f4f0]">
-                    <div 
-                      className="h-full transition-all duration-500 bg-[#004532]" 
-                      style={{ width: `${data.length > 0 ? interestCoverageWidth : 85}%` }}
-                    />
-                  </div>
-                </div>
+          <div className="bg-white p-6 rounded-2xl border border-[#bec9c2] relative shadow-sm max-h-[500px] overflow-y-auto">
+            <div className="space-y-8 pr-2">
+              {owners.map((owner) => {
+                const memberBonds = data.filter(b => String(b.owner_id) === String(owner.id));
+                const interestByType = memberBonds.reduce((acc, b) => {
+                  const cost = Number(b.valueAtCost) || 0;
+                  const rate = Number(b.coupon) || Number(b.yield) || 0;
+                  const interest = (cost * rate) / 100;
+                  acc[b.bondType] = (acc[b.bondType] || 0) + interest;
+                  return acc;
+                }, {});
+                const totalInterest = Object.values(interestByType).reduce((sum, val) => sum + val, 0);
 
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="font-label-md text-[#404944]">Default Risk</span>
-                    <span className="text-on-surface-variant">{defaultRiskWidth <= 30 ? 'Low' : defaultRiskWidth <= 60 ? 'Moderate' : 'High'}</span>
-                  </div>
-                  <div className="h-2 bg-surface-container rounded-full overflow-hidden bg-[#f1f4f0]">
-                    <div 
-                      className="h-full transition-all duration-500 bg-[#97d3b9]" 
-                      style={{ width: `${data.length > 0 ? defaultRiskWidth : 15}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="font-label-md text-[#404944]">Duration</span>
-                    <span className="text-on-surface-variant">{durationWidth <= 30 ? 'Short' : durationWidth <= 60 ? 'Moderate' : 'Long'}</span>
-                  </div>
-                  <div className="h-2 bg-surface-container rounded-full overflow-hidden bg-[#f1f4f0]">
-                    <div 
-                      className="h-full transition-all duration-500 bg-[#2f6953]" 
-                      style={{ width: `${data.length > 0 ? durationWidth : 45}%` }}
-                    />
-                  </div>
-                </div>
-
-              </div>
-              <p className="mt-6 font-caption-xs text-caption-xs text-on-surface-variant uppercase text-[9px] font-bold tracking-wider">
-                Portfolio Consensus: {data.length > 0 ? (averageYield >= 7.0 ? 'Robust' : 'Conservative') : 'Robust'}
-              </p>
-            </div>
-
-            {/* Ownership Distribution */}
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
-              <h3 className="font-label-md text-label-md text-on-surface-variant uppercase mb-6 font-bold text-xs">Ownership Distribution</h3>
-              <div className="space-y-6">
-                
-                {ownershipData.map((item) => (
-                  <div key={item.owner.id} className="flex items-center gap-4 text-xs font-semibold">
-                    <img 
-                      alt={`${item.owner.name} profile`} 
-                      className="w-10 h-10 rounded-full border border-outline-variant object-cover" 
-                      src={getOwnerAvatar(item.owner.name)}
-                      onError={(e) => {
-                        e.target.style.display = 'none';
-                        e.target.nextSibling.style.display = 'flex';
-                      }}
-                    />
-                    <div className="w-10 h-10 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-xs" style={{ display: 'none' }}>
-                      {item.initials}
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex justify-between mb-1">
-                        <span className="font-label-md text-[#191c1a]">{item.owner.name}</span>
-                        <span className="font-numeric-data text-[#191c1a]">{formatIndianCurrencyCompact(item.amt)}</span>
+                return (
+                  <div key={owner.id} className="flex flex-col md:flex-row items-center gap-6 relative pb-6 border-b border-solid border-[#bec9c2]/20 last:border-none">
+                    {/* Member Title */}
+                    <div className="w-full md:w-48 flex-shrink-0">
+                      <div className="flex items-center gap-2 mb-2">
+                        <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
+                          <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
+                        </div>
+                        <p className="text-xs text-[#3f4944] uppercase font-black tracking-wider">
+                          {owner.name.split(' ')[0]}
+                        </p>
                       </div>
-                      <div className="h-2 bg-surface-container rounded-full overflow-hidden bg-[#f1f4f0]">
-                        <div 
-                          className="h-full transition-all duration-500" 
-                          style={{ 
-                            width: `${item.pct}%`,
-                            backgroundColor: item.owner.name.toLowerCase().includes("father") ? "#004532" :
-                                            item.owner.name.toLowerCase().includes("mother") ? "#2f6953" : "#97d3b9"
-                          }}
-                        />
+                      <p className="text-xl font-bold text-[#181c1a] leading-tight">Interest Flow</p>
+                    </div>
+
+                    {/* Grid of Interests */}
+                    <div className="flex-grow grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
+                      {Object.entries(interestByType).map(([type, interest]) => (
+                        <div key={type} className="bg-[#f1f4f0] p-5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm">
+                          <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
+                          <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{type}</span>
+                          <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
+                        </div>
+                      ))}
+
+                      {/* Total Interest for Member */}
+                      <div className="bg-[#004532]/5 p-5 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
+                        <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
+                        <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Coupon</span>
+                        <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(totalInterest, true, 2)}</span>
                       </div>
                     </div>
                   </div>
-                ))}
+                );
+              })}
 
-                {owners.length === 0 && (
-                  <div className="text-center py-4 text-xs text-on-surface-variant italic">
-                    No family members recorded.
+              {/* Total Family Interest Row */}
+              <div className="flex flex-col md:flex-row items-center gap-6 pt-6 border-t border-solid border-[#bec9c2] mt-6">
+                <div className="w-full md:w-48 flex-shrink-0">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
+                      <span className="material-symbols-outlined text-[#004532] text-sm">group</span>
+                    </div>
+                    <p className="text-xs text-[#004532] uppercase font-black tracking-wider">
+                      Family Group
+                    </p>
                   </div>
-                )}
-
+                  <p className="text-xl font-bold text-[#181c1a] leading-tight">Total Family Coupon</p>
+                </div>
+                <div className="flex-grow w-full">
+                  <div className="bg-[#004532]/5 p-6 rounded-xl border border-[#004532]/20 relative overflow-hidden shadow-sm flex items-center justify-between">
+                    <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
+                    <span className="text-xs font-bold text-[#004532] uppercase tracking-wider">Combined Annual Coupon</span>
+                    <span className="text-3xl font-black text-[#004532]">{formatIndianCurrency(
+                      data.reduce((sum, b) => sum + (Number(b.valueAtCost) || 0) * (Number(b.coupon) || 0) / 100, 0),
+                      true, 2
+                    )}</span>
+                  </div>
+                </div>
               </div>
-            </div>
 
+            </div>
+          </div>
+        </section>
+
+        {/* Bond Portfolio Folders Ledger Section */}
+        <section className="mb-10 pt-4">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-lg font-bold text-[#191c1a] m-0">Bond Portfolio Folders</h2>
+            <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Modular Ledger View</span>
           </div>
 
+          <div className="space-y-6">
+            {typeFolders.map((folder) => (
+              <div key={folder.typeName} className="group-bank">
+                {/* Folder Header */}
+                <div className="flex items-center gap-3 mb-3 px-2">
+                  <div className={`w-9 h-9 ${folder.style.bg} rounded-lg flex items-center justify-center font-bold`}>
+                    <span className="material-symbols-outlined text-base">{folder.style.icon}</span>
+                  </div>
+                  <h3 className="text-lg font-bold text-[#181c1a]">{folder.typeName}</h3>
+                  <span className="text-[10px] font-bold bg-[#e6e9e5] px-2 py-0.5 rounded text-[#3f4944]">
+                    {folder.activeEntries} Active {folder.activeEntries === 1 ? 'Entry' : 'Entries'}
+                  </span>
+                </div>
+
+                {/* Ledger entries */}
+                <div className="bg-white border border-[#bec9c2] rounded-xl overflow-hidden divide-y divide-[#bec9c2]/20 shadow-sm">
+                  {folder.bonds.map((bond) => {
+                    const ownerNameText = ownerName(bond.owner_id, owners);
+                    const ownerInit = ownerNameText !== '—' ? ownerNameText.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase() : 'UA';
+
+                    return (
+                      <div key={bond.id} className="grid grid-cols-2 md:grid-cols-7 gap-4 p-4 items-center ledger-row text-xs">
+                        <div className="flex flex-col">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Issuer</span>
+                          <span className="font-semibold text-[#004532]">{bond.issuer || '—'}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Security Name</span>
+                          <span className="font-mono">{bond.securityName}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Owner</span>
+                          <div className="flex items-center gap-1.5">
+                            <div className="w-5 h-5 rounded-full bg-[#725c00]/15 text-[#725c00] flex items-center justify-center text-[9px] font-bold">
+                              {ownerInit}
+                            </div>
+                            <span className="font-medium">{ownerNameText}</span>
+                          </div>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Cost Value</span>
+                          <span className="font-bold">{formatIndianCurrency(bond.valueAtCost, true, 2)}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Coupon</span>
+                          <span className="font-medium">{Number(bond.coupon).toFixed(2)}%</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Maturity Date</span>
+                          <span>{bond.maturityDate ? new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Perpetual'}</span>
+                        </div>
+                        <div className="flex flex-col text-right">
+                          <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Market Value</span>
+                          <span className="font-black text-[#004532]">
+                            {formatIndianCurrency(bond.valueAtMarket, true, 2)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         </section>
 
         {/* Bond Holdings Table */}
@@ -798,7 +942,6 @@ export default function BondsSection({ owners, showToast }) {
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                
                 <thead>
                   <tr className="bg-surface-container-low border-b border-outline-variant/30">
                     <th className="px-6 py-4 font-label-sm text-label-sm text-on-surface-variant">Bond Name</th>
@@ -859,97 +1002,131 @@ export default function BondsSection({ owners, showToast }) {
                   )}
 
                 </tbody>
-
               </table>
             </div>
-
           </div>
         </section>
 
-        {/* Projection Section */}
-        <section className="mb-10">
-          <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
-            
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="font-label-md text-label-md text-on-surface-variant uppercase font-bold text-xs">Fixed Income Growth Projection</h3>
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => setProjectionTab("growth")}
-                  className={`px-3 py-1 font-bold text-[10px] rounded-full uppercase tracking-wider transition-all border-none cursor-pointer ${
-                    projectionTab === 'growth' ? 'bg-[#002d1f] text-white' : 'bg-[#f1f4f0] text-[#191c1a]'
-                  }`}
-                >
-                  Growth
-                </button>
-                <button 
-                  onClick={() => setProjectionTab("capital")}
-                  className={`px-3 py-1 font-bold text-[10px] rounded-full uppercase tracking-wider transition-all border-none cursor-pointer ${
-                    projectionTab === 'capital' ? 'bg-[#002d1f] text-white' : 'bg-[#f1f4f0] text-[#191c1a]'
-                  }`}
-                >
-                  Capital
-                </button>
-              </div>
+        {/* Dynamic Portfolio list & Sidebar panel */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4">
+          
+          {/* Active Portfolio Cards list */}
+          <div className="lg:col-span-8 space-y-6">
+            <div className="flex items-center justify-between px-2">
+              <h2 className="text-lg font-bold text-[#191c1a]">Active Portfolio Cards</h2>
             </div>
 
-            {/* Projection Chart */}
-            <div className="h-64 flex items-end justify-between gap-6 px-4 pt-6 border-b border-[#e1e3e0]/40">
-              {growthProjections.map((proj) => {
-                const totalProjVal = proj.total;
-                const maxVal = growthProjections[2].total || 100000;
-                
-                // Stack percentages
-                const prPct = totalProjVal > 0 ? (proj.principal / maxVal) * 100 : 0;
-                const intPct = totalProjVal > 0 ? (proj.interest / maxVal) * 100 : 0;
-
+            <div className="space-y-4">
+              {data.map((bond) => {
+                const ownerNameText = ownerName(bond.owner_id, owners);
                 return (
-                  <div key={proj.years} className="flex-1 flex flex-col items-center gap-2 group cursor-pointer">
-                    
-                    {/* Stacked bar */}
-                    <div className="w-full bg-[#f1f4f0] rounded-t-lg relative flex flex-col justify-end h-48 hover:shadow-lg transition-all duration-300" style={{ transform: 'translateY(0px)' }}>
-                      {projectionTab === 'growth' ? (
-                        <>
-                          <div 
-                            className="w-full bg-[#004532] opacity-30 transition-all duration-500" 
-                            style={{ height: `${intPct}%` }}
-                            title={`Interest: ${formatIndianCurrency(proj.interest)}`}
-                          />
-                          <div 
-                            className="w-full bg-[#004532] rounded-t-lg transition-all duration-500" 
-                            style={{ height: `${prPct}%` }}
-                            title={`Principal: ${formatIndianCurrency(proj.principal)}`}
-                          />
-                        </>
-                      ) : (
-                        <div 
-                          className="w-full bg-[#004532] rounded-t-lg transition-all duration-500" 
-                          style={{ height: `${(totalProjVal / maxVal) * 100}%` }}
-                          title={`Total Capital: ${formatIndianCurrency(proj.total)}`}
-                        />
-                      )}
+                  <div 
+                    key={bond.id} 
+                    onClick={() => openEditDrawer(bond)}
+                    className="bg-white border border-[#bec9c2]/50 p-6 rounded-2xl hover:-translate-y-1 hover:shadow-lg transition-all duration-300 cursor-pointer relative"
+                  >
+                    <div className="flex justify-between items-start mb-4">
+                      <div>
+                        <span className="text-[9px] bg-[#004532]/10 text-[#004532] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                          {bond.bondType}
+                        </span>
+                        <h3 className="text-lg font-extrabold text-[#002d1f] mt-1">{bond.securityName}</h3>
+                        <p className="text-xs text-[#404944] mt-0.5">{bond.issuer}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] text-[#404944] uppercase font-bold tracking-wider">Market Value</p>
+                        <p className="text-2xl font-black text-[#004532] tracking-tight">{formatIndianCurrency(bond.valueAtMarket)}</p>
+                      </div>
                     </div>
-                    
-                    <span className="font-label-sm text-label-sm font-bold text-[#191c1a]">{proj.years}</span>
-                    <span className="font-numeric-data text-label-sm text-[#404944]">{formatIndianCurrencyCompact(totalProjVal)}</span>
+
+                    <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#bec9c2]/20 text-xs font-semibold text-[#191c1a]">
+                      <div>
+                        <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Owner</p>
+                        <p>{ownerNameText}</p>
+                      </div>
+                      <div>
+                        <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Coupon Rate</p>
+                        <p>{Number(bond.coupon).toFixed(2)}%</p>
+                      </div>
+                      <div>
+                        <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Maturity Date</p>
+                        <p>{bond.maturityDate ? new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Perpetual'}</p>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
             </div>
+          </div>
 
-            {/* Legend */}
-            <div className="mt-6 flex gap-6 text-on-surface-variant font-caption-xs text-caption-xs items-center uppercase text-[10px] font-bold tracking-wider text-[#404944]">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 bg-[#004532] rounded-sm"></div> 
-                Principal Invested
+          {/* Right Column: Maturity Timeline timeline + Issuer Allocation Donut chart */}
+          <div className="lg:col-span-4 space-y-6">
+            
+            {/* Maturity Timeline timeline */}
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
+              <h3 className="font-label-md text-label-md text-on-surface-variant uppercase mb-6 font-bold text-xs">Maturity Timeline</h3>
+              <div className="space-y-4">
+                {data.filter(b => b.maturityDate).sort((a,b) => new Date(a.maturityDate) - new Date(b.maturityDate)).slice(0, 4).map(bond => (
+                  <div key={bond.id} className="flex gap-3 border-l-2 border-[#004532] pl-3 py-1">
+                    <div>
+                      <p className="text-xs font-bold text-[#191c1a]">{bond.securityName}</p>
+                      <p className="text-[10px] text-[#404944]">{new Date(bond.maturityDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
+                    </div>
+                    <div className="ml-auto text-right font-semibold text-xs text-[#004532]">
+                      {formatIndianCurrencyCompact(bond.valueAtMarket)}
+                    </div>
+                  </div>
+                ))}
+                {data.filter(b => b.maturityDate).length === 0 && (
+                  <p className="text-xs text-on-surface-variant italic">No dated maturities scheduled.</p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 bg-[#004532] opacity-30 rounded-sm"></div> 
-                Compounded Interest
+            </div>
+
+            {/* Issuer Allocation Donut chart */}
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
+              <h3 className="font-label-md text-label-md text-on-surface-variant uppercase mb-6 font-bold text-xs">Issuer Allocation</h3>
+              <div className="flex flex-col items-center gap-6">
+                <div className="relative w-36 h-36 flex items-center justify-center">
+                  <svg width="144" height="144" viewBox="0 0 36 36" className="transform -rotate-90">
+                    <circle cx="18" cy="18" r="16" fill="transparent" stroke="#f1f4f0" strokeWidth="4" />
+                    {doughnutSectors.map((sector) => (
+                      <circle
+                        key={sector.name}
+                        cx="18"
+                        cy="18"
+                        r="16"
+                        fill="transparent"
+                        stroke={sector.color}
+                        strokeWidth="4.5"
+                        strokeDasharray={sector.strokeDasharray}
+                        strokeDashoffset={sector.strokeDashoffset}
+                        className="transition-all duration-500"
+                      />
+                    ))}
+                  </svg>
+                  <div className="absolute flex flex-col items-center text-center">
+                    <span className="font-numeric-data text-base font-bold text-primary">{formatIndianCurrencyCompact(totalMarket)}</span>
+                    <span className="font-caption-xs text-[9px] text-[#404944] uppercase font-semibold">Total</span>
+                  </div>
+                </div>
+                
+                <div className="w-full space-y-2 text-xs font-semibold">
+                  {doughnutSectors.map((sector) => (
+                    <div key={sector.name} className="flex justify-between items-center text-[#191c1a]">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: sector.color }} />
+                        <span>{sector.name}</span>
+                      </div>
+                      <span>{sector.pct}%</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 
           </div>
-        </section>
+        </div>
 
       </div>
 

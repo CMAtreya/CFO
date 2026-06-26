@@ -416,7 +416,7 @@ export const SavingsSection = ({
                         onClick: () => {
                             ot ? ot() : i && i("dashboard")
                         },
-                        className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold font-label-sm text-label-sm text-on-surface-variant",
+                        className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
                         children: "Assets"
                     }), jsxRuntimeExports.jsx("span", {
                         className: "material-symbols-outlined text-[14px]",
@@ -2565,24 +2565,24 @@ export const StocksSection = ({
             to { transform: translateX(300%); }
         }
       `
+        }), jsxRuntimeExports.jsxs("nav", {
+            className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
+            children: [jsxRuntimeExports.jsx("button", {
+                type: "button",
+                onClick: () => Ft ? Ft() : null,
+                className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
+                children: "Assets"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "material-symbols-outlined text-[14px]",
+                children: "chevron_right"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "text-primary font-bold",
+                children: "Stocks"
+            })]
         }), jsxRuntimeExports.jsxs("header", {
             className: "mb-10 flex flex-col md:flex-row md:items-end justify-between gap-4",
             children: [jsxRuntimeExports.jsxs("div", {
-                children: [jsxRuntimeExports.jsxs("nav", {
-                    className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
-                    children: [jsxRuntimeExports.jsx("button", {
-                        type: "button",
-                        onClick: () => Ft ? Ft() : null,
-                        className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
-                        children: "Assets"
-                    }), jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-[14px]",
-                        children: "chevron_right"
-                    }), jsxRuntimeExports.jsx("span", {
-                        className: "text-primary font-bold",
-                        children: "Stocks"
-                    })]
-                }), jsxRuntimeExports.jsx("h1", {
+                children: [jsxRuntimeExports.jsx("h1", {
                     className: "font-headline-lg text-headline-lg text-primary m-0",
                     children: "Stocks"
                 }), jsxRuntimeExports.jsx("p", {
@@ -3802,24 +3802,24 @@ export const MFSection = ({
         .progress-micro { height: 2px; border-radius: 99px; background: #e0e3df; overflow: hidden; }
         .progress-micro-fill { height: 100%; background: #1b6b51; }
       `
+        }), jsxRuntimeExports.jsxs("nav", {
+            className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
+            children: [jsxRuntimeExports.jsx("button", {
+                type: "button",
+                onClick: () => dt ? dt() : null,
+                className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
+                children: "Assets"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "material-symbols-outlined text-[14px]",
+                children: "chevron_right"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "text-primary font-bold",
+                children: "Mutual Funds"
+            })]
         }), jsxRuntimeExports.jsxs("header", {
             className: "mb-10 flex justify-between items-start",
             children: [jsxRuntimeExports.jsxs("div", {
-                children: [jsxRuntimeExports.jsxs("nav", {
-                    className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
-                    children: [jsxRuntimeExports.jsx("button", {
-                        type: "button",
-                        onClick: () => dt ? dt() : null,
-                        className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
-                        children: "Assets"
-                    }), jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-[14px]",
-                        children: "chevron_right"
-                    }), jsxRuntimeExports.jsx("span", {
-                        className: "text-primary font-bold",
-                        children: "Mutual Funds"
-                    })]
-                }), jsxRuntimeExports.jsx("h1", {
+                children: [jsxRuntimeExports.jsx("h1", {
                     className: "font-headline-lg text-headline-lg text-primary mb-2 m-0",
                     children: "Mutual Funds Intelligence"
                 }), jsxRuntimeExports.jsx("p", {
@@ -4894,7 +4894,9 @@ export const MFSection = ({
     }, [_e, et] = useState(j), tt = (lt, ct) => et(pt => ({
         ...pt,
         [lt]: ct
-    })), ot = i.reduce((lt, ct) => lt + Number(ct.currentAmount || 0), 0);
+    })), ot = i.reduce((lt, ct) => lt + Number(ct.currentAmount || 0), 0), {
+        goBack: backFn
+    } = useContext(SectionNavigationContext) || {};
     useEffect(() => {
         e.length === 1 && !d && !_e.owner_id && et(lt => ({
             ...lt,
@@ -4964,6 +4966,21 @@ export const MFSection = ({
     return jsxRuntimeExports.jsxs("div", {
         className: "w-full px-6 lg:px-8 py-8 pb-16 pt-6",
         children: [
+            jsxRuntimeExports.jsxs("nav", {
+                className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
+                children: [jsxRuntimeExports.jsx("button", {
+                    type: "button",
+                    onClick: () => backFn ? backFn() : null,
+                    className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
+                    children: "Assets"
+                }), jsxRuntimeExports.jsx("span", {
+                    className: "material-symbols-outlined text-[14px]",
+                    children: "chevron_right"
+                }), jsxRuntimeExports.jsx("span", {
+                    className: "text-primary font-bold",
+                    children: "Retirals"
+                })]
+            }),
             jsxRuntimeExports.jsxs("header", {
                 className: "flex justify-between items-end mb-12",
                 children: [
@@ -5064,21 +5081,36 @@ export const MFSection = ({
                                             })
                                         ]
                                     }),
-                                    jsxRuntimeExports.jsx("div", {
+                                    jsxRuntimeExports.jsxs("div", {
                                         className: "space-y-3 pt-4 border-t border-solid border-outline-variant/30",
-                                        children: jsxRuntimeExports.jsxs("div", {
-                                            className: "flex justify-between items-center",
-                                            children: [
-                                                jsxRuntimeExports.jsx("span", {
-                                                    className: "text-xs text-on-surface-variant font-medium",
-                                                    children: "Interest Rate"
-                                                }),
-                                                jsxRuntimeExports.jsxs("span", {
-                                                    className: "text-sm font-bold text-primary",
-                                                    children: [Number(item.roi || 0).toFixed(2), "% p.a."]
-                                                })
-                                            ]
-                                        })
+                                        children: [
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "flex justify-between items-center",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("span", {
+                                                        className: "text-xs text-on-surface-variant font-medium",
+                                                        children: "Asset Type"
+                                                    }),
+                                                    jsxRuntimeExports.jsx("span", {
+                                                        className: "text-sm font-bold text-on-surface",
+                                                        children: item.category
+                                                    })
+                                                ]
+                                            }),
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "flex justify-between items-center",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("span", {
+                                                        className: "text-xs text-on-surface-variant font-medium",
+                                                        children: "Interest Rate"
+                                                    }),
+                                                    jsxRuntimeExports.jsxs("span", {
+                                                        className: "text-sm font-bold text-primary",
+                                                        children: [Number(item.roi || 0).toFixed(2), "% p.a."]
+                                                    })
+                                                ]
+                                            })
+                                        ]
                                     })
                                 ]
                             }, item.id);
@@ -5579,7 +5611,9 @@ export const PropertySection = ({
     }, [_e, et] = useState(j), tt = (lt, ct) => et(pt => ({
         ...pt,
         [lt]: ct
-    })), ot = i.reduce((lt, ct) => lt + Number(ct.marketValue || 0), 0);
+    })), ot = i.reduce((lt, ct) => lt + Number(ct.marketValue || 0), 0), {
+        goBack: backFn
+    } = useContext(SectionNavigationContext) || {};
     useEffect(() => {
         e.length === 1 && !d && !_e.owner_id && et(lt => ({
             ...lt,
@@ -5695,7 +5729,23 @@ export const PropertySection = ({
     }], dt = async (lt, ct) => {
         await DB.set("property", lt), a(lt), s(`✅ ${ct.imported} new, ${ct.updated} updated!`, "success")
     };
-    return jsxRuntimeExports.jsxs(SectionWrap, {
+    return jsxRuntimeExports.jsxs("div", {
+        className: "w-full px-4 py-8",
+        children: [jsxRuntimeExports.jsxs("nav", {
+            className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
+            children: [jsxRuntimeExports.jsx("button", {
+                type: "button",
+                onClick: () => backFn ? backFn() : null,
+                className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
+                children: "Assets"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "material-symbols-outlined text-[14px]",
+                children: "chevron_right"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "text-primary font-bold",
+                children: "Property & Real Estate"
+            })]
+        }), jsxRuntimeExports.jsxs(SectionWrap, {
         title: "Property",
         icon: "property",
         onAdd: () => {
@@ -5842,6 +5892,7 @@ export const PropertySection = ({
             onConfirm: () => nt(g),
             onCancel: () => b(null)
         })]
+    })]
     })
 };export const LoansSection = ({
     owners: e,
@@ -7630,7 +7681,9 @@ export const InsuranceSection = ({
         startDate: today(),
         endDate: "",
         nominee: ""
-    }, [it, nt] = useState(ot), [st, at] = useState({});
+    }, [it, nt] = useState(ot), [st, at] = useState({}), {
+        goBack: backFn
+    } = useContext(SectionNavigationContext) || {};
 
     const dt = (vt, It) => nt(Jt => ({
             ...Jt,
@@ -7715,11 +7768,9 @@ export const InsuranceSection = ({
             const Jt = daysUntil(It);
             return Jt !== null && Jt >= 0 && Jt <= 60
         }).length, bt = (() => {
-            const vt = [],
-                It = new Date,
-                Jt = new Date(j, It.getMonth() - 2, 1);
-            for (let sr = 0; sr < 8; sr++) {
-                const Vt = new Date(Jt.getFullYear(), Jt.getMonth() + sr, 1),
+            const vt = [];
+            for (let sr = 0; sr < 12; sr++) {
+                const Vt = new Date(j, sr, 1),
                     $t = Vt.toLocaleDateString("en-US", {
                         month: "short",
                         year: "numeric"
@@ -7730,7 +7781,7 @@ export const InsuranceSection = ({
                 })
             }
             return vt
-        })(), [ut, ft] = useState(2), Tt = bt[ut], Ct = (vt, It) => {
+        })(), [ut, ft] = useState(() => new Date().getMonth()), Tt = bt[ut], Ct = (vt, It) => {
             const Jt = new Date(vt.startDate),
                 sr = new Date(Jt.getFullYear(), Jt.getMonth(), 1),
                 Vt = new Date(It.getFullYear(), It.getMonth(), 1);
@@ -7755,16 +7806,78 @@ export const InsuranceSection = ({
                 default:
                     return $t % 12 === 0
             }
-        }, Rt = i.filter(vt => Ct(vt, Tt.date))[0], ht = useRef(null), [Et, Lt] = useState(!1), Ut = vt => {
+        }, Rt = i.filter(vt => Ct(vt, Tt.date))[0], ht = useRef(null), [Et, Lt] = useState(!1), [showPopover, setShowPopover] = useState(true), [popoverCoords, setPopoverCoords] = useState({ x: 0, y: 0, arrowX: 150, flipUp: false });
+    const updatePopoverPosition = () => {
+        if (!ht.current) return;
+        const trackRect = ht.current.getBoundingClientRect();
+        const pct = ut / (bt.length - 1);
+        const anchorX = trackRect.left + trackRect.width * pct;
+        const fixedAnchorY = trackRect.top + trackRect.height / 2;
+        const popoverWidth = 240;
+        const popoverHeight = 175;
+        const spacing = 18;
+        let left = anchorX - popoverWidth / 2;
+        let top = fixedAnchorY - popoverHeight - spacing;
+        let flipUp = true;
+        if (left + popoverWidth > window.innerWidth - 20) {
+            left = window.innerWidth - popoverWidth - 20;
+        }
+        if (left < 20) {
+            left = 20;
+        }
+        if (top < 20) {
+            top = fixedAnchorY + spacing;
+            flipUp = false;
+        }
+        const arrowX = Math.max(15, Math.min(popoverWidth - 15, anchorX - left));
+        setPopoverCoords({ x: left, y: top, arrowX, flipUp });
+    };
+    useEffect(() => {
+        updatePopoverPosition();
+    }, [ut, j, showPopover]);
+    useEffect(() => {
+        window.addEventListener("resize", updatePopoverPosition);
+        return () => window.removeEventListener("resize", updatePopoverPosition);
+    }, [ut, j]);
+    useEffect(() => {
+        if (!showPopover) return;
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape") {
+                setShowPopover(false);
+            }
+        };
+        const handleScroll = () => {
+            setShowPopover(false);
+        };
+        const handleOutsideClick = (e) => {
+            const popoverEl = document.getElementById("timeline-policy-popover");
+            const trackEl = ht.current;
+            if (popoverEl && !popoverEl.contains(e.target) && trackEl && !trackEl.contains(e.target)) {
+                setShowPopover(false);
+            }
+        };
+        window.addEventListener("keydown", handleKeyDown);
+        window.addEventListener("scroll", handleScroll, true);
+        document.addEventListener("mousedown", handleOutsideClick);
+        document.addEventListener("touchstart", handleOutsideClick);
+        return () => {
+            window.removeEventListener("keydown", handleKeyDown);
+            window.removeEventListener("scroll", handleScroll, true);
+            document.removeEventListener("mousedown", handleOutsideClick);
+            document.removeEventListener("touchstart", handleOutsideClick);
+        };
+    }, [showPopover]);
+    const Ut = vt => {
             if (!ht.current) return;
             const It = ht.current.getBoundingClientRect(),
                 sr = Math.max(0, Math.min(vt - It.left, It.width)) / It.width,
                 Vt = Math.round(sr * (bt.length - 1));
-            ft(Vt)
+            ft(Vt);
+            setShowPopover(true);
         }, Qt = vt => {
             Ut(vt.clientX)
         }, Gt = vt => {
-            vt.preventDefault(), Lt(!0)
+            vt.preventDefault(), Lt(!0), setShowPopover(true)
         };
     useEffect(() => {
         const vt = Jt => {
@@ -8246,6 +8359,20 @@ export const InsuranceSection = ({
                     })]
                 })]
             })]
+        }), jsxRuntimeExports.jsxs("nav", {
+            className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
+            children: [jsxRuntimeExports.jsx("button", {
+                type: "button",
+                onClick: () => backFn ? backFn() : null,
+                className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
+                children: "Assets"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "material-symbols-outlined text-[14px]",
+                children: "chevron_right"
+            }), jsxRuntimeExports.jsx("span", {
+                className: "text-primary font-bold",
+                children: "Insurance"
+            })]
         }), jsxRuntimeExports.jsxs("header", {
             className: "mb-6 flex justify-between items-start pt-6",
             children: [jsxRuntimeExports.jsxs("div", {
@@ -8365,79 +8492,93 @@ export const InsuranceSection = ({
                         className: "timeline-track",
                         ref: ht,
                         onClick: Qt,
-                        children: [jsxRuntimeExports.jsx("div", {
+                        children: [showPopover && jsxRuntimeExports.jsx("div", {
+                            id: "timeline-policy-popover",
                             className: "policy-popover active",
                             style: {
-                                left: `${ut/(bt.length-1)*100}%`
+                                position: "fixed",
+                                left: `${popoverCoords.x}px`,
+                                top: `${popoverCoords.y}px`,
+                                width: "240px",
+                                zIndex: 1000,
+                                pointerEvents: "auto",
+                                visibility: "visible",
+                                opacity: 1,
+                                bottom: "auto",
+                                transform: "none"
                             },
                             onClick: vt => vt.stopPropagation(),
                             children: jsxRuntimeExports.jsxs("div", {
-                                className: "bg-white rounded-2xl shadow-2xl border border-[#bec9c2] overflow-hidden relative",
+                                className: "bg-white rounded-xl shadow-2xl border border-[#bec9c2] overflow-hidden relative",
                                 children: [Rt ? jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, {
                                     children: [jsxRuntimeExports.jsxs("div", {
-                                        className: "bg-[#004532] px-6 py-4 text-left",
+                                        className: "bg-[#004532] px-4 py-2.5 text-left",
                                         children: [jsxRuntimeExports.jsx("p", {
-                                            className: "text-[10px] uppercase tracking-widest text-[#a6f2d1] font-bold m-0 mb-1",
+                                            className: "text-[9px] uppercase tracking-widest text-[#a6f2d1] font-bold m-0 mb-0.5",
                                             children: Rt.type
                                         }), jsxRuntimeExports.jsx("h4", {
-                                            className: "text-white font-bold text-lg m-0 leading-tight",
+                                            className: "text-white font-bold text-sm m-0 leading-tight truncate",
                                             children: Rt.planName
                                         })]
                                     }), jsxRuntimeExports.jsxs("div", {
-                                        className: "p-6 space-y-3.5 text-left",
+                                        className: "p-4 space-y-2 text-left",
                                         children: [jsxRuntimeExports.jsxs("div", {
                                             className: "flex justify-between items-center",
                                             children: [jsxRuntimeExports.jsx("span", {
-                                                className: "text-on-surface-variant text-xs font-medium",
+                                                className: "text-on-surface-variant text-[11px] font-medium",
                                                 children: "Insurer"
                                             }), jsxRuntimeExports.jsx("span", {
-                                                className: "text-on-surface font-semibold text-sm",
+                                                className: "text-on-surface font-semibold text-xs",
                                                 children: Rt.insurer
                                             })]
                                         }), jsxRuntimeExports.jsxs("div", {
                                             className: "flex justify-between items-center",
                                             children: [jsxRuntimeExports.jsx("span", {
-                                                className: "text-on-surface-variant text-xs font-medium",
+                                                className: "text-on-surface-variant text-[11px] font-medium",
                                                 children: "Premium"
                                             }), jsxRuntimeExports.jsx("span", {
-                                                className: "text-primary font-bold text-sm",
+                                                className: "text-primary font-bold text-xs",
                                                 children: yr(Rt.premium)
                                             })]
                                         }), jsxRuntimeExports.jsxs("div", {
                                             className: "flex justify-between items-center",
                                             children: [jsxRuntimeExports.jsx("span", {
-                                                className: "text-on-surface-variant text-xs font-medium",
+                                                className: "text-on-surface-variant text-[11px] font-medium",
                                                 children: "Sum Assured"
                                             }), jsxRuntimeExports.jsx("span", {
-                                                className: "text-on-surface font-semibold text-sm",
+                                                className: "text-on-surface font-semibold text-xs",
                                                 children: yr(Rt.sumAssured)
                                             })]
                                         }), jsxRuntimeExports.jsxs("button", {
                                             onClick: () => tt(Rt),
-                                            className: "w-full mt-4 bg-[#f1f4f0] border border-solid border-[#bec9c2] py-2.5 rounded-lg text-[#004532] text-xs font-bold hover:bg-[#ecefeb] transition-colors cursor-pointer flex items-center justify-center gap-1.5",
+                                            className: "w-full mt-2.5 bg-[#f1f4f0] border border-solid border-[#bec9c2] py-2 rounded-lg text-[#004532] text-[11px] font-bold hover:bg-[#ecefeb] transition-colors cursor-pointer flex items-center justify-center gap-1",
                                             children: [jsxRuntimeExports.jsx("span", {
-                                                className: "material-symbols-outlined text-[16px]",
+                                                className: "material-symbols-outlined text-[14px]",
                                                 children: "visibility"
                                             }), "View Policy"]
                                         })]
                                     })]
                                 }) : jsxRuntimeExports.jsxs("div", {
-                                    className: "p-6 text-center flex flex-col items-center justify-center min-h-[140px]",
+                                    className: "p-4 text-center flex flex-col items-center justify-center min-h-[100px]",
                                     children: [jsxRuntimeExports.jsx("div", {
-                                        className: "w-10 h-10 rounded-full bg-[#f1f4f0] flex items-center justify-center mb-3",
+                                        className: "w-8 h-8 rounded-full bg-[#f1f4f0] flex items-center justify-center mb-2",
                                         children: jsxRuntimeExports.jsx("span", {
-                                            className: "material-symbols-outlined text-[#707974] text-[20px]",
+                                            className: "material-symbols-outlined text-[#707974] text-[16px]",
                                             children: "event_busy"
                                         })
                                     }), jsxRuntimeExports.jsx("h4", {
-                                        className: "text-on-surface font-bold text-sm m-0",
+                                        className: "text-on-surface font-bold text-xs m-0",
                                         children: "No Renewals"
                                     }), jsxRuntimeExports.jsxs("p", {
-                                        className: "text-on-surface-variant text-[11px] m-0 mt-1 max-w-[200px] leading-normal",
+                                        className: "text-on-surface-variant text-[10px] m-0 mt-1 max-w-[180px] leading-normal",
                                         children: ["No policy renewals scheduled for ", Tt.label]
                                     })]
                                 }), jsxRuntimeExports.jsx("div", {
-                                    className: "absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-white border-r border-b border-[#bec9c2] rotate-45 z-10"
+                                    className: `absolute w-4 h-4 rotate-45 z-10 ${popoverCoords.flipUp ? "bg-white -bottom-2 border-r border-b border-[#bec9c2]" : (Rt ? "bg-[#004532] -top-2 border-l border-t border-[#004532]" : "bg-white -top-2 border-l border-t border-[#bec9c2]")}`,
+                                    style: {
+                                        left: `${popoverCoords.arrowX}px`,
+                                        transform: "translateX(-50%)"
+                                    }
                                 })]
                             })
                         }), jsxRuntimeExports.jsx("div", {

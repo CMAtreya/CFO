@@ -7684,11 +7684,9 @@ export const InsuranceSection = ({
             const Jt = daysUntil(It);
             return Jt !== null && Jt >= 0 && Jt <= 60
         }).length, bt = (() => {
-            const vt = [],
-                It = new Date,
-                Jt = new Date(j, It.getMonth() - 2, 1);
-            for (let sr = 0; sr < 8; sr++) {
-                const Vt = new Date(Jt.getFullYear(), Jt.getMonth() + sr, 1),
+            const vt = [];
+            for (let sr = 0; sr < 12; sr++) {
+                const Vt = new Date(j, sr, 1),
                     $t = Vt.toLocaleDateString("en-US", {
                         month: "short",
                         year: "numeric"
@@ -7699,7 +7697,7 @@ export const InsuranceSection = ({
                 })
             }
             return vt
-        })(), [ut, ft] = useState(2), Tt = bt[ut], Ct = (vt, It) => {
+        })(), [ut, ft] = useState(() => new Date().getMonth()), Tt = bt[ut], Ct = (vt, It) => {
             const Jt = new Date(vt.startDate),
                 sr = new Date(Jt.getFullYear(), Jt.getMonth(), 1),
                 Vt = new Date(It.getFullYear(), It.getMonth(), 1);

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useContext } from 'react';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
-import { today, genId, daysUntil, fmtDaysUntil } from '../utils/formatters';
+import { today, genId, daysUntil, fmtDaysUntil, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
 
 // Format currency using Indian number system (e.g., ₹21,25,400 or ₹1,29,547.00)
@@ -397,6 +397,90 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     }));
   };
 
+  const handleExport = () => {
+    if (fds.length === 0) {
+      showToast("No fixed deposits to export", "info");
+      return;
+    }
+    const headers = ["Bank Name", "Category", "FD Number", "Owner ID", "Nominee", "Principal", "Maturity Amount", "Interest Rate", "Cumulative", "Invested Date", "Maturity Date"];
+    const csvContent = "data:text/csv;charset=utf-8," 
+      + headers.join(",") + "\n"
+      + fds.map(item => [
+          `"${item.bankName}"`,
+          `"${item.category || "Bank FD"}"`,
+          `"${item.fdNo}"`,
+          `"${item.owner_id}"`,
+          `"${item.nominee || ""}"`,
+          item.principal,
+          item.maturityAmt,
+          item.rate,
+          item.cumulative || 1,
+          `"${item.investedDate || ""}"`,
+          `"${item.maturityDate || ""}"`
+        ].join(",")).join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "MyCFO_FDs.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast("Fixed Deposits exported successfully!", "success");
+  };
+
+  const handleImport = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const text = event.target.result;
+        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+        if (lines.length <= 1) {
+          showToast("CSV file is empty", "error");
+          return;
+        }
+
+        const importedItems = [];
+        for (let i = 1; i < lines.length; i++) {
+          const parts = parseCSVLine(lines[i]);
+          if (parts.length < 8) continue;
+          
+          const [bankName, category, fdNo, owner_id, nominee, principal, maturityAmt, rate, cumulative, investedDate, maturityDate] = parts;
+          importedItems.push({
+            id: genId(),
+            bankName: bankName || "Unnamed Bank",
+            category: category || "Bank FD",
+            fdNo: fdNo || "",
+            owner_id: owner_id || (owners[0]?.id || ""),
+            nominee: nominee || "",
+            principal: Number(principal) || 0,
+            maturityAmt: Number(maturityAmt) || 0,
+            rate: Number(rate) || 0,
+            cumulative: Number(cumulative) || 1,
+            investedDate: investedDate || today(),
+            maturityDate: maturityDate || ""
+          });
+        }
+
+        if (importedItems.length === 0) {
+          showToast("No valid records found in CSV", "error");
+          return;
+        }
+
+        const updated = [...fds, ...importedItems];
+        await DB.set("fd", updated);
+        setFds(updated);
+        showToast(`Successfully imported ${importedItems.length} Fixed Deposits!`, "success");
+      } catch (err) {
+        showToast("Error parsing CSV: " + err.message, "error");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
   return (
     <div className="bg-[#f7faf6] min-h-screen text-[#181c1a] antialiased -mt-10 font-sans">
       <style>{`
@@ -436,6 +520,17 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
       {/* Page wrapper */}
       <div className="w-full px-4 md:px-8 py-6">
+        <nav className="flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm">
+          <button 
+            type="button" 
+            onClick={() => goBack ? goBack() : null}
+            className="hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant"
+          >
+            Assets
+          </button>
+          <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+          <span className="text-primary font-bold">Fixed Deposits</span>
+        </nav>
 
         {/* Hero Header */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -445,6 +540,21 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           </div>
           
           <div className="flex items-center gap-3">
+            <button 
+              type="button"
+              onClick={handleExport}
+              className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">download</span>
+              Export Report
+            </button>
+            
+            <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
+              <span className="material-symbols-outlined text-[18px]">upload_file</span>
+              Import Holdings
+              <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
+            </label>
+
             <button 
               type="button"
               className="flex items-center gap-2 px-6 py-2.5 bg-[#004532] text-white rounded-full font-bold hover:bg-[#065f46] hover:-translate-y-0.5 hover:shadow-lg active:scale-95 transition-all shadow-md cursor-pointer border-none group text-sm"
@@ -647,51 +757,78 @@ export default function FDSection({ owners: dbOwners, showToast }) {
             <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Projected Annual Interest Income</span>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-[#bec9c2] relative shadow-sm">
-            <div className="flex flex-col md:flex-row items-center gap-6 relative">
-              
-              {/* Member Title */}
-              <div className="w-full md:w-48 flex-shrink-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
-                    <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
+          <div className="bg-white p-6 rounded-2xl border border-[#bec9c2] relative shadow-sm max-h-[500px] overflow-y-auto">
+            <div className="space-y-8 pr-2">
+              {owners.map((owner, oIdx) => {
+                const memberFds = activeFds.filter(fd => String(fd.owner_id) === String(owner.id));
+                const interestByBank = memberFds.reduce((acc, fd) => {
+                  const interest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
+                  acc[fd.bankName] = (acc[fd.bankName] || 0) + interest;
+                  return acc;
+                }, {});
+                const totalInterest = Object.values(interestByBank).reduce((sum, val) => sum + val, 0);
+
+                return (
+                  <div key={owner.id} className="flex flex-col md:flex-row items-center gap-6 relative pb-6 border-b border-solid border-[#bec9c2]/20 last:border-none">
+                    {/* Member Title */}
+                    <div className="w-full md:w-48 flex-shrink-0">
+                      <div className="flex items-center gap-2 mb-2">
+                        <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
+                          <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
+                        </div>
+                        <p className="text-xs text-[#3f4944] uppercase font-black tracking-wider">
+                          {owner.name.split(' ')[0]}
+                        </p>
+                      </div>
+                      <p className="text-xl font-bold text-[#181c1a] leading-tight">Interest Flow</p>
+                    </div>
+
+                    {/* Grid of Interests */}
+                    <div className="flex-grow grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
+                      {Object.entries(interestByBank).map(([bank, interest]) => (
+                        <div key={bank} className="bg-[#f1f4f0] p-5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm animate-fadeIn">
+                          <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
+                          <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{bank}</span>
+                          <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
+                        </div>
+                      ))}
+
+                      {/* Total Interest for Member */}
+                      <div className="bg-[#004532]/5 p-5 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
+                        <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
+                        <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Interest</span>
+                        <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(totalInterest, true, 2)}</span>
+                      </div>
+                    </div>
                   </div>
-                  <p className="text-xs text-[#3f4944] uppercase font-black tracking-wider">
-                    {yieldMapData.member.name.split(' ')[0]}
-                  </p>
+                );
+              })}
+
+              {/* Total Family Interest Row */}
+              <div className="flex flex-col md:flex-row items-center gap-6 pt-6 border-t border-solid border-[#bec9c2] mt-6">
+                <div className="w-full md:w-48 flex-shrink-0">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
+                      <span className="material-symbols-outlined text-[#004532] text-sm">group</span>
+                    </div>
+                    <p className="text-xs text-[#004532] uppercase font-black tracking-wider">
+                      Family Group
+                    </p>
+                  </div>
+                  <p className="text-xl font-bold text-[#181c1a] leading-tight">Total Family Interest</p>
                 </div>
-                <p className="text-xl font-bold text-[#181c1a] leading-tight">Interest Flow</p>
+                <div className="flex-grow w-full">
+                  <div className="bg-[#004532]/5 p-6 rounded-xl border border-[#004532]/20 relative overflow-hidden shadow-sm flex items-center justify-between">
+                    <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
+                    <span className="text-xs font-bold text-[#004532] uppercase tracking-wider">Combined Income</span>
+                    <span className="text-3xl font-black text-[#004532]">{formatIndianCurrency(
+                      activeFds.reduce((sum, fd) => sum + (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100, 0),
+                      true, 2
+                    )}</span>
+                  </div>
+                </div>
               </div>
 
-              {/* Grid of Interests */}
-              <div className="flex-grow grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
-                {Object.entries(yieldMapData.interestByBank).map(([bank, interest], bIdx) => (
-                  <div key={bank} className="bg-[#f1f4f0] p-5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm">
-                    <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
-                    <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{bank}</span>
-                    <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
-                  </div>
-                ))}
-
-                {/* Total Interest for Member */}
-                <div className="bg-[#004532]/5 p-5 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
-                  <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
-                  <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Interest</span>
-                  <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(yieldMapData.totalInterest, true, 2)}</span>
-                </div>
-              </div>
-
-            </div>
-
-            {/* Cycle members floating action */}
-            <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 flex items-center justify-center">
-              <button 
-                onClick={() => setActiveMemberIndex(prev => (prev + 1) % owners.length)}
-                className="material-symbols-outlined bg-white border border-[#bec9c2] p-2.5 rounded-full shadow-md hover:text-[#004532] active:scale-95 hover:scale-110 cursor-pointer text-2xl transition-all text-[#3f4944]"
-                title="Cycle Family Members"
-              >
-                expand_more
-              </button>
             </div>
           </div>
         </section>
