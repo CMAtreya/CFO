@@ -575,10 +575,6 @@ export default function FDSection({ owners: dbOwners, showToast }) {
             <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
               {formatIndianCurrency(summaryMetrics.liveTotalInvested, true, 2)}
             </h3>
-            <div className="flex items-center gap-1 text-[#004532] mt-2 font-bold text-[10px]">
-              <span className="material-symbols-outlined text-[14px]">trending_up</span>
-              <span>+4.2% YoY</span>
-            </div>
           </div>
 
           {/* Card 2 */}

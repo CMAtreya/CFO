@@ -259,7 +259,7 @@ export const DataTable = ({ cols, rows, onEdit, onDelete }) => {
 };
 
 // ─── Section Wrapper ───────────────────────────────────────────────────────────
-export const SectionWrap = ({ title, icon, children, onAdd, total, totalLabel, importCfg }) => {
+export const SectionWrap = ({ title, icon, children, onAdd, total, totalLabel, importCfg, onExport }) => {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="section-header">
@@ -267,7 +267,12 @@ export const SectionWrap = ({ title, icon, children, onAdd, total, totalLabel, i
           <Icon name={icon} size={20} />
           <h1 className="page-title">{title}</h1>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          {onExport && (
+            <button className="btn btn-secondary" onClick={onExport} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Icon name="download" /> Export
+            </button>
+          )}
           {importCfg && <ExcelImportBtn {...importCfg} />}
           <button className="btn btn-primary" onClick={onAdd}>
             <Icon name="add" /> Add New

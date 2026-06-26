@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { useState, useRef, useEffect, useContext, Fragment } from 'react';
 import * as XLSX from 'xlsx';
-import { validateForm, isDuplicate, validatePositiveNumbers } from './utils/formatters';
+import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from './utils/formatters';
 import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
 import { Dashboard } from './components/Dashboard';
@@ -370,7 +370,78 @@ export const SavingsSection = ({
         },
         Rt = ht => "₹" + (Number(ht) || 0).toLocaleString("en-IN", {
             maximumFractionDigits: 0
-        });
+        }),
+        handleExport = () => {
+            if (a.length === 0) {
+                s("No savings accounts to export", "info");
+                return
+            }
+            const headers = ["Bank Name", "Branch", "Owner ID", "Nominee", "Account Number", "Balance", "Type", "IFSC Code"];
+            const csvContent = "data:text/csv;charset=utf-8," 
+                + headers.join(",") + "\n"
+                + a.map(item => [
+                    `"${item.bankName}"`,
+                    `"${item.branch || ""}"`,
+                    `"${item.owner_id}"`,
+                    `"${item.nominee || ""}"`,
+                    `"${item.accountNo || ""}"`,
+                    item.balance,
+                    `"${item.type || "Savings"}"`,
+                    `"${item.ifsc || ""}"`
+                ].join(",")).join("\n");
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "MyCFO_Savings.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            s("Savings accounts exported successfully!", "success")
+        },
+        handleImport = (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const text = ev.target.result;
+                    const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+                    if (lines.length <= 1) {
+                        s("CSV file is empty", "error");
+                        return
+                    }
+                    const importedItems = [];
+                    for (let i = 1; i < lines.length; i++) {
+                        const parts = parseCSVLine(lines[i]);
+                        if (parts.length < 3) continue;
+                        const [bankName, branch, owner_id, nominee, accountNo, balance, type, ifsc] = parts;
+                        importedItems.push({
+                            id: genId(),
+                            bankName: bankName || "Unnamed Bank",
+                            branch: branch || "",
+                            owner_id: owner_id || (e[0]?.id || ""),
+                            nominee: nominee || "",
+                            accountNo: accountNo || "",
+                            balance: Number(balance) || 0,
+                            type: type || "Savings",
+                            ifsc: ifsc || ""
+                        });
+                    }
+                    if (importedItems.length === 0) {
+                        s("No valid records found in CSV", "error");
+                        return
+                    }
+                    const updated = [...a, ...importedItems];
+                    DB.set("savings", updated);
+                    o(updated);
+                    s(`Successfully imported ${importedItems.length} savings accounts!`, "success")
+                } catch (err) {
+                    s("Error parsing CSV: " + err.message, "error")
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = ""
+        };
     return jsxRuntimeExports.jsxs("div", {
         className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
         children: [jsxRuntimeExports.jsx("style", {
@@ -415,15 +486,41 @@ export const SavingsSection = ({
                     className: "font-headline-lg text-headline-lg text-on-surface",
                     children: "Savings Management"
                 })]
-            }), jsxRuntimeExports.jsxs("button", {
-                className: "flex items-center gap-2 px-6 py-3 bg-primary text-on-primary font-label-md transition-all duration-300 hover:bg-primary-container hover:-translate-y-0.5 hover:shadow-lg active:scale-95 shadow-md border-none cursor-pointer group rounded-full",
-                onClick: Ct,
-                children: [jsxRuntimeExports.jsx("span", {
-                    className: "material-symbols-outlined text-[20px] transition-transform group-hover:rotate-90",
-                    children: "add"
-                }), jsxRuntimeExports.jsx("span", {
-                    children: "Add Savings Account"
-                })]
+            }), jsxRuntimeExports.jsxs("div", {
+                className: "flex items-center gap-3",
+                children: [
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: handleExport,
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "download"
+                        }), "Export"]
+                    }),
+                    jsxRuntimeExports.jsxs("label", {
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "upload_file"
+                        }), "Import", jsxRuntimeExports.jsx("input", {
+                            type: "file",
+                            accept: ".csv",
+                            onChange: handleImport,
+                            className: "hidden"
+                        })]
+                    }),
+                    jsxRuntimeExports.jsxs("button", {
+                        className: "flex items-center gap-2 px-6 py-3 bg-primary text-on-primary font-label-md transition-all duration-300 hover:bg-primary-container hover:-translate-y-0.5 hover:shadow-lg active:scale-95 shadow-md border-none cursor-pointer group rounded-full",
+                        onClick: Ct,
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[20px] transition-transform group-hover:rotate-90",
+                            children: "add"
+                        }), jsxRuntimeExports.jsx("span", {
+                            children: "Add Savings Account"
+                        })]
+                    })
+                ]
             })]
         }), jsxRuntimeExports.jsxs("div", {
             className: "grid grid-cols-1 md:grid-cols-3 gap-gutter mb-section-gap",
@@ -437,12 +534,6 @@ export const SavingsSection = ({
                     children: [jsxRuntimeExports.jsx("span", {
                         className: "font-display-lg text-display-lg text-primary tracking-tight",
                         children: fmtCurr(pt)
-                    }), jsxRuntimeExports.jsxs("span", {
-                        className: "text-growth-indicator font-label-md text-label-md flex items-center",
-                        children: [jsxRuntimeExports.jsx("span", {
-                            className: "material-symbols-outlined text-[16px]",
-                            children: "trending_up"
-                        }), "+2.4%"]
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
@@ -1259,15 +1350,6 @@ export const FDSection = ({
                 }), jsxRuntimeExports.jsx("h3", {
                     className: "text-display-lg font-display-lg text-primary m-0",
                     children: fmtCurr(Ft)
-                }), jsxRuntimeExports.jsxs("div", {
-                    className: "flex items-center gap-1 text-primary mt-2",
-                    children: [jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-[16px]",
-                        children: "trending_up"
-                    }), jsxRuntimeExports.jsx("span", {
-                        className: "text-label-md font-label-md",
-                        children: "+4.2% YoY"
-                    })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-surface-container-lowest border border-solid border-outline-variant p-6 rounded-xl",
@@ -2578,6 +2660,81 @@ export const StocksSection = ({
                     id: genId()
                 }];
             await DB.set("stocks", Vt), a(Vt), c(!1), h(null), s(d ? "Stock position updated successfully" : "Stock position added successfully", "success")
+        },
+        handleExport = () => {
+            if (i.length === 0) {
+                s("No stock positions to export", "info");
+                return
+            }
+            const headers = ["Symbol", "Company Name", "ISIN", "Quantity", "Average Cost", "CMP", "Exchange", "Purchase Date", "Category", "Owner ID"];
+            const csvContent = "data:text/csv;charset=utf-8," 
+                + headers.join(",") + "\n"
+                + i.map(item => [
+                    `"${item.symbol}"`,
+                    `"${item.companyName || ""}"`,
+                    `"${item.isin || ""}"`,
+                    item.qty,
+                    item.avgCost,
+                    item.cmp || 0,
+                    `"${item.exchange || "NASDAQ"}"`,
+                    `"${item.purchaseDate || ""}"`,
+                    `"${item.category || ""}"`,
+                    `"${item.owner_id}"`
+                ].join(",")).join("\n");
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "MyCFO_Stocks.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            s("Stock positions exported successfully!", "success")
+        },
+        handleImport = (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const text = ev.target.result;
+                    const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+                    if (lines.length <= 1) {
+                        s("CSV file is empty", "error");
+                        return
+                    }
+                    const importedItems = [];
+                    for (let i = 1; i < lines.length; i++) {
+                        const parts = parseCSVLine(lines[i]);
+                        if (parts.length < 4) continue;
+                        const [symbol, companyName, isin, qty, avgCost, cmp, exchange, purchaseDate, category, owner_id] = parts;
+                        importedItems.push({
+                            id: genId(),
+                            symbol: symbol || "",
+                            companyName: companyName || "",
+                            isin: isin || "",
+                            qty: Number(qty) || 0,
+                            avgCost: Number(avgCost) || 0,
+                            cmp: Number(cmp) || 0,
+                            exchange: exchange || "NASDAQ",
+                            purchaseDate: purchaseDate || today(),
+                            category: category || "Tech Growth",
+                            owner_id: owner_id || (e[0]?.id || "")
+                        });
+                    }
+                    if (importedItems.length === 0) {
+                        s("No valid records found in CSV", "error");
+                        return
+                    }
+                    const updated = [...i, ...importedItems];
+                    DB.set("stocks", updated);
+                    a(updated);
+                    s(`Successfully imported ${importedItems.length} stock positions!`, "success")
+                } catch (err) {
+                    s("Error parsing CSV: " + err.message, "error")
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = ""
         };
     return jsxRuntimeExports.jsxs("div", {
         className: "max-w-[1440px] mx-auto px-4 py-8 w-full",
@@ -2620,14 +2777,40 @@ export const StocksSection = ({
                     className: "text-on-surface-variant font-body-md m-0",
                     children: "Real-time stock portfolio analytics and tactical insights"
                 })]
-            }), jsxRuntimeExports.jsxs("button", {
-                type: "button",
-                className: "flex items-center gap-2 bg-primary text-on-primary px-6 py-3 rounded-lg font-bold hover:bg-primary-container transition-all shadow-sm active:scale-95 border-none cursor-pointer",
-                onClick: yr,
-                children: [jsxRuntimeExports.jsx("span", {
-                    className: "material-symbols-outlined text-lg",
-                    children: "add"
-                }), "Add Stock Position"]
+            }), jsxRuntimeExports.jsxs("div", {
+                className: "flex items-center gap-3",
+                children: [
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: handleExport,
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "download"
+                        }), "Export"]
+                    }),
+                    jsxRuntimeExports.jsxs("label", {
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "upload_file"
+                        }), "Import", jsxRuntimeExports.jsx("input", {
+                            type: "file",
+                            accept: ".csv",
+                            onChange: handleImport,
+                            className: "hidden"
+                        })]
+                    }),
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        className: "flex items-center gap-2 bg-primary text-on-primary px-6 py-3 rounded-lg font-bold hover:bg-primary-container transition-all shadow-sm active:scale-95 border-none cursor-pointer",
+                        onClick: yr,
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-lg",
+                            children: "add"
+                        }), "Add Stock Position"]
+                    })
+                ]
             })]
         }), jsxRuntimeExports.jsxs("section", {
             className: "grid grid-cols-1 md:grid-cols-4 gap-gutter mb-8",
@@ -2639,14 +2822,6 @@ export const StocksSection = ({
                 }), jsxRuntimeExports.jsx("span", {
                     className: "font-display-lg text-headline-lg text-primary m-0",
                     children: fmtCurr(gt)
-                }), jsxRuntimeExports.jsxs("div", {
-                    className: "flex items-center gap-1 text-growth-indicator font-label-sm text-label-sm",
-                    children: [jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-[16px]",
-                        children: "trending_up"
-                    }), jsxRuntimeExports.jsx("span", {
-                        children: "12.4% vs Last Year"
-                    })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2",
@@ -5080,6 +5255,30 @@ export const MFSection = ({
     }], dt = lt => {
         const ct = [...i, ...lt];
         DB.set("retirals", ct), a(ct), s(`${lt.length} retiral records imported!`, "success")
+    },
+    handleExport = () => {
+        if (i.length === 0) {
+            s("No retiral assets to export", "info");
+            return
+        }
+        const headers = ["Category", "Trust / EPFO Name", "Current Amount", "ROI (%)", "Owner ID"];
+        const csvContent = "data:text/csv;charset=utf-8," 
+            + headers.join(",") + "\n"
+            + i.map(item => [
+                `"${item.category}"`,
+                `"${item.trustEpfo || ""}"`,
+                item.currentAmount,
+                item.roi,
+                `"${item.owner_id}"`
+            ].join(",")).join("\n");
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "MyCFO_Retirals.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        s("Retirals exported successfully!", "success")
     };
     return jsxRuntimeExports.jsxs(SectionWrap, {
         title: "Retirals",
@@ -5089,6 +5288,7 @@ export const MFSection = ({
         },
         total: ot,
         totalLabel: "Total Corpus",
+        onExport: handleExport,
         importCfg: {
             onImport: dt,
             fields: at,
@@ -6139,14 +6339,6 @@ export const LoansSection = ({
                 }), jsxRuntimeExports.jsx("p", {
                     className: "text-3xl font-semibold tracking-tight text-[#004532]",
                     children: fmtCurr(Qt)
-                }), jsxRuntimeExports.jsxs("div", {
-                    className: "mt-4 flex items-center text-[#004532] text-sm font-medium",
-                    children: [jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-[20px] mr-1 font-medium",
-                        children: "trending_up"
-                    }), jsxRuntimeExports.jsxs("span", {
-                        children: ["+", Ht, "% of Principal Paid"]
-                    })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-white border border-[rgba(111,121,115,0.2)] rounded-xl p-8 shadow-[0_2px_4px_rgba(0,0,0,0.02)] transition-all hover:-translate-y-0.5",
@@ -8241,14 +8433,6 @@ export const InsuranceSection = ({
                 }), jsxRuntimeExports.jsx("p", {
                     className: "font-display-lg text-display-lg text-on-surface m-0 tracking-tight",
                     children: yr(_t)
-                }), jsxRuntimeExports.jsxs("div", {
-                    className: "mt-4 flex items-center text-secondary text-sm",
-                    children: [jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-sm mr-1",
-                        children: "verified_user"
-                    }), jsxRuntimeExports.jsx("span", {
-                        children: "98% Coverage Optimized"
-                    })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-surface-container-lowest border border-[#bec9c2] rounded-xl p-6 shadow-[0_2px_4px_rgba(0,0,0,0.02)]",
@@ -8258,14 +8442,6 @@ export const InsuranceSection = ({
                 }), jsxRuntimeExports.jsx("p", {
                     className: "font-display-lg text-display-lg text-primary m-0 tracking-tight",
                     children: vr(Ot)
-                }), jsxRuntimeExports.jsxs("div", {
-                    className: "mt-4 flex items-center text-primary-fixed-dim text-sm",
-                    children: [jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-sm mr-1",
-                        children: "trending_up"
-                    }), jsxRuntimeExports.jsx("span", {
-                        children: "2.4% from last year"
-                    })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-surface-container-lowest border border-[#bec9c2] rounded-xl p-6 shadow-[0_2px_4px_rgba(0,0,0,0.02)]",
@@ -8731,9 +8907,6 @@ export const InsuranceSection = ({
                                 }
                             })
                         })]
-                    }), jsxRuntimeExports.jsx("p", {
-                        className: "text-label-md text-white/80 leading-relaxed italic m-0 pt-4 border-t border-white/10",
-                        children: '"Your coverage is currently optimized. We recommend keeping the status quo for the next 6 months."'
                     })]
                 })
             })]

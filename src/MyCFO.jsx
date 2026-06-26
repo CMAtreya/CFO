@@ -5,7 +5,7 @@
 import * as React from 'react';
 import { useState, useRef, useEffect, useContext, Fragment } from 'react';
 import * as XLSX from 'xlsx';
-import { validateForm, isDuplicate, validatePositiveNumbers } from './utils/formatters';
+import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from './utils/formatters';
 import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
 import { categorizeScheme } from './utils/casparser';
@@ -384,7 +384,78 @@ export const SavingsSection = ({
         },
         Rt = ht => "₹" + (Number(ht) || 0).toLocaleString("en-IN", {
             maximumFractionDigits: 0
-        });
+        }),
+        handleExport = () => {
+            if (a.length === 0) {
+                s("No savings accounts to export", "info");
+                return
+            }
+            const headers = ["Bank Name", "Branch", "Owner ID", "Nominee", "Account Number", "Balance", "Type", "IFSC Code"];
+            const csvContent = "data:text/csv;charset=utf-8," 
+                + headers.join(",") + "\n"
+                + a.map(item => [
+                    `"${item.bankName}"`,
+                    `"${item.branch || ""}"`,
+                    `"${item.owner_id}"`,
+                    `"${item.nominee || ""}"`,
+                    `"${item.accountNo || ""}"`,
+                    item.balance,
+                    `"${item.type || "Savings"}"`,
+                    `"${item.ifsc || ""}"`
+                ].join(",")).join("\n");
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "MyCFO_Savings.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            s("Savings accounts exported successfully!", "success")
+        },
+        handleImport = (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const text = ev.target.result;
+                    const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+                    if (lines.length <= 1) {
+                        s("CSV file is empty", "error");
+                        return
+                    }
+                    const importedItems = [];
+                    for (let idx = 1; idx < lines.length; idx++) {
+                        const parts = parseCSVLine(lines[idx]);
+                        if (parts.length < 3) continue;
+                        const [bankName, branch, owner_id, nominee, accountNo, balance, type, ifsc] = parts;
+                        importedItems.push({
+                            id: genId(),
+                            bankName: bankName || "Unnamed Bank",
+                            branch: branch || "",
+                            owner_id: owner_id || (e[0]?.id || ""),
+                            nominee: nominee || "",
+                            accountNo: accountNo || "",
+                            balance: Number(balance) || 0,
+                            type: type || "Savings",
+                            ifsc: ifsc || ""
+                        });
+                    }
+                    if (importedItems.length === 0) {
+                        s("No valid records found in CSV", "error");
+                        return
+                    }
+                    const updated = [...a, ...importedItems];
+                    DB.set("savings", updated);
+                    o(updated);
+                    s(`Successfully imported ${importedItems.length} savings accounts!`, "success")
+                } catch (err) {
+                    s("Error parsing CSV: " + err.message, "error")
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = ""
+        };
     return jsxRuntimeExports.jsxs("div", {
         className: "w-full px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
@@ -429,15 +500,41 @@ export const SavingsSection = ({
                     className: "font-headline-lg text-headline-lg text-on-surface",
                     children: "Savings Management"
                 })]
-            }), jsxRuntimeExports.jsxs("button", {
-                className: "flex items-center gap-2 px-6 py-3 bg-primary text-on-primary font-label-md transition-all duration-300 hover:bg-primary-container hover:-translate-y-0.5 hover:shadow-lg active:scale-95 shadow-md border-none cursor-pointer group rounded-full",
-                onClick: Ct,
-                children: [jsxRuntimeExports.jsx("span", {
-                    className: "material-symbols-outlined text-[20px] transition-transform group-hover:rotate-90",
-                    children: "add"
-                }), jsxRuntimeExports.jsx("span", {
-                    children: "Add Savings Account"
-                })]
+            }), jsxRuntimeExports.jsxs("div", {
+                className: "flex items-center gap-3",
+                children: [
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: handleExport,
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "download"
+                        }), "Export"]
+                    }),
+                    jsxRuntimeExports.jsxs("label", {
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "upload_file"
+                        }), "Import", jsxRuntimeExports.jsx("input", {
+                            type: "file",
+                            accept: ".csv",
+                            onChange: handleImport,
+                            className: "hidden"
+                        })]
+                    }),
+                    jsxRuntimeExports.jsxs("button", {
+                        className: "flex items-center gap-2 px-6 py-3 bg-primary text-on-primary font-label-md transition-all duration-300 hover:bg-primary-container hover:-translate-y-0.5 hover:shadow-lg active:scale-95 shadow-md border-none cursor-pointer group rounded-full",
+                        onClick: Ct,
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[20px] transition-transform group-hover:rotate-90",
+                            children: "add"
+                        }), jsxRuntimeExports.jsx("span", {
+                            children: "Add Savings Account"
+                        })]
+                    })
+                ]
             })]
         }), jsxRuntimeExports.jsxs("div", {
             className: "grid grid-cols-1 md:grid-cols-3 gap-gutter mb-section-gap",
@@ -2547,6 +2644,81 @@ export const StocksSection = ({
                     id: genId()
                 }];
             await DB.set("stocks", Vt), a(Vt), c(!1), h(null), s(d ? "Stock position updated successfully" : "Stock position added successfully", "success")
+        },
+        handleExport = () => {
+            if (i.length === 0) {
+                s("No stock positions to export", "info");
+                return
+            }
+            const headers = ["Symbol", "Company Name", "ISIN", "Quantity", "Average Cost", "CMP", "Exchange", "Purchase Date", "Category", "Owner ID"];
+            const csvContent = "data:text/csv;charset=utf-8," 
+                + headers.join(",") + "\n"
+                + i.map(item => [
+                    `"${item.symbol}"`,
+                    `"${item.companyName || ""}"`,
+                    `"${item.isin || ""}"`,
+                    item.qty,
+                    item.avgCost,
+                    item.cmp || 0,
+                    `"${item.exchange || "NASDAQ"}"`,
+                    `"${item.purchaseDate || ""}"`,
+                    `"${item.category || ""}"`,
+                    `"${item.owner_id}"`
+                ].join(",")).join("\n");
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "MyCFO_Stocks.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            s("Stock positions exported successfully!", "success")
+        },
+        handleImport = (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const text = ev.target.result;
+                    const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+                    if (lines.length <= 1) {
+                        s("CSV file is empty", "error");
+                        return
+                    }
+                    const importedItems = [];
+                    for (let idx = 1; idx < lines.length; idx++) {
+                        const parts = parseCSVLine(lines[idx]);
+                        if (parts.length < 4) continue;
+                        const [symbol, companyName, isin, qty, avgCost, cmp, exchange, purchaseDate, category, owner_id] = parts;
+                        importedItems.push({
+                            id: genId(),
+                            symbol: symbol || "",
+                            companyName: companyName || "",
+                            isin: isin || "",
+                            qty: Number(qty) || 0,
+                            avgCost: Number(avgCost) || 0,
+                            cmp: Number(cmp) || 0,
+                            exchange: exchange || "NASDAQ",
+                            purchaseDate: purchaseDate || today(),
+                            category: category || "Tech Growth",
+                            owner_id: owner_id || (e[0]?.id || "")
+                        });
+                    }
+                    if (importedItems.length === 0) {
+                        s("No valid records found in CSV", "error");
+                        return
+                    }
+                    const updated = [...i, ...importedItems];
+                    DB.set("stocks", updated);
+                    a(updated);
+                    s(`Successfully imported ${importedItems.length} stock positions!`, "success")
+                } catch (err) {
+                    s("Error parsing CSV: " + err.message, "error")
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = ""
         };
     return jsxRuntimeExports.jsxs("div", {
         className: "w-full px-4 py-8",
@@ -2589,14 +2761,40 @@ export const StocksSection = ({
                     className: "text-on-surface-variant font-body-md m-0",
                     children: "Real-time stock portfolio analytics and tactical insights"
                 })]
-            }), jsxRuntimeExports.jsxs("button", {
-                type: "button",
-                className: "flex items-center gap-2 bg-primary text-on-primary px-6 py-3 rounded-lg font-bold hover:bg-primary-container transition-all shadow-sm active:scale-95 border-none cursor-pointer",
-                onClick: yr,
-                children: [jsxRuntimeExports.jsx("span", {
-                    className: "material-symbols-outlined text-lg",
-                    children: "add"
-                }), "Add Stock Position"]
+            }), jsxRuntimeExports.jsxs("div", {
+                className: "flex items-center gap-3",
+                children: [
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: handleExport,
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "download"
+                        }), "Export"]
+                    }),
+                    jsxRuntimeExports.jsxs("label", {
+                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[18px]",
+                            children: "upload_file"
+                        }), "Import", jsxRuntimeExports.jsx("input", {
+                            type: "file",
+                            accept: ".csv",
+                            onChange: handleImport,
+                            className: "hidden"
+                        })]
+                    }),
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        className: "flex items-center gap-2 bg-primary text-on-primary px-6 py-3 rounded-lg font-bold hover:bg-primary-container transition-all shadow-sm active:scale-95 border-none cursor-pointer",
+                        onClick: yr,
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-lg",
+                            children: "add"
+                        }), "Add Stock Position"]
+                    })
+                ]
             })]
         }), jsxRuntimeExports.jsxs("section", {
             className: "grid grid-cols-1 md:grid-cols-4 gap-gutter mb-8",
@@ -4932,9 +5130,75 @@ export const MFSection = ({
             id: genId()
         }];
         DB.set("retirals", pt), a(pt), c(!1), h(null), rt([]), et(j), s("Retiral saved!", "success")
-    }, nt = lt => {
+    };
+    const nt = lt => {
         const ct = i.filter(pt => pt.id !== lt);
         DB.set("retirals", ct), a(ct), b(null), s("Record deleted", "success")
+    };
+    const handleExport = () => {
+        if (i.length === 0) {
+            s("No retiral assets to export", "info");
+            return
+        }
+        const headers = ["Category", "Trust / EPFO Name", "Current Amount", "ROI (%)", "Owner ID"];
+        const csvContent = "data:text/csv;charset=utf-8," 
+            + headers.join(",") + "\n"
+            + i.map(item => [
+                `"${item.category}"`,
+                `"${item.trustEpfo || ""}"`,
+                item.currentAmount,
+                item.roi,
+                `"${item.owner_id}"`
+            ].join(",")).join("\n");
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "MyCFO_Retirals.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        s("Retirals exported successfully!", "success")
+    };
+    const handleImport = (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            try {
+                const text = ev.target.result;
+                const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+                if (lines.length <= 1) {
+                    s("CSV file is empty", "error");
+                    return
+                }
+                const importedItems = [];
+                for (let idx = 1; idx < lines.length; idx++) {
+                    const parts = parseCSVLine(lines[idx]);
+                    if (parts.length < 3) continue;
+                    const [category, trustEpfo, currentAmount, roi, owner_id] = parts;
+                    importedItems.push({
+                        id: genId(),
+                        category: category || "EPF",
+                        trustEpfo: trustEpfo || "",
+                        currentAmount: Number(currentAmount) || 0,
+                        roi: Number(roi) || 0,
+                        owner_id: owner_id || (e[0]?.id || "")
+                    });
+                }
+                if (importedItems.length === 0) {
+                    s("No valid records found in CSV", "error");
+                    return
+                }
+                const updated = [...i, ...importedItems];
+                DB.set("retirals", updated);
+                a(updated);
+                s(`Successfully imported ${importedItems.length} retiral records!`, "success")
+            } catch (err) {
+                s("Error parsing CSV: " + err.message, "error")
+            }
+        };
+        reader.readAsText(file);
+        event.target.value = ""
     };
     const fmtIndian = (v) => "₹" + Math.round(Number(v || 0)).toLocaleString("en-IN");
 
@@ -4996,16 +5260,42 @@ export const MFSection = ({
                             })
                         ]
                     }),
-                    jsxRuntimeExports.jsxs("button", {
-                        className: "bg-primary text-on-primary px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-primary/95 shadow-sm transition-all active:scale-95 border-none cursor-pointer",
-                        id: "add-retirement-btn",
-                        onClick: () => { h(null); et(j); rt([]); c(true); },
+                    jsxRuntimeExports.jsxs("div", {
+                        className: "flex items-center gap-3",
                         children: [
-                            jsxRuntimeExports.jsx("span", {
-                                className: "material-symbols-outlined text-[20px]",
-                                children: "add"
+                            jsxRuntimeExports.jsxs("button", {
+                                type: "button",
+                                onClick: handleExport,
+                                className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                                children: [jsxRuntimeExports.jsx("span", {
+                                    className: "material-symbols-outlined text-[18px]",
+                                    children: "download"
+                                }), "Export"]
                             }),
-                            "Add Retirement Asset"
+                            jsxRuntimeExports.jsxs("label", {
+                                className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                                children: [jsxRuntimeExports.jsx("span", {
+                                    className: "material-symbols-outlined text-[18px]",
+                                    children: "upload_file"
+                                }), "Import", jsxRuntimeExports.jsx("input", {
+                                    type: "file",
+                                    accept: ".csv",
+                                    onChange: handleImport,
+                                    className: "hidden"
+                                })]
+                            }),
+                            jsxRuntimeExports.jsxs("button", {
+                                className: "bg-primary text-on-primary px-6 py-3 rounded-xl font-medium flex items-center gap-2 hover:bg-primary/95 shadow-sm transition-all active:scale-95 border-none cursor-pointer",
+                                id: "add-retirement-btn",
+                                onClick: () => { h(null); et(j); rt([]); c(true); },
+                                children: [
+                                    jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined text-[20px]",
+                                        children: "add"
+                                    }),
+                                    "Add Retirement Asset"
+                                ]
+                            })
                         ]
                     })
                 ]
@@ -5729,23 +6019,7 @@ export const PropertySection = ({
     }], dt = async (lt, ct) => {
         await DB.set("property", lt), a(lt), s(`✅ ${ct.imported} new, ${ct.updated} updated!`, "success")
     };
-    return jsxRuntimeExports.jsxs("div", {
-        className: "w-full px-4 py-8",
-        children: [jsxRuntimeExports.jsxs("nav", {
-            className: "flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm",
-            children: [jsxRuntimeExports.jsx("button", {
-                type: "button",
-                onClick: () => backFn ? backFn() : null,
-                className: "hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant",
-                children: "Assets"
-            }), jsxRuntimeExports.jsx("span", {
-                className: "material-symbols-outlined text-[14px]",
-                children: "chevron_right"
-            }), jsxRuntimeExports.jsx("span", {
-                className: "text-primary font-bold",
-                children: "Property & Real Estate"
-            })]
-        }), jsxRuntimeExports.jsxs(SectionWrap, {
+    return jsxRuntimeExports.jsxs(SectionWrap, {
         title: "Property",
         icon: "property",
         onAdd: () => {
@@ -5892,7 +6166,6 @@ export const PropertySection = ({
             onConfirm: () => nt(g),
             onCancel: () => b(null)
         })]
-    })]
     })
 };export const LoansSection = ({
     owners: e,

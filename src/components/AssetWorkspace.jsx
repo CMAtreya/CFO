@@ -834,10 +834,6 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
                 <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Net Worth</p>
                 <h3 className="text-2xl font-black text-[#002d1f] tracking-tight">{formatIndianCurrency(aggregates.netWorth)}</h3>
-                <div className="mt-2 flex items-center gap-1 text-[#1b6b51] text-[11px] font-bold">
-                  <span className="material-symbols-outlined text-[14px]">trending_up</span>
-                  <span>+4.2%</span>
-                </div>
               </div>
 
               {/* Liabilities Card */}

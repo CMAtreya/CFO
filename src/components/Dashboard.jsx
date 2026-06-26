@@ -540,10 +540,6 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
           </div>
           <div className="mt-2">
             <h2 className="font-display-lg text-display-lg text-primary tracking-tighter">{formatIndianCurrency(data.netWorth, true)}</h2>
-            <div className="flex items-center gap-1 text-growth-indicator font-label-md mt-1">
-              <span className="material-symbols-outlined">trending_up</span>
-              <span className="">6.0% <span className="text-on-surface-variant font-normal">vs last month</span></span>
-            </div>
           </div>
           {/* Sparkline */}
           <div className="h-24 w-full mt-6 relative">
@@ -663,9 +659,6 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
             <div className="flex-grow space-y-4 min-w-0">
               <div>
                 <div className="font-numeric-data text-numeric-data truncate">{formatIndianCurrency(displayTotalLoans, true)}</div>
-                <div className="flex items-center gap-1 text-loss-indicator text-[11px] font-bold">
-                  <span className="material-symbols-outlined text-xs">trending_up</span> 4.2% <span className="text-on-surface-variant font-normal">vs last month</span>
-                </div>
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
