@@ -11,6 +11,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^12.11.1",
     "lottie-web": "^5.11.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

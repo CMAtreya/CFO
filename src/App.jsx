@@ -4,6 +4,8 @@
 
 import { useState, useEffect } from 'react';
 import { AuthScreen } from './components/Auth';
+import { RegisterScreen } from './components/Register';
+import { LockScreen } from './components/LockScreen';
 import { GlobalStyles, Header } from './components/Layout';
 import DashboardNew from './components/DashboardNew';
 import AssetWorkspace from './components/AssetWorkspace';
@@ -40,13 +42,26 @@ export default function App() {
   const [owners, setOwners] = useState([]);  // ← FIXED: Added this line
   const { toast, showToast, hideToast } = useToast();
 
+  const [authPage, setAuthPage] = useState('login');
+  const [isLocked, setIsLocked] = useState(false);
+  const [currentUser, setCurrentUser] = useState(localStorage.getItem('mycfo_current_user') || '');
+
+  // Activity reporting throttler
+  const reportActivity = () => {
+    if (!window.api) return;
+    window.api.activity();
+  };
+
   // Check auth & load DB on mount
   useEffect(() => {
     const init = async () => {
-      // Load SQLite if Electron
+      // Clear session on Electron startup since main process memory is cleared
       if (isElectronApp) {
-        await DB.loadAll();
+        sessionStorage.removeItem('mycfo_session');
+        setIsAuthenticated(false);
         setDbReady(true);
+        setCheckingAuth(false);
+        return;
       }
 
       // Check if auth exists
@@ -63,12 +78,45 @@ export default function App() {
       console.log("📊 Loaded owners on mount:", ownersData);
       setCheckingAuth(false);
     };
- 
+
     init();
+
+    // Listen for session expiry from main process
+    if (window.api && window.api.onSessionExpired) {
+      const removeListener = window.api.onSessionExpired(() => {
+        setIsLocked(true);
+      });
+
+      // Throttle activity events
+      let lastActivityTime = 0;
+      const handleActivityEvent = () => {
+        const now = Date.now();
+        if (now - lastActivityTime > 10000) { // at most once every 10 seconds
+          lastActivityTime = now;
+          reportActivity();
+        }
+      };
+
+      const events = ['mousemove', 'keydown', 'click', 'scroll'];
+      events.forEach(ev => window.addEventListener(ev, handleActivityEvent));
+
+      return () => {
+        if (typeof removeListener === 'function') removeListener();
+        events.forEach(ev => window.removeEventListener(ev, handleActivityEvent));
+      };
+    }
   }, []);
 
-  const handleAuthenticated = () => {
+  const handleAuthenticated = async (username) => {
+    const finalUsername = username || 'CFO Executive';
+    setCurrentUser(finalUsername);
+    localStorage.setItem('mycfo_current_user', finalUsername);
     sessionStorage.setItem('mycfo_session', 'true');
+    if (isElectronApp) {
+      setDbReady(false);
+      await DB.loadAll();
+      setDbReady(true);
+    }
     setIsAuthenticated(true);
     setOwners(DB.get('owners'));
   };
@@ -115,7 +163,14 @@ export default function App() {
     return (
       <>
         <GlobalStyles />
-        <AuthScreen onAuthenticated={handleAuthenticated} />
+        {authPage === 'register' ? (
+          <RegisterScreen onNavigateToLogin={() => setAuthPage('login')} />
+        ) : (
+          <AuthScreen
+            onAuthenticated={handleAuthenticated}
+            onNavigateToRegister={() => setAuthPage('register')}
+          />
+        )}
       </>
     );
   }
@@ -124,7 +179,7 @@ export default function App() {
   const commonProps = { owners, showToast };
 
   const sections = {
-    dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} />,
+    dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} showToast={showToast} />,
     profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} />,
     savings: <SavingsSection {...commonProps} />,
     fd: <FDSection {...commonProps} />,
@@ -150,7 +205,7 @@ export default function App() {
 
   const renderSection = () => {
     if (topTab === 'portfolio' && active === 'dashboard') {
-      return <DashboardNew owners={owners} onNavigateToSection={setActive} />;
+      return <DashboardNew owners={owners} onNavigateToSection={setActive} showToast={showToast} />;
     }
 
     if (topTab === 'finscore' && active === 'dashboard') {
@@ -235,8 +290,18 @@ export default function App() {
             setTopTab(tab);
           }}
           isElectron={isElectronApp}
-          onLogout={() => {
+          onLogout={async () => {
+            try {
+              if (window.api && window.api.logout) {
+                await window.api.logout();
+              }
+            } catch (err) {
+              console.error('Logout IPC failed:', err);
+            }
             sessionStorage.removeItem('mycfo_session');
+            setActive('dashboard');
+            setTopTab('portfolio');
+            setAuthPage('login');
             setIsAuthenticated(false);
           }}
         />
@@ -251,6 +316,7 @@ export default function App() {
         <EdgeBackButton show={active !== 'dashboard' || topTab !== 'portfolio'} />
       </div>
       {toast && <Toast key={toast.key} msg={toast.msg} type={toast.type} onDone={hideToast} />}
+      {isLocked && <LockScreen username={currentUser} onUnlock={() => setIsLocked(false)} />}
     </div>
     </SectionNavigationContext.Provider>
   );

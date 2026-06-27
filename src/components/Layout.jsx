@@ -243,28 +243,36 @@ export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTo
             type="button"
             onClick={onLogout}
             style={{
-              background: 'none',
-              border: 'none',
-              color: '#6f7973',
-              fontSize: '18px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 12px',
+              borderRadius: '20px',
+              border: '1px solid rgba(186, 26, 26, 0.22)',
+              background: 'transparent',
+              color: '#ba1a1a',
               cursor: 'pointer',
-              transition: 'color 0.2s',
-              padding: 0,
+              fontSize: '12px',
+              fontWeight: 600,
+              transition: 'all 0.2s ease',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = '#B03A3A')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = '#6f7973')}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(186, 26, 26, 0.06)';
+              e.currentTarget.style.borderColor = '#ba1a1a';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.borderColor = 'rgba(186, 26, 26, 0.22)';
+            }}
             title="Sign Out"
             aria-label="Sign Out"
           >
-            🚪
+            <span className="material-symbols-outlined" style={{ fontSize: '16px', lineHeight: 1 }}>logout</span>
+            <span>Logout</span>
           </button>
         )}
 
         <button type="button" onClick={onProfileClick} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: 0, background: 'none', border: 'none', cursor: 'pointer' }}>
-          <span style={{ textAlign: 'right' }}>
-            <span style={{ display: 'block', fontSize: '13px', lineHeight: 1.1, fontWeight: 700, color: '#181c1a' }}>CFO Executive</span>
-            <span style={{ display: 'block', fontSize: '11px', lineHeight: 1.1, fontWeight: 600, color: '#6f7973', marginTop: '3px' }}>Private Office</span>
-          </span>
           <span style={{ width: 32, height: 32, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: '#6f7973', border: '1px solid rgba(190, 201, 194, 0.32)', background: '#fff' }}>👤</span>
         </button>
       </div>

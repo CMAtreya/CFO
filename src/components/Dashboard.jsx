@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { theme } from '../utils/constants';
 import { fmtCurr, daysUntil } from '../utils/formatters';
 import { DB } from '../utils/db';
@@ -36,7 +36,7 @@ function SectionLabel({ title }) {
   );
 }
 
-export function Dashboard({ owners = [], onNavigateToSection }) {
+export function Dashboard({ owners = [], onNavigateToSection, showToast }) {
   const [data, setData] = useState({
     netWorth: 0,
     totalAssets: 0,
@@ -61,8 +61,10 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
   const [range, setRange] = useState('1Y');
   const [forecastMode, setForecastMode] = useState('conservative');
   const [interestProjection, setInterestProjection] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const lastDataStrRef = useRef('');
 
-  const loadDashboardData = useCallback(() => {
+  const loadDashboardData = useCallback((isMount = false) => {
     try {
         const savings = DB.get('savings') || [];
         const fds = DB.get('fd') || [];
@@ -77,6 +79,24 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
         const insurance = DB.get('insurance') || [];
         const snapshots = DB.get('snapshots') || [];
         const savedInterestProjection = DB.getObj('interest_projection_latest', null);
+
+        const currentDataStr = JSON.stringify({
+          savings, fds, stocks, mfs, retirals, bonds, property, loans, commodities, pms, insurance, snapshots, owners
+        });
+
+        if (!isMount && currentDataStr === lastDataStrRef.current) {
+          if (showToast) {
+            showToast('No new updates in assets', 'info');
+          }
+          return;
+        }
+
+        lastDataStrRef.current = currentDataStr;
+        setLastUpdated(new Date());
+
+        if (!isMount && showToast) {
+          showToast('Dashboard assets refreshed successfully', 'success');
+        }
 
         const totalSavings = savings.reduce((sum, row) => sum + Number(row.balance || 0), 0);
         const totalFD = fds.reduce((sum, row) => sum + Number(row.principal || 0), 0);
@@ -254,11 +274,10 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
     } catch (error) {
       console.error('Dashboard load error:', error);
     }
-  }, [owners]);
+  }, [owners, showToast]);
 
   useEffect(() => {
-    loadDashboardData();
-    const interval = setInterval(loadDashboardData, 2000);
+    loadDashboardData(true);
     const handleInterestProjectionUpdate = (event) => {
       const snapshot = event?.detail || DB.getObj('interest_projection_latest', null);
       if (snapshot) {
@@ -267,7 +286,6 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
     };
     window.addEventListener('mycfo:interest-projection-updated', handleInterestProjectionUpdate);
     return () => {
-      clearInterval(interval);
       window.removeEventListener('mycfo:interest-projection-updated', handleInterestProjectionUpdate);
     };
   }, [loadDashboardData]);
@@ -510,17 +528,34 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
   const lastPoint = sparklinePoints[sparklinePoints.length - 1] || { x: 400, y: 10 };
   const sparklineData = useMemo(() => buildPath(trendSnapshots.map((point) => point.value), 400, 100, 8), [trendSnapshots]);
 
+  const greeting = (() => {
+    const hours = new Date().getHours();
+    if (hours < 12) return 'Good Morning';
+    if (hours < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  })();
+
+  const formatLastUpdated = (date) => {
+    if (!date) return 'Today, 9:30 AM';
+    const hours = date.getHours();
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const seconds = String(date.getSeconds()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const displayHours = hours % 12 || 12;
+    return `Today, ${displayHours}:${minutes}:${seconds} ${ampm}`;
+  };
+
   return (
-    <div className="max-w-[1200px] mx-auto pb-20 space-y-8">
+    <div className="w-full pb-20 space-y-8">
       {/* Welcome Header */}
       <header className="flex justify-between items-end mb-8">
         <div>
-          <h1 className="font-headline-lg text-headline-lg text-primary">Good Morning, {ownerFirstName}! 👋</h1>
+          <h1 className="font-headline-lg text-headline-lg text-primary">{greeting}, {ownerFirstName}! 👋</h1>
           <p className="font-body-md text-body-md text-on-surface-variant mt-1">Here's your financial overview and recommended actions for today.</p>
         </div>
         <div className="flex items-center gap-2 text-on-surface-variant font-label-sm">
           <span className="material-symbols-outlined text-sm">update</span>
-          Last updated: Today, 9:30 AM
+          Last updated: {formatLastUpdated(lastUpdated)}
           <button onClick={() => { loadDashboardData(); }} className="ml-4 flex items-center gap-1 text-primary font-bold hover:underline">
             <span className="material-symbols-outlined text-sm">refresh</span> Refresh
           </button>
@@ -974,7 +1009,7 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
           {/* Action 1 */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/30 group hover:border-primary transition-all flex flex-col justify-between">
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/70 group hover:border-primary transition-all flex flex-col justify-between">
             <div>
               <div className="w-12 h-12 rounded-full bg-growth-indicator/10 flex items-center justify-center mb-4 shrink-0">
                 <span className="material-symbols-outlined text-growth-indicator">trending_up</span>
@@ -1000,7 +1035,7 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
           </div>
 
           {/* Action 2 */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/30 group hover:border-primary transition-all flex flex-col justify-between">
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/70 group hover:border-primary transition-all flex flex-col justify-between">
             <div>
               <div className="w-12 h-12 rounded-full bg-secondary-fixed/30 flex items-center justify-center mb-4 shrink-0">
                 <span className="material-symbols-outlined text-secondary">health_and_safety</span>
@@ -1031,7 +1066,7 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
           </div>
 
           {/* Action 3 */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/30 group hover:border-primary transition-all flex flex-col justify-between">
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/70 group hover:border-primary transition-all flex flex-col justify-between">
             <div>
               <div className="w-12 h-12 rounded-full bg-primary-fixed-dim/30 flex items-center justify-center mb-4 shrink-0">
                 <span className="material-symbols-outlined text-primary">percent</span>
@@ -1062,7 +1097,7 @@ export function Dashboard({ owners = [], onNavigateToSection }) {
           </div>
 
           {/* Action 4 */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/30 group hover:border-primary transition-all flex flex-col justify-between">
+          <div className="bg-white p-6 rounded-xl shadow-sm border border-outline-variant/70 group hover:border-primary transition-all flex flex-col justify-between">
             <div>
               <div className="w-12 h-12 rounded-full bg-on-tertiary-fixed-variant/10 flex items-center justify-center mb-4 shrink-0">
                 <span className="material-symbols-outlined text-tertiary-container">group</span>

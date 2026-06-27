@@ -64,7 +64,7 @@ div[style*="glassCardStyle"],
 /* Hover effects for cards */
 div[style*="glassCardStyle"]:hover,
 .glass-card:hover {
-  border-color: rgba(111, 121, 115, 0.2);
+  border-color: rgba(111, 121, 115, 0.45);
   box-shadow: 0 10px 24px rgba(24, 28, 26, 0.06);
   transition: all 0.3s ease;
 }
@@ -342,7 +342,7 @@ p, span, h1, h2, h3 {
 
 .glass-card {
   background: #ffffff;
-  border: 1px solid rgba(111, 121, 115, 0.1);
+  border: 1px solid rgba(111, 121, 115, 0.3);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
   border-radius: 16px;
 }
@@ -353,13 +353,13 @@ p, span, h1, h2, h3 {
 
 .asset-tile {
   background: #ffffff;
-  border: 1px solid rgba(111, 121, 115, 0.1);
+  border: 1px solid rgba(111, 121, 115, 0.25);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .asset-tile:hover {
   background: #f7faf6;
-  border-color: rgba(111, 121, 115, 0.2);
+  border-color: rgba(111, 121, 115, 0.4);
   transform: translateY(-2px);
 }
 
@@ -381,7 +381,7 @@ p, span, h1, h2, h3 {
 .asset-tile-new {
   background: #ffffff;
   color: #181c1a;
-  border: 1px solid rgba(111, 121, 115, 0.1);
+  border: 1px solid rgba(111, 121, 115, 0.25);
   transition: all 0.2s ease;
   position: relative;
   overflow: hidden;
@@ -393,7 +393,7 @@ p, span, h1, h2, h3 {
   background: #f7faf6;
   transform: translateY(-2px);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
-  border-color: rgba(111, 121, 115, 0.2);
+  border-color: rgba(111, 121, 115, 0.4);
 }
 
 .emerald-glow {
@@ -439,7 +439,7 @@ p, span, h1, h2, h3 {
   padding: 12px;
   background: #f7faf6;
   border-radius: 10px;
-  border: 1px solid rgba(111, 121, 115, 0.1);
+  border: 1px solid rgba(111, 121, 115, 0.25);
 }
 
 .family-row {

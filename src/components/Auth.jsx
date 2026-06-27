@@ -6,7 +6,7 @@ import { theme, secretQuestions } from '../utils/constants';
 import { hashPassword, verifyPassword } from '../utils/formatters';
 import { DB } from '../utils/db';
 
-export const AuthScreen = ({ onAuthenticated }) => {
+export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
   const [mode, setMode] = useState('signin');
   const [form, setForm] = useState({
     username: '',
@@ -109,6 +109,16 @@ export const AuthScreen = ({ onAuthenticated }) => {
     setLoading(true);
 
     try {
+      if (window.api) {
+        const res = await window.api.login({ username: form.username, password: form.password });
+        if (res.success) {
+          onAuthenticated(form.username);
+        } else {
+          setError(res.error || 'Invalid username or password');
+        }
+        return;
+      }
+
       const auth = await DB.getAuth();
 
       if (!auth) {
@@ -120,7 +130,7 @@ export const AuthScreen = ({ onAuthenticated }) => {
       const valid = await verifyPassword(form.password, auth.passwordHash);
 
       if (valid && form.username.trim().toLowerCase() === auth.username.trim().toLowerCase()) {
-        onAuthenticated();
+        onAuthenticated(form.username);
       } else {
         setError('Invalid username or password');
       }
@@ -168,7 +178,7 @@ export const AuthScreen = ({ onAuthenticated }) => {
         createdAt: new Date().toISOString(),
       });
 
-      onAuthenticated();
+      onAuthenticated(form.username);
     } catch (err) {
       setError('Setup failed: ' + err.message);
     } finally {
@@ -329,7 +339,17 @@ export const AuthScreen = ({ onAuthenticated }) => {
               <button className={mode === 'signin' ? 'active' : ''} onClick={() => switchMode('signin')} type="button">
                 SIGN IN
               </button>
-              <button className={mode === 'signup' ? 'active' : ''} onClick={() => switchMode('signup')} type="button">
+              <button
+                className={mode === 'signup' ? 'active' : ''}
+                onClick={() => {
+                  if (onNavigateToRegister) {
+                    onNavigateToRegister();
+                  } else {
+                    switchMode('signup');
+                  }
+                }}
+                type="button"
+              >
                 CREATE ACCOUNT
               </button>
             </div>
@@ -444,6 +464,27 @@ export const AuthScreen = ({ onAuthenticated }) => {
               <button className="cta" type="submit" disabled={loading}>
                 {ctaLabel}
               </button>
+
+              {mode === 'signin' && onNavigateToRegister && (
+                <div style={{ textAlign: 'center', marginTop: '20px', fontSize: '13px' }}>
+                  <span style={{ color: '#5f6c65' }}>New to MyCFO? </span>
+                  <button
+                    type="button"
+                    onClick={onNavigateToRegister}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#0a422d',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      padding: 0,
+                      textDecoration: 'underline'
+                    }}
+                  >
+                    Create an account
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         </div>

@@ -1,30 +1,49 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-// Expose a safe, typed API to the renderer (React app)
-// This runs in a sandboxed context — no direct Node.js access in React
-contextBridge.exposeInMainWorld('electronAPI', {
-  // Table operations
+// Expose 'api' for authentication and database channels
+contextBridge.exposeInMainWorld('api', {
+  register:          (data) => ipcRenderer.invoke('auth:register', data),
+  login:             (data) => ipcRenderer.invoke('auth:login', data),
+  logout:            ()     => ipcRenderer.invoke('auth:logout'),
+  unlock:            (data) => ipcRenderer.invoke('auth:unlock', data),
+  activity:          ()     => ipcRenderer.invoke('auth:activity'),
+  onSessionExpired:  (cb)   => {
+    const listener = (_e) => cb();
+    ipcRenderer.on('auth:sessionExpired', listener);
+    return () => ipcRenderer.removeListener('auth:sessionExpired', listener);
+  },
+
+  // Preserve all existing database operations under window.api
   getAll:      (table)            => ipcRenderer.invoke('db:getAll', table),
   upsert:      (table, row)       => ipcRenderer.invoke('db:upsert', { table, row }),
   delete:      (table, id)        => ipcRenderer.invoke('db:delete', { table, id }),
   bulkInsert:  (table, rows)      => ipcRenderer.invoke('db:bulkInsert', { table, rows }),
-
-  // Settings (key/value store)
   getSetting:  (key)              => ipcRenderer.invoke('db:getSetting', key),
   setSetting:  (key, value)       => ipcRenderer.invoke('db:setSetting', { key, value }),
-
-  // Backup / restore
   exportAll:   ()                 => ipcRenderer.invoke('db:exportAll'),
   importAll:   (data)             => ipcRenderer.invoke('db:importAll', data),
-
-  // Utility
   getDbPath:   ()                 => ipcRenderer.invoke('db:getPath'),
   getSystemInfo: ()               => ipcRenderer.invoke('system:getInfo'),
   fetchUrl:      (url, options)   => ipcRenderer.invoke('net:fetchUrl', { url, options }),
-
-  // Is running inside Electron?
   isElectron:  true,
-  // Notifications & calendar
+  scheduleNotification: (payload) => ipcRenderer.invoke('notify:schedule', payload),
+  exportIcs: (payload) => ipcRenderer.invoke('notify:exportIcs', payload),
+});
+
+// Preserve 'electronAPI' for compatibility with existing database code in the renderer
+contextBridge.exposeInMainWorld('electronAPI', {
+  getAll:      (table)            => ipcRenderer.invoke('db:getAll', table),
+  upsert:      (table, row)       => ipcRenderer.invoke('db:upsert', { table, row }),
+  delete:      (table, id)        => ipcRenderer.invoke('db:delete', { table, id }),
+  bulkInsert:  (table, rows)      => ipcRenderer.invoke('db:bulkInsert', { table, rows }),
+  getSetting:  (key)              => ipcRenderer.invoke('db:getSetting', key),
+  setSetting:  (key, value)       => ipcRenderer.invoke('db:setSetting', { key, value }),
+  exportAll:   ()                 => ipcRenderer.invoke('db:exportAll'),
+  importAll:   (data)             => ipcRenderer.invoke('db:importAll', data),
+  getDbPath:   ()                 => ipcRenderer.invoke('db:getPath'),
+  getSystemInfo: ()               => ipcRenderer.invoke('system:getInfo'),
+  fetchUrl:      (url, options)   => ipcRenderer.invoke('net:fetchUrl', { url, options }),
+  isElectron:  true,
   scheduleNotification: (payload) => ipcRenderer.invoke('notify:schedule', payload),
   exportIcs: (payload) => ipcRenderer.invoke('notify:exportIcs', payload),
 });
