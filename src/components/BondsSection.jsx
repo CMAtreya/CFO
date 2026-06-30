@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useContext } from 'react';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
+import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 
 // Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -308,7 +308,7 @@ export default function BondsSection({ owners, showToast }) {
       const total = ownerBonds.reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
       const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
       return { owner, initials, typeContributions, total };
-    });
+    }).filter(row => row.total > 0);
 
     const typeTotals = types.map(type => {
       const sum = data
@@ -716,10 +716,7 @@ export default function BondsSection({ owners, showToast }) {
                                 <span className="text-base font-bold text-[#004532]">{formatIndianCurrency(contrib.sum)}</span>
                               </div>
                             ) : (
-                              <div key={`${contrib.type}-${cIdx}`} className="bg-[#f1f4f0] p-3 rounded-xl border border-dashed border-[#bec9c2]/50 flex flex-col justify-center min-w-[150px] text-center">
-                                <span className="text-[10px] text-[#3f4944]/40 uppercase font-bold mb-1 block">{contrib.type}</span>
-                                <span className="text-[#3f4944]/40 font-bold text-sm">—</span>
-                              </div>
+                              <div key={`${contrib.type}-${cIdx}`} className="min-w-[150px] p-3 bg-transparent border border-transparent"></div>
                             )
                           ))}
                         </div>
@@ -773,52 +770,65 @@ export default function BondsSection({ owners, showToast }) {
 
           <div className="bg-white p-6 rounded-2xl border border-[#bec9c2] relative shadow-sm max-h-[500px] overflow-y-auto">
             <div className="space-y-8 pr-2">
-              {owners.map((owner) => {
-                const memberBonds = data.filter(b => String(b.owner_id) === String(owner.id));
-                const interestByType = memberBonds.reduce((acc, b) => {
-                  const cost = Number(b.valueAtCost) || 0;
-                  const rate = Number(b.coupon) || Number(b.yield) || 0;
-                  const interest = (cost * rate) / 100;
-                  acc[b.bondType] = (acc[b.bondType] || 0) + interest;
-                  return acc;
-                }, {});
-                const totalInterest = Object.values(interestByType).reduce((sum, val) => sum + val, 0);
+              {owners
+                .filter(owner => data.some(b => String(b.owner_id) === String(owner.id)))
+                .map((owner) => {
+                  const memberBonds = data.filter(b => String(b.owner_id) === String(owner.id));
+                  const types = ["Government Bond", "Corporate Debt", "Tax-Free Bond", "RBI Sovereign"];
+                  const interestByType = types.reduce((acc, type) => {
+                    acc[type] = 0;
+                    return acc;
+                  }, {});
+                  memberBonds.forEach(b => {
+                    const cost = Number(b.valueAtCost) || 0;
+                    const rate = Number(b.coupon) || Number(b.yield) || 0;
+                    const interest = (cost * rate) / 100;
+                    if (types.includes(b.bondType)) {
+                      interestByType[b.bondType] = (interestByType[b.bondType] || 0) + interest;
+                    }
+                  });
+                  const totalInterest = Object.values(interestByType).reduce((sum, val) => sum + val, 0);
 
-                return (
-                  <div key={owner.id} className="flex flex-col md:flex-row items-center gap-6 relative pb-6 border-b border-solid border-[#bec9c2]/20 last:border-none">
-                    {/* Member Title */}
-                    <div className="w-full md:w-48 flex-shrink-0">
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
-                          <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
+                  return (
+                    <div key={owner.id} className="flex flex-col md:flex-row items-center gap-6 relative pb-6 border-b border-solid border-[#bec9c2]/20 last:border-none">
+                      {/* Member Title */}
+                      <div className="w-full md:w-48 flex-shrink-0">
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
+                            <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
+                          </div>
+                          <p className="text-xs text-[#3f4944] uppercase font-black tracking-wider">
+                            {owner.name.split(' ')[0]}
+                          </p>
                         </div>
-                        <p className="text-xs text-[#3f4944] uppercase font-black tracking-wider">
-                          {owner.name.split(' ')[0]}
-                        </p>
+                        <p className="text-xl font-bold text-[#181c1a] leading-tight">Interest Flow</p>
                       </div>
-                      <p className="text-xl font-bold text-[#181c1a] leading-tight">Interest Flow</p>
-                    </div>
 
-                    {/* Grid of Interests */}
-                    <div className="flex-grow grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
-                      {Object.entries(interestByType).map(([type, interest]) => (
-                        <div key={type} className="bg-[#f1f4f0] p-5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm">
-                          <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
-                          <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{type}</span>
-                          <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
+                      {/* Grid of Interests */}
+                      <div className="flex-grow grid grid-cols-1 sm:grid-cols-5 gap-4 w-full">
+                        {types.map((type) => {
+                          const interest = interestByType[type] || 0;
+                          return interest > 0 ? (
+                            <div key={type} className="bg-[#f1f4f0] p-5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm">
+                              <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
+                              <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{type}</span>
+                              <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
+                            </div>
+                          ) : (
+                            <div key={type} className="min-w-[150px] p-5 bg-transparent border border-transparent"></div>
+                          );
+                        })}
+
+                        {/* Total Interest for Member */}
+                        <div className="bg-[#004532]/5 p-5 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
+                          <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
+                          <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Coupon</span>
+                          <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(totalInterest, true, 2)}</span>
                         </div>
-                      ))}
-
-                      {/* Total Interest for Member */}
-                      <div className="bg-[#004532]/5 p-5 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
-                        <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
-                        <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Coupon</span>
-                        <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(totalInterest, true, 2)}</span>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
 
               {/* Total Family Interest Row */}
               <div className="flex flex-col md:flex-row items-center gap-6 pt-6 border-t border-solid border-[#bec9c2] mt-6">
@@ -1198,10 +1208,9 @@ export default function BondsSection({ owners, showToast }) {
                 <div className="grid grid-cols-3 gap-4">
                   <div className="flex flex-col gap-1.5 col-span-1">
                     <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Face Value *</label>
-                    <input
-                      type="number"
+                    <IndianNumberInput
                       value={form.valueAtCost}
-                      onChange={e => setForm({ ...form, valueAtCost: e.target.value, valueAtMarket: form.valueAtMarket || e.target.value })}
+                      onChange={val => setForm({ ...form, valueAtCost: val, valueAtMarket: form.valueAtMarket || val })}
                       placeholder="0.00"
                       className="w-full p-3 bg-[#f8faf6] border border-[#e1e3e0] rounded-lg focus:ring-2 focus:ring-primary/20 outline-none"
                       required
@@ -1238,10 +1247,9 @@ export default function BondsSection({ owners, showToast }) {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Current Market Value</label>
-                    <input
-                      type="number"
+                    <IndianNumberInput
                       value={form.valueAtMarket}
-                      onChange={e => setForm({ ...form, valueAtMarket: e.target.value })}
+                      onChange={val => setForm({ ...form, valueAtMarket: val })}
                       placeholder="Same as face value if blank"
                       className="w-full p-3 bg-[#f8faf6] border border-[#e1e3e0] rounded-lg focus:ring-2 focus:ring-primary/20 outline-none"
                     />

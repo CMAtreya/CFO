@@ -6,15 +6,15 @@ export const sanitizeNumericInput = (value) => {
 
 export const formatIndianNumber = (value) => {
   const clean = sanitizeNumericInput(value);
-  if (clean === '' || clean === '-' || clean === '.' || clean === '-.') return '';
+  if (clean === '' || clean === '-' || clean === '.' || clean === '-.') return clean;
   const parts = clean.split('.');
   const intPart = parts[0];
-  const decPart = parts[1] || '';
+  const decPart = parts.length > 1 ? parts[1] : null;
 
   const intNumber = Number(intPart || 0);
   const formattedInt = intPart === '' ? '' : intNumber.toLocaleString('en-IN');
 
-  return decPart ? `${formattedInt}.${decPart}` : formattedInt;
+  return decPart !== null ? `${formattedInt}.${decPart}` : formattedInt;
 };
 
 export const countNonCommas = (s, pos) => {

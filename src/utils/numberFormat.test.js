@@ -15,6 +15,10 @@ describe('numberFormat utilities', () => {
     expect(formatIndianNumber('123456')).toBe('1,23,456');
     expect(formatIndianNumber('1234567')).toBe('12,34,567');
     expect(formatIndianNumber('1234567.89')).toBe('12,34,567.89');
+    expect(formatIndianNumber('7.')).toBe('7.');
+    expect(formatIndianNumber('7.0')).toBe('7.0');
+    expect(formatIndianNumber('7.25')).toBe('7.25');
+    expect(formatIndianNumber('.5')).toBe('.5');
   });
 
   it('countNonCommas counts non-comma chars before position', () => {

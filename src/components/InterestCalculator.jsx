@@ -169,7 +169,7 @@ const calcFd = (inputs) => {
     ],
     series: makeYearlySeries(inputs.principal, yearlyTimeline.slice(1)),
     schedule: taxSchedule,
-    controlsSummary: `${formatNumber(inputs.principal)} at ${inputs.annualRate.toFixed(1)}% for ${years} years`,
+    controlsSummary: `${formatNumber(inputs.principal)} at ${inputs.annualRate.toFixed(2)}% for ${years} years`,
     insights: [
       {
         icon: 'bolt',
@@ -593,7 +593,7 @@ const modeConfig = {
     inputs: (state, setters) => (
       <>
         <ControlSlider label="Principal Amount" value={state.principal} format={formatCompactMoney} min={1000} max={1000000} step={1000} onChange={setters.setPrincipal} />
-        <ControlSlider label="Annual Rate (%)" value={state.annualRate} format={(value) => `${Number(value).toFixed(1)}%`} min={1} max={20} step={0.1} onChange={setters.setAnnualRate} />
+        <ControlSlider label="Annual Rate (%)" value={state.annualRate} format={(value) => `${Number(value).toFixed(2)}%`} min={1} max={20} step={0.01} onChange={setters.setAnnualRate} />
         <ControlSlider label="Tenure (Years)" value={state.tenure} format={(value) => `${value} Yrs`} min={1} max={30} step={1} onChange={setters.setTenure} />
         <ControlSelect label="Compounding Frequency" value={state.compoundingFrequency} options={[['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']]} onChange={setters.setCompoundingFrequency} />
         <ControlToggle label="Tax Adjustment" value={state.taxAdjustment} onChange={setters.setTaxAdjustment} />
@@ -619,9 +619,9 @@ const modeConfig = {
     inputs: (state, setters) => (
       <>
         <ControlSlider label="Monthly Contribution" value={state.monthlyContribution} format={formatCompactMoney} min={100} max={100000} step={100} onChange={setters.setMonthlyContribution} />
-        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(1)}%`} min={1} max={24} step={0.1} onChange={setters.setSipReturn} />
+        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(2)}%`} min={1} max={24} step={0.01} onChange={setters.setSipReturn} />
         <ControlSlider label="Tenure (Years)" value={state.years} format={(value) => `${value} Yrs`} min={1} max={40} step={1} onChange={setters.setYears} />
-        <ControlSlider label="Annual Step-Up (%)" value={state.stepUp} format={(value) => `${Number(value).toFixed(1)}%`} min={0} max={20} step={0.5} onChange={setters.setStepUp} />
+        <ControlSlider label="Annual Step-Up (%)" value={state.stepUp} format={(value) => `${Number(value).toFixed(2)}%`} min={0} max={20} step={0.01} onChange={setters.setStepUp} />
       </>
     ),
     calc: (state) => calcSip(state),
@@ -633,7 +633,7 @@ const modeConfig = {
       <>
         <ControlSlider label="Current Corpus" value={state.currentCorpus} format={formatCompactMoney} min={0} max={2000000} step={1000} onChange={setters.setPpfCorpus} />
         <ControlSlider label="Yearly Contribution" value={state.yearlyContribution} format={formatCompactMoney} min={0} max={300000} step={1000} onChange={setters.setPpfContribution} />
-        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(1)}%`} min={1} max={15} step={0.1} onChange={setters.setPpfReturn} />
+        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(2)}%`} min={1} max={15} step={0.01} onChange={setters.setPpfReturn} />
         <ControlSlider label="Tenure (Years)" value={state.years} format={(value) => `${value} Yrs`} min={1} max={30} step={1} onChange={setters.setPpfYears} />
       </>
     ),
@@ -649,8 +649,8 @@ const modeConfig = {
         <ControlSlider label="Current Corpus" value={state.currentCorpus} format={formatCompactMoney} min={0} max={5000000} step={1000} onChange={setters.setRetireCorpus} />
         <ControlSlider label="Monthly SIP" value={state.monthlySip} format={formatCompactMoney} min={0} max={250000} step={100} onChange={setters.setMonthlySip} />
         <ControlSlider label="Monthly Expenses" value={state.monthlyExpenses} format={formatCompactMoney} min={1000} max={500000} step={500} onChange={setters.setRetireMonthlyExpenses} />
-        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(1)}%`} min={1} max={18} step={0.1} onChange={setters.setRetireReturn} />
-        <ControlSlider label="Inflation (%)" value={state.inflation} format={(value) => `${Number(value).toFixed(1)}%`} min={1} max={12} step={0.1} onChange={setters.setInflation} />
+        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(2)}%`} min={1} max={18} step={0.01} onChange={setters.setRetireReturn} />
+        <ControlSlider label="Inflation (%)" value={state.inflation} format={(value) => `${Number(value).toFixed(2)}%`} min={1} max={12} step={0.01} onChange={setters.setInflation} />
       </>
     ),
     calc: (state) => calcRetirement(state),
@@ -663,7 +663,7 @@ const modeConfig = {
         <ControlSlider label="Current Corpus" value={state.currentCorpus} format={formatCompactMoney} min={0} max={10000000} step={1000} onChange={setters.setFiCorpus} />
         <ControlSlider label="Monthly Expenses" value={state.monthlyExpenses} format={formatCompactMoney} min={1000} max={500000} step={500} onChange={setters.setFiMonthlyExpenses} />
         <ControlSlider label="Passive Income / Month" value={state.passiveIncome} format={formatCompactMoney} min={0} max={250000} step={100} onChange={setters.setPassiveIncome} />
-        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(1)}%`} min={1} max={18} step={0.1} onChange={setters.setFiReturn} />
+        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(2)}%`} min={1} max={18} step={0.01} onChange={setters.setFiReturn} />
       </>
     ),
     calc: (state) => calcFi(state),
@@ -676,7 +676,7 @@ const modeConfig = {
         <ControlSlider label="Assets" value={state.assets} format={formatCompactMoney} min={0} max={10000000} step={1000} onChange={setters.setAssets} />
         <ControlSlider label="Liabilities" value={state.liabilities} format={formatCompactMoney} min={0} max={5000000} step={1000} onChange={setters.setLiabilities} />
         <ControlSlider label="Yearly Savings" value={state.yearlySavings} format={formatCompactMoney} min={0} max={1000000} step={1000} onChange={setters.setYearlySavings} />
-        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(1)}%`} min={0} max={18} step={0.1} onChange={setters.setNwReturn} />
+        <ControlSlider label="Expected Return (%)" value={state.expectedReturn} format={(value) => `${Number(value).toFixed(2)}%`} min={0} max={18} step={0.01} onChange={setters.setNwReturn} />
         <ControlSlider label="Horizon (Years)" value={state.horizon} format={(value) => `${value} Yrs`} min={1} max={30} step={1} onChange={setters.setHorizon} />
       </>
     ),
@@ -688,7 +688,7 @@ const modeConfig = {
     inputs: (state, setters) => (
       <>
         <ControlSlider label="FD Corpus" value={state.fdPrincipal} format={formatCompactMoney} min={0} max={5000000} step={1000} onChange={setters.setFdPrincipal} />
-        <ControlSlider label="FD Rate (%)" value={state.fdRate} format={(value) => `${Number(value).toFixed(1)}%`} min={0} max={15} step={0.1} onChange={setters.setFdRate} />
+        <ControlSlider label="FD Rate (%)" value={state.fdRate} format={(value) => `${Number(value).toFixed(2)}%`} min={0} max={15} step={0.01} onChange={setters.setFdRate} />
         <ControlSlider label="Rental Income / Month" value={state.rentalIncome} format={formatCompactMoney} min={0} max={500000} step={100} onChange={setters.setRentalIncome} />
         <ControlSlider label="Dividend Income / Month" value={state.dividendIncome} format={formatCompactMoney} min={0} max={250000} step={100} onChange={setters.setDividendIncome} />
         <ControlSlider label="Mutual Fund Withdrawals / Month" value={state.mfWithdrawals} format={formatCompactMoney} min={0} max={250000} step={100} onChange={setters.setMfWithdrawals} />

@@ -123,7 +123,7 @@ export const Field = ({ label, children, col }) => (
 );
 
 // ─── Indian Number Input ──────────────────────────────────────────────────────
-export const IndianNumberInput = ({ value, onChange, placeholder, className, style, disabled }) => {
+export const IndianNumberInput = ({ value, onChange, placeholder, className, style, disabled, ...props }) => {
   const ref = useRef(null);
   const [display, setDisplay] = useState(formatIndianNumber(value));
 
@@ -187,6 +187,7 @@ export const IndianNumberInput = ({ value, onChange, placeholder, className, sty
       className={className}
       style={style}
       disabled={disabled}
+      {...props}
     />
   );
 };

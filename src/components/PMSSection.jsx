@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useContext } from 'react';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
+import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 
 // Format currency using Indian number system (e.g. ₹10,21,250 or -₹5,00,000)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -1115,11 +1115,10 @@ export default function PMSSection({ owners, showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Invested Capital (₹)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     required
                     value={form.investedAmount}
-                    onChange={(e) => setForm({ ...form, investedAmount: e.target.value })}
+                    onChange={(val) => setForm({ ...form, investedAmount: val })}
                     placeholder="0.00"
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
@@ -1127,11 +1126,10 @@ export default function PMSSection({ owners, showToast }) {
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Current Value (₹)</label>
-                  <input 
-                    type="number"
+                  <IndianNumberInput 
                     required
                     value={form.currentAmount}
-                    onChange={(e) => setForm({ ...form, currentAmount: e.target.value })}
+                    onChange={(val) => setForm({ ...form, currentAmount: val })}
                     placeholder="0.00"
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
