@@ -179,7 +179,7 @@ export default function App() {
   const commonProps = { owners, showToast };
 
   const sections = {
-    dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} showToast={showToast} />,
+    dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
     profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} />,
     savings: <SavingsSection {...commonProps} />,
     fd: <FDSection {...commonProps} />,
@@ -205,7 +205,7 @@ export default function App() {
 
   const renderSection = () => {
     if (topTab === 'portfolio' && active === 'dashboard') {
-      return <DashboardNew owners={owners} onNavigateToSection={setActive} showToast={showToast} />;
+      return <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />;
     }
 
     if (topTab === 'finscore' && active === 'dashboard') {

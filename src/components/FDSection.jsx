@@ -3,6 +3,8 @@ import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, daysUntil, fmtDaysUntil, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
+import * as XLSX from 'xlsx';
+
 
 // Format currency using Indian number system (e.g., ₹21,25,400 or ₹1,29,547.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -14,8 +16,22 @@ const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
   return showSymbol ? `₹${formatted}` : formatted;
 };
 
-
-
+// Format raw input value as Indian number string (e.g. 1,00,000)
+const formatIndianNumberString = (val) => {
+  let clean = String(val ?? '').replace(/[^0-9.]/g, '');
+  const parts = clean.split('.');
+  if (parts.length > 2) {
+    clean = parts[0] + '.' + parts.slice(1).join('');
+  }
+  let integerPart = parts[0];
+  let decimalPart = parts[1] !== undefined ? '.' + parts[1] : '';
+  if (integerPart.length > 3) {
+    const lastThree = integerPart.substring(integerPart.length - 3);
+    const otherParts = integerPart.substring(0, integerPart.length - 3);
+    integerPart = otherParts.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + lastThree;
+  }
+  return integerPart + decimalPart;
+};
 
 // Helper to calculate linear accrued value down to the millisecond
 const getLiveAccruedValue = (fd) => {
@@ -81,9 +97,54 @@ export default function FDSection({ owners: dbOwners, showToast }) {
   const [deleteId, setDeleteId] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [formErrors, setFormErrors] = useState([]);
+  const [realRates, setRealRates] = useState({
+    'Suryoday Small Finance Bank': 8.10,
+    'Jana Small Finance Bank': 8.00,
+    'Utkarsh Small Finance Bank': 8.10,
+    'Equitas Small Finance Bank': 8.00,
+    'SBM Bank': 7.85,
+    'DCB Bank': 7.50,
+    'Bandhan Bank': 7.45,
+    'YES Bank': 7.25,
+    'RBL Bank': 7.20,
+    'IndusInd Bank': 7.00,
+    'Federal Bank': 6.80,
+    'State Bank of India': 7.05,
+    'HDFC Bank': 7.25,
+    'ICICI Bank': 7.25
+  });
+
+  useEffect(() => {
+    const fetchLatestRates = async () => {
+      try {
+        const fetchFn = window.api?.fetchUrl || window.electronAPI?.fetchUrl;
+        if (!fetchFn) return;
+        const res = await fetchFn('https://www.paisabazaar.com/fixed-deposit/');
+        if (res && res.success && res.text) {
+          const html = res.text;
+          const rx = /href="https:\/\/www\.paisabazaar\.com\/[a-z0-9-]+\/fixed-deposits\/[^>]*>([^<]+)<\/a><\/td><td class="column-2">([0-9.]+)/g;
+          let match;
+          const newRates = {};
+          while ((match = rx.exec(html)) !== null) {
+            const bank = match[1].trim();
+            const rate = parseFloat(match[2]);
+            if (bank && !isNaN(rate)) {
+              newRates[bank] = rate;
+            }
+          }
+          if (Object.keys(newRates).length > 0) {
+            setRealRates(prev => ({ ...prev, ...newRates }));
+          }
+        }
+      } catch (err) {
+        console.error("FDSection: Error fetching real-time interest rates:", err);
+      }
+    };
+    fetchLatestRates();
+  }, []);
   
-  // Ticking state for live updates
-  const [liveTime, setLiveTime] = useState(Date.now());
+  // Ticking state for live updates (static now)
+  const [liveTime] = useState(Date.now());
   const [activeMemberIndex, setActiveMemberIndex] = useState(0);
   const [expandedCards, setExpandedCards] = useState({});
 
@@ -97,16 +158,6 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
   useEffect(() => {
     loadFds();
-    const interval = setInterval(loadFds, 2000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Set up 1-second live ticker interval
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setLiveTime(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
   }, []);
 
   const owners = useMemo(() => {
@@ -130,13 +181,14 @@ export default function FDSection({ owners: dbOwners, showToast }) {
   const summaryMetrics = useMemo(() => {
     const totalInvested = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.principal) || 0), 0);
     const liveTotalInvested = fdsWithLiveAccruals.reduce((sum, fd) => sum + fd.liveValue, 0);
+    const totalMaturityAmt = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.maturityAmt) || 0), 0);
     const weightedRateSum = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.principal) || 0) * (Number(fd.rate) || 0), 0);
     const avgRate = totalInvested > 0 ? (weightedRateSum / totalInvested) : 7.42;
 
     // Next Maturity
     const now = new Date();
     const upcoming = fdsWithLiveAccruals
-      .filter(fd => fd.maturityDate && new Date(fd.maturityDate) >= now)
+      .filter(fd => fd.maturityDate)
       .sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate))[0];
 
     const daysLeft = upcoming ? daysUntil(upcoming.maturityDate) : null;
@@ -144,6 +196,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     return {
       totalInvested,
       liveTotalInvested,
+      totalMaturityAmt,
       avgRate,
       nextMaturity: upcoming,
       nextMaturityDays: daysLeft
@@ -210,12 +263,32 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     const secondPct = secondBank ? (secondBank[1] / totalInvested) * 100 : 0;
     const remainingPct = 100 - topPct - secondPct;
 
+    // Check if any owner has total holdings in a single bank exceeding the DICGC limit of 5,00,000
+    const dicgcViolations = [];
+    const ownerBankTotals = {};
+    activeFds.forEach(fd => {
+      const key = `${fd.owner_id}_${fd.bankName}`;
+      ownerBankTotals[key] = (ownerBankTotals[key] || 0) + (Number(fd.principal) || 0);
+    });
+
+    Object.entries(ownerBankTotals).forEach(([key, sum]) => {
+      if (sum > 500000) {
+        const [ownerId, bankName] = key.split('_');
+        dicgcViolations.push({
+          ownerId,
+          bankName,
+          sum
+        });
+      }
+    });
+
     return {
       topBankName: topBank ? topBank[0] : "None",
       topPct: Math.round(topPct),
       secondBankName: secondBank ? secondBank[0] : null,
       secondPct: Math.round(secondPct),
-      remainingPct: Math.round(remainingPct)
+      remainingPct: Math.round(remainingPct),
+      dicgcViolations
     };
   }, [activeFds, summaryMetrics.totalInvested]);
 
@@ -263,47 +336,60 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     if (activeFds.length === 0) return null;
     const sorted = [...activeFds].sort((a, b) => Number(a.rate) - Number(b.rate));
     const lowest = sorted[0];
-    const diff = 7.90 - Number(lowest.rate);
+    
+    // Find the highest rate in realRates
+    let highestRate = 8.10;
+    let highestBank = 'Suryoday Small Finance Bank';
+    Object.entries(realRates).forEach(([bank, rate]) => {
+      if (rate > highestRate) {
+        highestRate = rate;
+        highestBank = bank;
+      }
+    });
+
+    const diff = highestRate - Number(lowest.rate);
     const extraInterest = Number(lowest.principal) * (diff / 100);
 
     return {
       fd: lowest,
       diff,
-      extraInterest
+      extraInterest,
+      highestBank,
+      highestRate,
+      isOptimized: diff <= 0
     };
-  }, [activeFds]);
+  }, [activeFds, realRates]);
 
   // Maturity timeline list
   const timelineMaturities = useMemo(() => {
-    const now = new Date();
     return [...fdsWithLiveAccruals]
-      .filter(fd => fd.maturityDate && new Date(fd.maturityDate) >= now)
-      .sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate))
-      .slice(0, 4);
+      .filter(fd => fd.maturityDate)
+      .sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate));
   }, [fdsWithLiveAccruals]);
 
-  // Donut chart calculations
+  // Donut chart calculations (Category-based: e.g. Bank FD, NBFC FD, Corporate FD)
   const donutChartData = useMemo(() => {
-    const totalsByBank = activeFds.reduce((acc, fd) => {
-      acc[fd.bankName] = (acc[fd.bankName] || 0) + (Number(fd.principal) || 0);
+    const totalsByCategory = activeFds.reduce((acc, fd) => {
+      const cat = fd.category || "Bank FD";
+      acc[cat] = (acc[cat] || 0) + 1;
       return acc;
     }, {});
 
-    const sorted = Object.entries(totalsByBank).sort((a, b) => b[1] - a[1]);
+    const sorted = Object.entries(totalsByCategory).sort((a, b) => b[1] - a[1]);
     const colors = ["#004532", "#725c00", "#652925", "#bec9c2"];
 
-    let total = summaryMetrics.totalInvested || 1;
+    let total = activeFds.length || 1;
     let cumPercent = 0;
 
-    const sectors = sorted.map(([bankName, value], idx) => {
-      const pct = (value / total) * 100;
+    const sectors = sorted.map(([category, count], idx) => {
+      const pct = (count / total) * 100;
       const strokeDasharray = `${pct.toFixed(1)} 100`;
       const strokeDashoffset = `-${cumPercent.toFixed(1)}`;
       cumPercent += pct;
 
       return {
-        bankName,
-        value,
+        category,
+        count,
         pct: Math.round(pct),
         strokeDasharray,
         strokeDashoffset,
@@ -311,13 +397,13 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       };
     });
 
-    const topBank = sorted[0] ? sorted[0][0] : "—";
+    const topCategory = sorted[0] ? sorted[0][0] : "—";
 
     return {
       sectors,
-      topBank
+      topCategory
     };
-  }, [activeFds, summaryMetrics.totalInvested]);
+  }, [activeFds]);
 
   // Actions & CRUD handlers
   const openAddDrawer = () => {
@@ -338,15 +424,23 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     e.preventDefault();
     setFormErrors([]);
 
+    const rawPrincipal = form.principal ? String(form.principal).replace(/,/g, '') : '';
+    const rawMaturityAmt = form.maturityAmt ? String(form.maturityAmt).replace(/,/g, '') : '';
+    const formToValidate = {
+      ...form,
+      principal: rawPrincipal,
+      maturityAmt: rawMaturityAmt
+    };
+
     const requiredFields = ["bankName", "fdNo", "owner_id", "principal", "maturityAmt", "rate", "investedDate", "maturityDate"];
-    const missing = requiredFields.filter(f => !form[f]);
+    const missing = requiredFields.filter(f => !formToValidate[f]);
     if (missing.length > 0) {
       setFormErrors(["Please fill in all required fields"]);
       showToast("Missing required fields", "error");
       return;
     }
 
-    if (Number(form.principal) <= 0 || Number(form.maturityAmt) <= 0 || Number(form.rate) <= 0) {
+    if (Number(rawPrincipal) <= 0 || Number(rawMaturityAmt) <= 0 || Number(form.rate) <= 0) {
       setFormErrors(["Amounts and interest rates must be positive numbers"]);
       showToast("Invalid numeric values", "error");
       return;
@@ -367,11 +461,18 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       return;
     }
 
+    const formToSave = {
+      ...form,
+      principal: Number(rawPrincipal),
+      maturityAmt: Number(rawMaturityAmt),
+      rate: Number(form.rate)
+    };
+
     let updatedList;
     if (selectedFD) {
-      updatedList = currentList.map(item => item.id === selectedFD.id ? { ...form, id: selectedFD.id } : item);
+      updatedList = currentList.map(item => item.id === selectedFD.id ? { ...formToSave, id: selectedFD.id } : item);
     } else {
-      updatedList = [...currentList, { ...form, id: genId() }];
+      updatedList = [...currentList, { ...formToSave, id: genId() }];
     }
 
     await DB.set("fd", updatedList);
@@ -435,49 +536,185 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
-        const text = event.target.result;
-        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
-        if (lines.length <= 1) {
-          showToast("CSV file is empty", "error");
-          return;
-        }
+        let importedItems = [];
 
-        const importedItems = [];
-        for (let i = 1; i < lines.length; i++) {
-          const parts = parseCSVLine(lines[i]);
-          if (parts.length < 8) continue;
-          
-          const [bankName, category, fdNo, owner_id, nominee, principal, maturityAmt, rate, cumulative, investedDate, maturityDate] = parts;
-          importedItems.push({
-            id: genId(),
-            bankName: bankName || "Unnamed Bank",
-            category: category || "Bank FD",
-            fdNo: fdNo || "",
-            owner_id: owner_id || (owners[0]?.id || ""),
-            nominee: nominee || "",
-            principal: Number(principal) || 0,
-            maturityAmt: Number(maturityAmt) || 0,
-            rate: Number(rate) || 0,
-            cumulative: Number(cumulative) || 1,
-            investedDate: investedDate || today(),
-            maturityDate: maturityDate || ""
+        const parseExcelDate = (val) => {
+          if (!val) return '';
+          if (typeof val === 'number' || !isNaN(Number(val))) {
+            const serial = Number(val);
+            const utc_days  = Math.floor(serial - 25569);
+            const utc_value = utc_days * 86400;
+            const date_info = new Date(utc_value * 1000);
+            const timezoneOffset = date_info.getTimezoneOffset() * 60 * 1000;
+            const adjustedDate = new Date(date_info.getTime() + timezoneOffset);
+            return adjustedDate.toISOString().split('T')[0];
+          }
+          const cleanStr = String(val).trim();
+          if (cleanStr.includes('/')) {
+            const parts = cleanStr.split('/');
+            if (parts.length === 3) {
+              if (parts[2].length === 4) {
+                return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+              } else if (parts[0].length === 4) {
+                return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+              }
+            }
+          }
+          return cleanStr;
+        };
+
+        const findOwnerId = (ownerStr) => {
+          if (!ownerStr) return owners[0]?.id || "";
+          const lowerStr = String(ownerStr).trim().toLowerCase();
+          const found = owners.find(o => {
+            const nameLower = o.name.toLowerCase();
+            if (nameLower === lowerStr) return true;
+            const initials = o.name.split(' ').map(w => w[0]).join('').toLowerCase();
+            if (initials === lowerStr) return true;
+            if (nameLower.includes(lowerStr)) return true;
+            return false;
           });
+          return found ? found.id : (owners[0]?.id || "");
+        };
+        
+        if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+          const data = new Uint8Array(event.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+          
+          if (json.length <= 1) {
+            showToast("Excel sheet is empty", "error");
+            return;
+          }
+          
+          // First row is headers
+          const headers = json[0].map(h => String(h || '').trim().toLowerCase());
+          
+          // Map columns dynamically using flexible index matching
+          const getColIdx = (queries) => {
+            return headers.findIndex(h => queries.some(q => h.includes(q)));
+          };
+
+          const colMap = {
+            bankName: getColIdx(["bank name", "bank"]),
+            category: getColIdx(["category"]),
+            fdNo: getColIdx(["receipt", "fd number", "fd no"]),
+            owner_id: getColIdx(["owner"]),
+            nominee: getColIdx(["nominee"]),
+            principal: getColIdx(["principal"]),
+            maturityAmt: getColIdx(["maturity amount", "maturity amt"]),
+            rate: getColIdx(["interest rate", "rate"]),
+            cumulative: getColIdx(["cumulative", "maturity instruction", "instruction"]),
+            investedDate: getColIdx(["invested date", "investment date", "invested"]),
+            maturityDate: getColIdx(["maturity date"])
+          };
+
+          for (let i = 1; i < json.length; i++) {
+            const row = json[i];
+            if (!row || row.length === 0) continue;
+            
+            const getVal = (field, fallbackIndex) => {
+              const idx = colMap[field] !== -1 ? colMap[field] : fallbackIndex;
+              return row[idx] !== undefined ? String(row[idx]).trim() : '';
+            };
+
+            const bankName = getVal('bankName', 1);
+            const category = getVal('category', 2);
+            const fdNo = getVal('fdNo', 3);
+            const ownerRaw = getVal('owner_id', 4);
+            const nominee = getVal('nominee', 5);
+            const principalRaw = getVal('principal', 6);
+            const maturityAmtRaw = getVal('maturityAmt', 7);
+            const rateRaw = getVal('rate', 8);
+            const cumulativeRaw = getVal('cumulative', 9);
+            const investedDateRaw = getVal('investedDate', 10);
+            const maturityDateRaw = getVal('maturityDate', 11);
+
+            const owner_id = findOwnerId(ownerRaw);
+            const principal = Number(String(principalRaw).replace(/[^0-9.]/g, '')) || 0;
+            const maturityAmt = Number(String(maturityAmtRaw).replace(/[^0-9.]/g, '')) || 0;
+            
+            let rate = Number(rateRaw) || 0;
+            if (rate > 0 && rate <= 0.15) {
+              rate = rate * 100;
+            }
+
+            const cumulative = String(cumulativeRaw).toLowerCase().includes('non') ? 0 : 1;
+            const investedDate = parseExcelDate(investedDateRaw) || today();
+            const maturityDate = parseExcelDate(maturityDateRaw) || "";
+            
+            importedItems.push({
+              id: genId(),
+              bankName: bankName || "Unnamed Bank",
+              category: category || "Bank FD",
+              fdNo: fdNo || "",
+              owner_id,
+              nominee: nominee || "",
+              principal,
+              maturityAmt,
+              rate,
+              cumulative,
+              investedDate,
+              maturityDate
+            });
+          }
+        } else {
+          // Fallback to CSV text reader
+          const text = new TextDecoder().decode(event.target.result);
+          const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+          if (lines.length <= 1) {
+            showToast("CSV file is empty", "error");
+            return;
+          }
+          
+          for (let i = 1; i < lines.length; i++) {
+            const parts = parseCSVLine(lines[i]);
+            if (parts.length < 8) continue;
+            
+            const [bankName, category, fdNo, owner_id, nominee, principal, maturityAmt, rate, cumulative, investedDate, maturityDate] = parts;
+            importedItems.push({
+              id: genId(),
+              bankName: bankName || "Unnamed Bank",
+              category: category || "Bank FD",
+              fdNo: fdNo || "",
+              owner_id: owner_id || (owners[0]?.id || ""),
+              nominee: nominee || "",
+              principal: Number(String(principal).replace(/,/g, '')) || 0,
+              maturityAmt: Number(String(maturityAmt).replace(/,/g, '')) || 0,
+              rate: Number(rate) || 0,
+              cumulative: Number(cumulative) || 1,
+              investedDate: investedDate || today(),
+              maturityDate: maturityDate || ""
+            });
+          }
         }
 
         if (importedItems.length === 0) {
-          showToast("No valid records found in CSV", "error");
+          showToast("No valid records found in the sheet", "error");
           return;
         }
 
-        const updated = [...fds, ...importedItems];
-        await DB.set("fd", updated);
-        setFds(updated);
-        showToast(`Successfully imported ${importedItems.length} Fixed Deposits!`, "success");
+        // Sort the entire list by Maturity Date ascending (earliest first), and by Principal descending (highest first)
+        const sortedList = [...fds, ...importedItems].sort((a, b) => {
+          const dateA = a.maturityDate ? new Date(a.maturityDate) : new Date('9999-12-31');
+          const dateB = b.maturityDate ? new Date(b.maturityDate) : new Date('9999-12-31');
+          if (dateA - dateB !== 0) {
+            return dateA - dateB;
+          }
+          return (Number(b.principal) || 0) - (Number(a.principal) || 0);
+        });
+
+        await DB.set("fd", sortedList);
+        setFds(sortedList);
+        showToast(`Successfully imported & sorted ${importedItems.length} Fixed Deposits!`, "success");
       } catch (err) {
-        showToast("Error parsing CSV: " + err.message, "error");
+        showToast("Error parsing file: " + err.message, "error");
       }
     };
-    reader.readAsText(file);
+    
+    reader.readAsArrayBuffer(file);
     e.target.value = "";
   };
 
@@ -516,11 +753,30 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         .chevron-icon.rotated {
           transform: rotate(180deg);
         }
+        .timeline-scroll {
+          max-height: 280px;
+          overflow-y: auto;
+          padding-right: 8px;
+        }
+        .timeline-scroll::-webkit-scrollbar {
+          width: 4px;
+        }
+        .timeline-scroll::-webkit-scrollbar-track {
+          background: #f1f4f0;
+          border-radius: 4px;
+        }
+        .timeline-scroll::-webkit-scrollbar-thumb {
+          background: #bec9c2;
+          border-radius: 4px;
+        }
+        .timeline-scroll::-webkit-scrollbar-thumb:hover {
+          background: #004532;
+        }
       `}</style>
 
       {/* Page wrapper */}
-      <div className="w-full px-4 md:px-8 py-6">
-        <nav className="flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm">
+      <div className="w-full px-6 py-4">
+        <nav className="flex items-center gap-2 mb-3 text-on-surface-variant font-label-sm text-label-sm">
           <button 
             type="button" 
             onClick={() => goBack ? goBack() : null}
@@ -533,7 +789,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </nav>
 
         {/* Hero Header */}
-        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <header className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Fixed Deposits</h1>
             <p className="text-sm text-[#404944] mt-1">Algorithmic management of fixed-term yields and maturity timelines.</p>
@@ -552,7 +808,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
             <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Holdings
-              <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
             <button 
@@ -567,18 +823,26 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </header>
 
         {/* Summary Metric Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           
           {/* Card 1 */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested Value</p>
             <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
-              {formatIndianCurrency(summaryMetrics.liveTotalInvested, true, 2)}
+              {formatIndianCurrency(summaryMetrics.totalInvested, true, 2)}
+            </h3>
+          </div>
+
+          {/* Card 1b (Total Maturity Amount) */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Maturity Value</p>
+            <h3 className="text-2xl font-black text-[#004532] tracking-tight transition-all duration-300">
+              {formatIndianCurrency(summaryMetrics.totalMaturityAmt, true, 2)}
             </h3>
           </div>
 
           {/* Card 2 */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Avg. Interest Rate</p>
             <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
               {summaryMetrics.avgRate.toFixed(2)}%
@@ -587,7 +851,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           </div>
 
           {/* Card 3 */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Next Maturity</p>
             {summaryMetrics.nextMaturity ? (
               <>
@@ -610,16 +874,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
         {/* Concentration Intelligence Alert Panel */}
         {concentrationAlert && (
-          <div className="bg-white border border-[#bec9c2] p-6 rounded-2xl mb-10 shadow-sm transition-all hover:shadow-md">
-            <div className="flex items-center gap-2 mb-4 text-[#004532]">
-              <span className="material-symbols-outlined">psychology</span>
-              <h2 className="font-bold text-lg">Concentration Intelligence</h2>
+          <div className="bg-white border border-[#bec9c2] p-3 rounded-xl mb-4 shadow-sm transition-all hover:shadow-md">
+            <div className="flex items-center gap-2 mb-2 text-[#004532]">
+              <span className="material-symbols-outlined text-base">psychology</span>
+              <h2 className="font-bold text-sm">Concentration Intelligence</h2>
             </div>
             
-            <div className="bg-[#004532]/5 border border-[#004532]/10 p-4 rounded-xl mb-6">
-              <div className="flex items-start gap-3 text-sm">
-                <span className="material-symbols-outlined text-[#004532]">warning</span>
-                <p className="text-[#181c1a] font-medium">
+            <div className="bg-[#004532]/5 border border-[#004532]/10 p-2.5 rounded-lg mb-3">
+              <div className="flex items-start gap-2 text-xs">
+                <span className="material-symbols-outlined text-base text-[#004532]">warning</span>
+                <p className="text-[#181c1a] font-medium m-0">
                   <span className="text-[#004532] font-bold">
                     {concentrationAlert.topPct >= 35 ? "High Concentration Alert:" : "Balanced Concentration:"}
                   </span>{" "}
@@ -628,43 +892,68 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               </div>
             </div>
 
-            <ul className="space-y-3 pl-0 list-none m-0 text-sm">
-              <li className="flex items-start gap-3">
-                <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
-                <p className="text-[#3f4944]">
+            <ul className="space-y-2 pl-0 list-none m-0 text-xs">
+              <li className="flex items-start gap-2">
+                <span className="material-symbols-outlined text-[#004532] text-[16px] mt-0.5">check_circle</span>
+                <p className="text-[#3f4944] m-0">
                   {concentrationAlert.topPct >= 35 
                     ? "Portfolio diversification is currently sub-optimal with a heavy reliance on single-issuer instruments."
                     : "Portfolio diversification is currently within standard risk-mitigation limits."}
                 </p>
               </li>
               {concentrationAlert.secondBankName && (
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
-                  <p className="text-[#3f4944]">
+                <li className="flex items-start gap-2">
+                  <span className="material-symbols-outlined text-[#004532] text-[16px] mt-0.5">check_circle</span>
+                  <p className="text-[#3f4944] m-0">
                     {concentrationAlert.secondBankName} holds {concentrationAlert.secondPct}% of total assets, providing a moderate secondary buffer.
                   </p>
                 </li>
               )}
               {concentrationAlert.remainingPct > 0 && (
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
-                  <p className="text-[#3f4944]">
+                <li className="flex items-start gap-2">
+                  <span className="material-symbols-outlined text-[#004532] text-[16px] mt-0.5">check_circle</span>
+                  <p className="text-[#3f4944] m-0">
                     Other financial institutions account for the remaining {concentrationAlert.remainingPct}% of portfolio exposure.
                   </p>
                 </li>
               )}
+              {concentrationAlert.dicgcViolations && concentrationAlert.dicgcViolations.map((violation, vIdx) => {
+                const memberName = ownerName(violation.ownerId, owners);
+                return (
+                  <li key={`dicgc-${vIdx}`} className="flex items-start gap-2.5 text-[#ba1a1a] bg-[#ba1a1a]/5 p-2.5 rounded-lg border border-solid border-[#ba1a1a]/20">
+                    <span className="material-symbols-outlined text-[#ba1a1a] text-[18px] mt-0.5">report_problem</span>
+                    <div className="flex-1">
+                      <p className="m-0 font-bold text-xs text-[#ba1a1a]">DICGC Safety Warning</p>
+                      <p className="m-0 text-[#181c1a] mt-0.5">
+                        {memberName}'s total deposits in {violation.bankName} ({formatIndianCurrency(violation.sum)}) exceed the ₹5,00,000 government-insured deposit limit, exposing the excess capital to bank default risk.
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+              {concentrationAlert.nbfcRiskAlerts && concentrationAlert.nbfcRiskAlerts.map((alert, aIdx) => (
+                <li key={`nbfc-${aIdx}`} className="flex items-start gap-2.5 text-[#725c00] bg-[#ffe081]/15 p-2.5 rounded-lg border border-solid border-[#ffe081]/30">
+                  <span className="material-symbols-outlined text-[#725c00] text-[18px] mt-0.5">warning</span>
+                  <div className="flex-1">
+                    <p className="m-0 font-bold text-xs text-[#725c00]">Corporate / NBFC Credit Risk Alert</p>
+                    <p className="m-0 text-[#181c1a] mt-0.5">
+                      Your {alert.bankName} Deposit (Receipt: {alert.fdNo}, {formatIndianCurrency(alert.principal)}) belongs to a Corporate/NBFC issuer. Corporate FDs are not government-insured (under DICGC) and carry higher default/credit risk. Monitor its credit rating (e.g. AAA/AA+).
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ul>
           </div>
         )}
 
         {/* Liquidity Matrix Section */}
-        <section className="mb-10">
-          <div className="flex items-center justify-between mb-6">
+        <section className="mb-6">
+          <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-[#181c1a] m-0">Liquidity Matrix</h2>
             <span className="text-xs text-[#3f4944] uppercase font-bold tracking-wider">Invested Amount by Family & Bank</span>
           </div>
 
-          <div className="bg-white border border-[#bec9c2] rounded-2xl overflow-hidden p-6 shadow-sm">
+          <div className="bg-white border border-[#bec9c2] rounded-2xl overflow-hidden p-4 shadow-sm">
             <div className="overflow-x-auto no-scrollbar">
               <table className="w-full min-w-[700px] border-collapse">
                 <thead>
@@ -678,25 +967,25 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                   {liquidityMatrix.rows.map((row) => (
                     <tr key={row.owner.id} className="align-middle">
                       {/* Family Member name */}
-                      <td className="py-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-xs">
+                      <td className="py-3 flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-xs">
                           {row.initials}
                         </div>
                         <span className="font-semibold text-sm text-[#181c1a]">{row.owner.name}</span>
                       </td>
                       
                       {/* Bank Contributions */}
-                      <td className="py-6">
-                        <div className="flex gap-4 justify-center flex-wrap">
+                      <td className="py-3">
+                        <div className="flex gap-3 justify-center flex-wrap">
                           {row.bankContributions.map((contrib, cIdx) => (
                             contrib.sum > 0 ? (
-                              <div key={`${contrib.bank}-${cIdx}`} className="bg-white p-3 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group min-w-[150px] shadow-sm">
+                              <div key={`${contrib.bank}-${cIdx}`} className="bg-white p-2.5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group min-w-[150px] shadow-sm">
                                 <div className="absolute top-0 left-0 w-1 h-full bg-[#004532]"></div>
                                 <span className="text-[10px] text-[#3f4944] uppercase font-bold block mb-1">{contrib.bank}</span>
                                 <span className="text-base font-bold text-[#004532]">{formatIndianCurrency(contrib.sum)}</span>
                               </div>
                             ) : (
-                              <div key={`${contrib.bank}-${cIdx}`} className="bg-[#f1f4f0] p-3 rounded-xl border border-dashed border-[#bec9c2]/50 flex flex-col justify-center min-w-[150px] text-center">
+                              <div key={`${contrib.bank}-${cIdx}`} className="bg-[#f1f4f0] p-2.5 rounded-xl border border-dashed border-[#bec9c2]/50 flex flex-col justify-center min-w-[150px] text-center">
                                 <span className="text-[10px] text-[#3f4944]/40 uppercase font-bold mb-1 block">{contrib.bank}</span>
                                 <span className="text-[#3f4944]/40 font-bold text-sm">—</span>
                               </div>
@@ -706,8 +995,8 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                       </td>
 
                       {/* Total assets */}
-                      <td className="py-6 text-right">
-                        <div className="bg-[#004532]/5 p-3 rounded-xl border border-[#004532]/15 inline-block min-w-[160px] text-center">
+                      <td className="py-3 text-right">
+                        <div className="bg-[#004532]/5 p-2 rounded-xl border border-[#004532]/15 inline-block min-w-[160px] text-center">
                           <p className="text-[#004532] font-black text-lg tracking-tight">
                             {formatIndianCurrency(row.total)}
                           </p>
@@ -718,21 +1007,21 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
                   {/* Totals Row */}
                   <tr className="align-middle font-bold bg-[#f7faf6]/40">
-                    <td className="py-6">
+                    <td className="py-3">
                       <span className="text-xs font-black uppercase text-[#3f4944] tracking-wider">Total by Bank</span>
                     </td>
-                    <td className="py-6">
-                      <div className="flex gap-4 justify-center flex-wrap">
+                    <td className="py-3">
+                      <div className="flex gap-3 justify-center flex-wrap">
                         {liquidityMatrix.bankTotals.map((tot, tIdx) => (
-                          <div key={`${tot.bank}-${tIdx}`} className="bg-[#ecefeb] p-3 rounded-xl border border-[#bec9c2]/50 min-w-[150px]">
+                          <div key={`${tot.bank}-${tIdx}`} className="bg-[#ecefeb] p-2.5 rounded-xl border border-[#bec9c2]/50 min-w-[150px]">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold block mb-1">{tot.bank} Total</span>
                             <span className="text-base font-black text-[#181c1a]">{formatIndianCurrency(tot.sum)}</span>
                           </div>
                         ))}
                       </div>
                     </td>
-                    <td className="py-6 text-right">
-                      <div className="bg-[#004532] p-3.5 rounded-xl text-center inline-block min-w-[160px] shadow-sm">
+                    <td className="py-3 text-right">
+                      <div className="bg-[#004532] p-2 rounded-xl text-center inline-block min-w-[160px] shadow-sm">
                         <p className="text-white font-black text-lg tracking-tight">
                           {formatIndianCurrency(liquidityMatrix.grandTotal)}
                         </p>
@@ -747,28 +1036,28 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </section>
 
         {/* Yield Map Section */}
-        <section className="mb-10">
-          <div className="flex items-center justify-between mb-6">
+        <section className="mb-6">
+          <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-[#191c1a] m-0">Yield Map</h2>
             <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Projected Annual Interest Income</span>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-[#bec9c2] relative shadow-sm max-h-[500px] overflow-y-auto">
-            <div className="space-y-8 pr-2">
+          <div className="bg-white p-4 rounded-2xl border border-[#bec9c2] relative shadow-sm max-h-[500px] overflow-y-auto">
+            <div className="space-y-4 pr-2">
               {owners.map((owner, oIdx) => {
                 const memberFds = activeFds.filter(fd => String(fd.owner_id) === String(owner.id));
                 const interestByBank = memberFds.reduce((acc, fd) => {
-                  const interest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
+                  const interest = (Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0);
                   acc[fd.bankName] = (acc[fd.bankName] || 0) + interest;
                   return acc;
                 }, {});
                 const totalInterest = Object.values(interestByBank).reduce((sum, val) => sum + val, 0);
 
                 return (
-                  <div key={owner.id} className="flex flex-col md:flex-row items-center gap-6 relative pb-6 border-b border-solid border-[#bec9c2]/20 last:border-none">
+                  <div key={owner.id} className="flex flex-col md:flex-row items-center gap-4 relative pb-4 border-b border-solid border-[#bec9c2]/20 last:border-none">
                     {/* Member Title */}
                     <div className="w-full md:w-48 flex-shrink-0">
-                      <div className="flex items-center gap-2 mb-2">
+                      <div className="flex items-center gap-2 mb-1">
                         <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
                           <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
                         </div>
@@ -782,7 +1071,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                     {/* Grid of Interests */}
                     <div className="flex-grow grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
                       {Object.entries(interestByBank).map(([bank, interest]) => (
-                        <div key={bank} className="bg-[#f1f4f0] p-5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm animate-fadeIn">
+                        <div key={bank} className="bg-[#f1f4f0] p-4 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm animate-fadeIn">
                           <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
                           <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{bank}</span>
                           <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
@@ -790,7 +1079,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                       ))}
 
                       {/* Total Interest for Member */}
-                      <div className="bg-[#004532]/5 p-5 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
+                      <div className="bg-[#004532]/5 p-4 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
                         <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
                         <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Interest</span>
                         <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(totalInterest, true, 2)}</span>
@@ -801,9 +1090,9 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               })}
 
               {/* Total Family Interest Row */}
-              <div className="flex flex-col md:flex-row items-center gap-6 pt-6 border-t border-solid border-[#bec9c2] mt-6">
+              <div className="flex flex-col md:flex-row items-center gap-4 pt-4 border-t border-solid border-[#bec9c2] mt-4">
                 <div className="w-full md:w-48 flex-shrink-0">
-                  <div className="flex items-center gap-2 mb-2">
+                  <div className="flex items-center gap-2 mb-1">
                     <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
                       <span className="material-symbols-outlined text-[#004532] text-sm">group</span>
                     </div>
@@ -814,11 +1103,11 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                   <p className="text-xl font-bold text-[#181c1a] leading-tight">Total Family Interest</p>
                 </div>
                 <div className="flex-grow w-full">
-                  <div className="bg-[#004532]/5 p-6 rounded-xl border border-[#004532]/20 relative overflow-hidden shadow-sm flex items-center justify-between">
+                  <div className="bg-[#004532]/5 p-4 rounded-xl border border-[#004532]/20 relative overflow-hidden shadow-sm flex items-center justify-between">
                     <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
                     <span className="text-xs font-bold text-[#004532] uppercase tracking-wider">Combined Income</span>
                     <span className="text-3xl font-black text-[#004532]">{formatIndianCurrency(
-                      activeFds.reduce((sum, fd) => sum + (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100, 0),
+                      activeFds.reduce((sum, fd) => sum + ((Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0)), 0),
                       true, 2
                     )}</span>
                   </div>
@@ -830,17 +1119,17 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </section>
 
         {/* Bank Portfolio Folders Ledger Section */}
-        <section className="mb-10 pt-4">
-          <div className="flex items-center justify-between mb-6">
+        <section className="mb-6 pt-2">
+          <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold text-[#191c1a] m-0">Bank Portfolio Folders</h2>
             <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Modular Ledger View</span>
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-4">
             {bankFolders.map((folder) => (
               <div key={folder.bankName} className="group-bank">
                 {/* Folder Header */}
-                <div className="flex items-center gap-3 mb-3 px-2">
+                <div className="flex items-center gap-3 mb-2 px-2">
                   <div className={`w-9 h-9 ${folder.style.bg} rounded-lg flex items-center justify-center font-bold`}>
                     <span className="material-symbols-outlined text-base">{folder.style.icon}</span>
                   </div>
@@ -857,7 +1146,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                     const ownerInit = ownerNameText !== '—' ? ownerNameText.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase() : 'UA';
 
                     return (
-                      <div key={fd.id} className="grid grid-cols-2 md:grid-cols-7 gap-4 p-4 items-center ledger-row text-xs">
+                      <div key={fd.id} className="grid grid-cols-2 md:grid-cols-7 gap-3 p-3 items-center ledger-row text-xs">
                         <div className="flex flex-col">
                           <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Category</span>
                           <span className="font-semibold text-[#004532]">{fd.category || 'Bank FD'}</span>
@@ -903,10 +1192,10 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </section>
 
         {/* Dynamic Portfolio list & Sidebar panel */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
           
           {/* Active Portfolio Cards list */}
-          <div className="lg:col-span-8 space-y-6">
+          <div className="lg:col-span-8 space-y-4">
             <div className="flex items-center justify-between px-2">
               <h2 className="text-lg font-bold text-[#191c1a]">Active Portfolio Cards</h2>
               <div className="flex gap-1">
@@ -921,40 +1210,68 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
             {/* Yield Optimization Recommendation Alert Card */}
             {yieldOptimizationRecommend && (
-              <div className="bg-[#004532]/5 border border-[#004532]/25 rounded-xl p-6 relative overflow-hidden shadow-sm">
+              <div className={`border rounded-xl p-4 relative overflow-hidden shadow-sm ${
+                yieldOptimizationRecommend.isOptimized 
+                  ? "bg-[#004532]/5 border-[#004532]/25" 
+                  : "bg-[#725c00]/5 border-[#725c00]/20"
+              }`}>
                 <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-                  <span className="material-symbols-outlined text-[64px] text-[#004532]">auto_awesome</span>
+                  <span className={`material-symbols-outlined text-[64px] ${
+                    yieldOptimizationRecommend.isOptimized ? "text-[#004532]" : "text-[#725c00]"
+                  }`}>
+                    {yieldOptimizationRecommend.isOptimized ? "workspace_premium" : "auto_awesome"}
+                  </span>
                 </div>
-                <div className="flex items-center gap-2 mb-4 text-[#004532]">
-                  <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
-                  <h3 className="text-xs font-bold uppercase tracking-wider">Yield Optimization Intelligence</h3>
+                <div className={`flex items-center gap-2 mb-4 ${
+                  yieldOptimizationRecommend.isOptimized ? "text-[#004532]" : "text-[#725c00]"
+                }`}>
+                  <span className="material-symbols-outlined text-[20px]">
+                    {yieldOptimizationRecommend.isOptimized ? "verified" : "auto_awesome"}
+                  </span>
+                  <h3 className="text-xs font-bold uppercase tracking-wider">
+                    {yieldOptimizationRecommend.isOptimized ? "Yield Optimized" : "Yield Optimization Intelligence"}
+                  </h3>
                 </div>
                 <div className="space-y-4 relative z-10 text-sm">
                   <div className="flex items-start gap-3">
-                    <span className="material-symbols-outlined text-[#004532] mt-0.5">info</span>
+                    <span className={`material-symbols-outlined mt-0.5 ${
+                      yieldOptimizationRecommend.isOptimized ? "text-[#004532]" : "text-[#725c00]"
+                    }`}>
+                      {yieldOptimizationRecommend.isOptimized ? "check_circle" : "info"}
+                    </span>
                     <div>
-                      <p className="font-bold text-[#181c1a] mb-1">
-                        Low Yield Detected: Your {yieldOptimizationRecommend.fd.bankName} Deposit (Receipt: {yieldOptimizationRecommend.fd.fdNo}) is currently earning {Number(yieldOptimizationRecommend.fd.rate).toFixed(2)}%, which is {yieldOptimizationRecommend.diff.toFixed(2)}% below the current market leader.
-                      </p>
-                      <p className="text-[#3f4944]">
-                        <span className="font-bold text-[#004532]">Strategy:</span> We recommend preclosing this deposit and reinvesting in 'DBS Premier Yield' at 7.90% p.a. to gain an additional {formatIndianCurrency(yieldOptimizationRecommend.extraInterest)} in annual interest.
-                      </p>
+                      {yieldOptimizationRecommend.isOptimized ? (
+                        <p className="font-bold text-[#181c1a] mb-1">
+                          Your portfolio is fully optimized! The lowest interest rate in your portfolio ({Number(yieldOptimizationRecommend.fd.rate).toFixed(2)}%) matches or exceeds the current market leader rate ({yieldOptimizationRecommend.highestRate.toFixed(2)}% p.a. offered by {yieldOptimizationRecommend.highestBank}).
+                        </p>
+                      ) : (
+                        <>
+                          <p className="font-bold text-[#181c1a] mb-1">
+                            Low Yield Detected: Your {yieldOptimizationRecommend.fd.bankName} Deposit (Receipt: {yieldOptimizationRecommend.fd.fdNo}) is currently earning {Number(yieldOptimizationRecommend.fd.rate).toFixed(2)}%, which is {yieldOptimizationRecommend.diff.toFixed(2)}% below the current market leader.
+                          </p>
+                          <p className="text-[#3f4944] m-0 mt-1">
+                            <span className="font-bold text-[#004532]">Strategy:</span> We recommend preclosing this deposit and reinvesting in '{yieldOptimizationRecommend.highestBank}' at {yieldOptimizationRecommend.highestRate.toFixed(2)}% p.a. to gain an additional {formatIndianCurrency(yieldOptimizationRecommend.extraInterest)} in annual interest.
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
-                  <div className="flex gap-3 mt-4">
-                    <button 
-                      onClick={openAddDrawer}
-                      className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer"
-                    >
-                      Open New FD
-                    </button>
-                    <button 
-                      onClick={() => showToast("Preclosure request sent to your dedicated CFO desk.", "info")}
-                      className="px-4 py-2 border border-[#004532] text-[#004532] bg-white rounded-lg font-bold hover:bg-[#004532]/5 transition-all text-xs cursor-pointer"
-                    >
-                      Execute Preclosure
-                    </button>
-                  </div>
+                  {!yieldOptimizationRecommend.isOptimized && (
+                    <div className="flex gap-3 mt-4">
+                      <button 
+                        onClick={openAddDrawer}
+                        className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer"
+                      >
+                        Open New FD
+                      </button>
+                      <button 
+                        onClick={() => showToast("Preclosure request sent to your dedicated CFO desk.", "info")}
+                        className="px-4 py-2 border border-[#004532] text-[#004532] bg-white rounded-lg font-bold hover:bg-[#004532]/5 transition-all text-xs cursor-pointer"
+                      >
+                        Execute Preclosure
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -973,12 +1290,12 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                 {fdsWithLiveAccruals.map((fd) => {
                   const expanded = expandedCards[fd.id];
                   return (
                     <div key={fd.id} className="bg-white rounded-xl border border-[#bec9c2] shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md flex flex-col">
-                      <div className="p-5 flex flex-col gap-4">
+                      <div className="p-4 flex flex-col gap-3">
                         
                         <div className="flex items-start justify-between">
                           <div className="flex items-center gap-3">
@@ -1003,7 +1320,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                         <div className="flex justify-between items-end">
                           <div>
                             <span className="text-xl font-black text-[#004532] block">
-                              {formatIndianCurrency(fd.liveValue, true, 2)}
+                              {formatIndianCurrency(fd.principal, true, 2)}
                             </span>
                             <span className={`px-2 py-0.5 font-bold text-[9px] rounded uppercase ${
                               daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90
@@ -1025,10 +1342,14 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
                       {/* Collapsible details pane */}
                       <div className={`details-content ${expanded ? 'expanded' : ''}`}>
-                        <div className="p-5 grid grid-cols-2 gap-y-4 gap-x-2 bg-[#f7faf6]/50 border-t border-[#bec9c2]/30 text-xs">
+                        <div className="p-4 grid grid-cols-2 gap-y-2 gap-x-2 bg-[#f7faf6]/50 border-t border-[#bec9c2]/30 text-xs">
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Principal</span>
                             <span className="font-semibold text-sm">{formatIndianCurrency(fd.principal)}</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Amount</span>
+                            <span className="font-semibold text-sm text-[#004532]">{formatIndianCurrency(fd.maturityAmt)}</span>
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Date</span>
@@ -1053,9 +1374,20 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                           
                           <div className="flex flex-col gap-1 col-span-2 border-t border-[#bec9c2]/20 pt-3">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Reinvestment Instruction</span>
-                            <div className="flex items-center gap-1 font-medium">
-                              <span>{fd.cumulative ? 'Cumulative Reinvestment' : 'Payout Maturity Interest'}</span>
-                              <span className="material-symbols-outlined text-sm text-[#3f4944]">refresh</span>
+                            <div className="flex items-center gap-1.5 font-medium">
+                              {fd.cumulative ? (
+                                <>
+                                  <span className="text-[#181c1a]">{'Cumulative Reinvestment'}</span>
+                                  <span className="material-symbols-outlined text-sm text-[#3f4944]">refresh</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="px-2 py-0.5 rounded bg-[#725c00]/10 text-[#725c00] font-bold text-[10px] uppercase">
+                                    Payout Maturity Interest (Non-Cumulative)
+                                  </span>
+                                  <span className="material-symbols-outlined text-sm text-[#725c00]">payments</span>
+                                </>
+                              )}
                             </div>
                           </div>
 
@@ -1084,50 +1416,52 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           </div>
 
           {/* Right sidebar */}
-          <aside className="lg:col-span-4 space-y-6">
-            <div className="sticky top-20 space-y-6">
+          <aside className="lg:col-span-4 space-y-4">
+            <div className="sticky top-20 space-y-4">
               
               {/* Maturity Timeline Card */}
-              <div className="bg-white border border-[#bec9c2] rounded-xl p-6 shadow-sm">
-                <h3 className="font-bold text-sm text-[#181c1a] uppercase tracking-wider mb-6 flex items-center gap-2">
+              <div className="bg-white border border-[#bec9c2] rounded-xl p-4 shadow-sm">
+                <h3 className="font-bold text-sm text-[#181c1a] uppercase tracking-wider mb-4 flex items-center gap-2">
                   <span className="material-symbols-outlined text-[#004532]">calendar_month</span>
                   Maturity Timeline
                 </h3>
                 
-                <div className="relative pl-4 border-l-2 border-[#bec9c2]/30 space-y-6">
-                  {timelineMaturities.map((fd) => {
-                    const parsedDate = new Date(fd.maturityDate);
-                    const dateText = parsedDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+                <div className="timeline-scroll">
+                  <div className="relative pl-4 border-l-2 border-[#bec9c2]/30 space-y-4 py-1">
+                    {timelineMaturities.map((fd) => {
+                      const parsedDate = new Date(fd.maturityDate);
+                      const dateText = parsedDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+                      
+                      return (
+                        <div key={fd.id} className="relative group">
+                          {/* Timeline marker */}
+                          <div className="absolute -left-[21px] top-0.5 w-3 h-3 bg-white border-2 border-[#725c00] rounded-full group-hover:scale-125 transition-transform" />
+                          <span className="text-[10px] text-[#725c00] font-black uppercase tracking-wider block mb-1">{dateText}</span>
+                          <h4 className="font-bold text-xs text-[#181c1a]">{fd.bankName}</h4>
+                          <p className="text-[11px] text-[#3f4944] mt-0.5">{formatIndianCurrency(fd.maturityAmt)}</p>
+                        </div>
+                      );
+                    })}
                     
-                    return (
-                      <div key={fd.id} className="relative group">
-                        {/* Timeline marker */}
-                        <div className="absolute -left-[21px] top-0.5 w-3 h-3 bg-white border-2 border-[#725c00] rounded-full group-hover:scale-125 transition-transform" />
-                        <span className="text-[10px] text-[#725c00] font-black uppercase tracking-wider block mb-1">{dateText}</span>
-                        <h4 className="font-bold text-xs text-[#181c1a]">{fd.bankName}</h4>
-                        <p className="text-[11px] text-[#3f4944] mt-0.5">{formatIndianCurrency(fd.principal)}</p>
-                      </div>
-                    );
-                  })}
-                  
-                  {timelineMaturities.length === 0 && (
-                    <div className="text-xs text-[#3f4944] italic py-2">No upcoming maturities.</div>
-                  )}
+                    {timelineMaturities.length === 0 && (
+                      <div className="text-xs text-[#3f4944] italic py-2">No upcoming maturities.</div>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Issuer Allocation Donut Chart */}
-              <div className="bg-white border border-[#bec9c2] rounded-xl p-6 shadow-sm">
-                <h3 className="font-bold text-sm text-[#181c1a] uppercase tracking-wider mb-6">Issuer Allocation</h3>
+              {/* Category Allocation Donut Chart */}
+              <div className="bg-white border border-[#bec9c2] rounded-xl p-4 shadow-sm">
+                <h3 className="font-bold text-sm text-[#181c1a] uppercase tracking-wider mb-4">Category Allocation</h3>
                 
-                <div className="flex flex-col items-center gap-6">
+                <div className="flex flex-col items-center gap-4">
                   {/* SVG Donut */}
                   <div className="relative w-40 h-40 flex items-center justify-center">
                     <svg width="160" height="160" viewBox="0 0 36 36" className="transform -rotate-90">
                       <circle cx="18" cy="18" r="16" fill="transparent" stroke="#f1f4f0" strokeWidth="3" />
                       {donutChartData.sectors.map((sector) => (
                         <circle
-                          key={sector.bankName}
+                          key={sector.category}
                           cx="18"
                           cy="18"
                           r="16"
@@ -1142,20 +1476,20 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                     </svg>
                     
                     <div className="absolute flex flex-col items-center text-center px-3 max-w-full">
-                      <span className="text-[9px] text-[#3f4944] uppercase font-bold tracking-wider">Top Bank</span>
-                      <span className="text-xs font-black text-[#004532] truncate w-24 block">{donutChartData.topBank}</span>
+                      <span className="text-[9px] text-[#3f4944] uppercase font-bold tracking-wider">Top Category</span>
+                      <span className="text-xs font-black text-[#004532] truncate w-24 block">{donutChartData.topCategory}</span>
                     </div>
                   </div>
 
                   {/* Legends */}
                   <div className="w-full space-y-2.5 text-xs font-medium">
                     {donutChartData.sectors.map((sector) => (
-                      <div key={sector.bankName} className="flex items-center justify-between">
+                      <div key={sector.category} className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: sector.color }} />
-                          <span className="text-[#3f4944] truncate w-32 inline-block">{sector.bankName}</span>
+                          <span className="text-[#3f4944] truncate w-32 inline-block">{sector.category}</span>
                         </div>
-                        <span className="font-bold text-[#181c1a]">{sector.pct}%</span>
+                        <span className="font-bold text-[#181c1a]">{sector.pct}% ({sector.count})</span>
                       </div>
                     ))}
                   </div>
@@ -1281,22 +1615,20 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Principal Amount (₹) *</label>
                     <input
-                      type="number"
-                      value={form.principal}
-                      onChange={e => setForm({ ...form, principal: e.target.value })}
+                      type="text"
+                      value={formatIndianNumberString(form.principal)}
+                      onChange={e => setForm({ ...form, principal: formatIndianNumberString(e.target.value) })}
                       placeholder="0"
-                      min="1"
                       required
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Maturity Amount (₹) *</label>
                     <input
-                      type="number"
-                      value={form.maturityAmt}
-                      onChange={e => setForm({ ...form, maturityAmt: e.target.value })}
+                      type="text"
+                      value={formatIndianNumberString(form.maturityAmt)}
+                      onChange={e => setForm({ ...form, maturityAmt: formatIndianNumberString(e.target.value) })}
                       placeholder="0"
-                      min="1"
                       required
                     />
                   </div>

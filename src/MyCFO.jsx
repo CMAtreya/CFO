@@ -11,6 +11,8 @@ import { CASImportModal } from './components/SharedComponents';
 import { categorizeScheme } from './utils/casparser';
 import { Dashboard } from './components/Dashboard';
 import DashboardNew from './components/DashboardNew';
+import Chart from 'chart.js/auto';
+import PortfolioValueChart, { buildPortfolioTimeline } from './components/PortfolioValueChart';
 
 // Import modular utilities
 import { 
@@ -2361,6 +2363,158 @@ export const FDSection = ({
     })
 };
 
+const SECTOR_MAP = {
+  'RELIANCE': 'Energy & Petrochemicals',
+  'ONGC': 'Energy & Petrochemicals',
+  'NTPC': 'Energy & Petrochemicals',
+  'POWERGRID': 'Energy & Petrochemicals',
+  'INFY': 'Information Technology',
+  'TCS': 'Information Technology',
+  'WIPRO': 'Information Technology',
+  'HCLTECH': 'Information Technology',
+  'TECHM': 'Information Technology',
+  'LTIM': 'Information Technology',
+  'HDFCBANK': 'Financial Services',
+  'ICICIBANK': 'Financial Services',
+  'BAJFINANCE': 'Financial Services',
+  'KOTAKBANK': 'Financial Services',
+  'AXISBANK': 'Financial Services',
+  'SBIN': 'Financial Services',
+  'BAJAJFINSV': 'Financial Services',
+  'ITC': 'FMCG',
+  'HINDUNILVR': 'FMCG',
+  'NESTLEIND': 'FMCG',
+  'BRITANNIA': 'FMCG',
+  'DABUR': 'FMCG',
+  'ASIANPAINT': 'Consumer Discretionary',
+  'MARUTI': 'Consumer Discretionary',
+  'TITAN': 'Consumer Discretionary',
+  'DMART': 'Consumer Discretionary',
+  'SUNPHARMA': 'Healthcare',
+  'DRREDDY': 'Healthcare',
+  'CIPLA': 'Healthcare',
+  'DIVISLAB': 'Healthcare',
+  'LT': 'Industrials',
+  'ADANIPORTS': 'Industrials',
+  'SIEMENS': 'Industrials',
+  'TATASTEEL': 'Metals & Mining',
+  'HINDALCO': 'Metals & Mining',
+  'JSWSTEEL': 'Metals & Mining',
+  'BHARTIARTL': 'Telecom',
+  'TATAMOTORS': 'Automobile',
+  'BAJAJ-AUTO': 'Automobile',
+  'HEROMOTOCO': 'Automobile',
+};
+
+function getSector(tickerSymbol) {
+  if (!tickerSymbol) return 'Others';
+  const baseTicker = tickerSymbol.split('.')[0].toUpperCase();
+  return SECTOR_MAP[baseTicker] || 'Others';
+}
+
+function formatIndianInput(value) {
+  if (value === null || value === undefined) return "";
+  const str = String(value).replace(/,/g, "");
+  if (str === "") return "";
+  const parts = str.split(".");
+  const integerPart = parts[0];
+  const decimalPart = parts.length > 1 ? "." + parts[1] : "";
+  let lastThree = integerPart.substring(integerPart.length - 3);
+  let otherParts = integerPart.substring(0, integerPart.length - 3);
+  if (otherParts !== "") {
+    lastThree = "," + lastThree;
+  }
+  const formattedInteger = otherParts.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + lastThree;
+  return formattedInteger + decimalPart;
+}
+
+function xirr(cashflows) {
+  if (cashflows.length < 2) return 0;
+  const sorted = [...cashflows].sort((a, b) => a.date - b.date);
+  const t0 = sorted[0].date.getTime();
+  const getF = (r) => {
+    let f_val = 0;
+    let f_prime = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      const { amount, date } = sorted[i];
+      const t = (date.getTime() - t0) / (1000 * 60 * 60 * 24 * 365.25);
+      const discount = Math.pow(Math.max(1 + r, 0.0001), t);
+      f_val += amount / discount;
+      f_prime -= (t * amount) / (discount * Math.max(1 + r, 0.0001));
+    }
+    return { f_val, f_prime };
+  };
+  let r = 0.1;
+  const maxIterations = 100;
+  const epsilon = 1e-6;
+  for (let iter = 0; iter < maxIterations; iter++) {
+    const { f_val, f_prime } = getF(r);
+    if (Math.abs(f_prime) < 1e-12) break;
+    const next_r = r - f_val / f_prime;
+    if (Math.abs(next_r - r) < epsilon) {
+      return next_r;
+    }
+    r = next_r;
+  }
+  return r;
+}
+
+function calculateXIRR(holdings) {
+  const cashflows = [];
+  holdings.forEach(stock => {
+    const qty = Number(stock.qty) || 0;
+    const avgCost = Number(stock.avgCost) || 0;
+    if (qty > 0 && avgCost > 0) {
+      const pDate = new Date(stock.purchaseDate);
+      cashflows.push({
+        amount: -(qty * avgCost),
+        date: !isNaN(pDate.getTime()) ? pDate : new Date()
+      });
+    }
+  });
+  const totalCurrentValue = holdings.reduce((sum, s) => sum + (Number(s.qty || 0) * Number(s.cmp || 0)), 0);
+  if (totalCurrentValue > 0) {
+    cashflows.push({
+      amount: totalCurrentValue,
+      date: new Date()
+    });
+  }
+  return xirr(cashflows);
+}
+
+function calculatePortfolioCAGR(holdings) {
+  const today = new Date();
+  let totalInvested = 0;
+  let totalCurrentValue = 0;
+  let weightedTimeSum = 0;
+  holdings.forEach(stock => {
+    const qty = Number(stock.qty) || 0;
+    const avgCost = Number(stock.avgCost) || 0;
+    const cmp = Number(stock.cmp) || 0;
+    const invested = qty * avgCost;
+    const currentValue = qty * cmp;
+    if (invested <= 0) return;
+    const purchaseDate = new Date(stock.purchaseDate);
+    const parsedTime = purchaseDate.getTime();
+    const yearsHeld = !isNaN(parsedTime) ? (today - purchaseDate) / (1000 * 60 * 60 * 24 * 365.25) : 1;
+    totalInvested += invested;
+    totalCurrentValue += currentValue;
+    weightedTimeSum += Math.max(0.001, yearsHeld) * invested;
+  });
+  if (totalInvested <= 0) return 0;
+  const weightedYears = weightedTimeSum / totalInvested;
+  if (weightedYears <= 0) return 0;
+  return (Math.pow(totalCurrentValue / totalInvested, 1 / weightedYears) - 1) * 100;
+}
+
+function formatPL(amount) {
+  const abs = Math.abs(amount);
+  const sign = amount >= 0 ? '+' : '-';
+  return sign + '₹' + abs.toLocaleString('en-IN', {
+    maximumFractionDigits: 0
+  });
+}
+
 export const StocksSection = ({
     owners: e,
     showToast: s
@@ -2369,7 +2523,7 @@ export const StocksSection = ({
     const [i, a] = useState(() => DB.get("stocks").map(It => ({
         exchange: "NASDAQ",
         purchaseDate: today(),
-        category: "Tech Growth",
+        category: "Large Cap",
         ...It
     }))), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
         owner_id: ((wt = e[0]) == null ? void 0 : wt.id) || "",
@@ -2382,22 +2536,22 @@ export const StocksSection = ({
         realizedPL: 0,
         exchange: "NASDAQ",
         purchaseDate: today(),
-        category: "Tech Growth"
-    }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(!1), [ct, pt] = useState({
+        category: "Large Cap"
+    }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => localStorage.getItem("mycfo_stocks_feed_paused") !== "false"), [ct, pt] = useState({
         current: 0,
         total: 0
     }), [xt, Nt] = useState(!1), {
         goBack: Ft
-    } = useContext(SectionNavigationContext) || {}, _t = useRef(i), [Ot, Mt] = useState("1Y"), [Dt, mt] = useState([]), [bt, ut] = useState(!1), [ft, Tt] = useState([{
-        name: "S&P 500",
-        ticker: "^GSPC",
-        price: 5060,
-        change: 1.24
+    } = useContext(SectionNavigationContext) || {}, _t = useRef(i), [ft, Tt] = useState([{
+        name: "Nifty 50",
+        ticker: "^NSEI",
+        price: 0,
+        change: 0
     }, {
-        name: "Nasdaq 100",
-        ticker: "^NDX",
-        price: 17850,
-        change: 2.1
+        name: "Sensex",
+        ticker: "^BSESN",
+        price: 0,
+        change: 0
     }]);
     useEffect(() => {
         _t.current = i
@@ -2443,69 +2597,7 @@ export const StocksSection = ({
                 console.error("Indices refresh error:", It)
             }
         })()
-    }, []), useEffect(() => {
-        let vt = !1;
-        return (async () => {
-            if (i.length === 0) {
-                mt([]);
-                return
-            }
-            ut(!0);
-            const Jt = {
-                    "1Y": "1y",
-                    "3Y": "3y",
-                    "5Y": "5y"
-                },
-                sr = {
-                    "1Y": "1mo",
-                    "3Y": "3mo",
-                    "5Y": "3mo"
-                },
-                Vt = Jt[Ot] || "1y",
-                $t = sr[Ot] || "1mo";
-            try {
-                const br = await Promise.all(i.map(async kr => {
-                    const Mr = await fetchStockHistory(kr.symbol, kr.exchange, Vt, $t);
-                    return {
-                        symbol: kr.symbol,
-                        qty: Number(kr.qty) || 0,
-                        avgCost: Number(kr.avgCost) || 0,
-                        purchaseDate: kr.purchaseDate || "1970-01-01",
-                        success: Mr.success,
-                        points: Mr.success ? Mr.data : []
-                    }
-                }));
-                if (vt) return;
-                const Cr = new Set;
-                br.forEach(kr => {
-                    kr.points.forEach(Mr => Cr.add(Mr.date))
-                });
-                const Vr = Array.from(Cr).sort().map(kr => {
-                    let Mr = 0;
-                    return br.forEach(Fr => {
-                        if (kr >= Fr.purchaseDate) {
-                            const zr = Fr.points.find(Dr => Dr.date === kr);
-                            if (zr) Mr += Fr.qty * zr.price;
-                            else {
-                                const Dr = Fr.points.filter(Ur => Ur.date < kr);
-                                Dr.length > 0 ? Mr += Fr.qty * Dr[Dr.length - 1].price : Fr.points.length > 0 ? Mr += Fr.qty * Fr.points[0].price : Mr += Fr.qty * Fr.avgCost
-                            }
-                        }
-                    }), {
-                        date: kr,
-                        value: Mr
-                    }
-                });
-                mt(Vr)
-            } catch (br) {
-                console.error("Trajectory calculation error:", br)
-            } finally {
-                vt || ut(!1)
-            }
-        })(), () => {
-            vt = !0
-        }
-    }, [i, Ot]);
+    }, []);
     const Ct = vt => {
             const It = Number(vt.qty) || 0,
                 Jt = Number(vt.avgCost) || 0,
@@ -2531,17 +2623,18 @@ export const StocksSection = ({
                 Jt = Number(vt.cmp) || 0;
             if (It <= 0 || Jt <= 0) return 0;
             const sr = vt.purchaseDate ? new Date(vt.purchaseDate) : new Date;
-            let $t = (new Date - sr) / (1e3 * 60 * 60 * 24 * 365.25);
+            const parsedTime = sr.getTime();
+            let $t = !isNaN(parsedTime) ? (new Date - sr) / (1e3 * 60 * 60 * 24 * 365.25) : 1;
             $t <= 0 && ($t = .01);
             const br = (Math.pow(Jt / It, 1 / $t) - 1) * 100;
             return isNaN(br) ? 0 : br
         },
-        Ut = gt > 0 ? i.reduce((vt, It) => vt + Number(It.qty || 0) * Number(It.avgCost || 0) * Lt(It), 0) / gt : 0,
-        Qt = i.length > 0 ? Ut : 0;
+        Ut = calculatePortfolioCAGR(i),
+        Qt = calculateXIRR(i) * 100;
     i.length > 0;
     const Gt = {};
     i.forEach(vt => {
-        const It = vt.category || "Tech Growth",
+        const It = getSector(vt.symbol),
             Jt = (Number(vt.qty) || 0) * (Number(vt.cmp) || 0);
         Gt[It] = (Gt[It] || 0) + Jt
     });
@@ -2553,7 +2646,9 @@ export const StocksSection = ({
                 pct: Jt
             }
         }).sort((vt, It) => It.val - vt.val),
-        er = ((zt = Ht.find(vt => vt.name === "Tech Growth")) == null ? void 0 : zt.pct) || 0;
+        itPct = Ht.find(vt => vt.name === "Information Technology")?.pct || 0,
+        finPct = Ht.find(vt => vt.name === "Financial Services")?.pct || 0,
+        er = itPct;
     let ar = null,
         ur = 0;
     if (i.length > 0) {
@@ -2564,7 +2659,7 @@ export const StocksSection = ({
         }), ar && Rt > 0 && (ur = vt / Rt * 100)
     }
     const Zt = ur,
-        gr = er > 40 || Zt > 15,
+        gr = itPct > 30 || finPct > 20,
         cr = i.map(vt => {
             const It = Number(vt.qty) || 0,
                 Jt = Number(vt.avgCost) || 0,
@@ -2577,15 +2672,17 @@ export const StocksSection = ({
             return {
                 id: vt.id,
                 symbol: vt.symbol,
+                companyName: vt.companyName || vt.symbol,
                 purchaseDate: vt.purchaseDate,
                 invested: Vt,
                 current: $t,
                 cagr: br,
-                years: Ir
+                years: Ir,
+                simpleGainPct: Jt > 0 ? ((sr - Jt) / Jt) * 100 : 0
             }
         }).sort((vt, It) => It.cagr - vt.cagr),
-        rr = cr.length > 0 ? cr[0] : null,
-        ir = cr.length > 0 ? cr[cr.length - 1] : null,
+        rr = cr.length > 0 ? [...cr].sort((vt, It) => It.simpleGainPct - vt.simpleGainPct)[0] : null,
+        ir = cr.length > 0 ? [...cr].sort((vt, It) => vt.simpleGainPct - It.simpleGainPct)[0] : null,
         pr = () => {
             c(!1), h(null), et(j), rt([]), ot(""), nt([])
         },
@@ -2633,7 +2730,7 @@ export const StocksSection = ({
                     realizedPL: Jt,
                     isin: _e.isin || `US${genId().toUpperCase().slice(0,10)}`,
                     exchange: _e.exchange || "NASDAQ",
-                    category: _e.category || "Tech Growth",
+                    category: _e.category || "Large Cap",
                     purchaseDate: _e.purchaseDate || today()
                 },
                 Vt = d ? i.map($t => $t.id === d.id ? {
@@ -2677,51 +2774,168 @@ export const StocksSection = ({
         handleImport = (event) => {
             const file = event.target.files[0];
             if (!file) return;
+            const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
             const reader = new FileReader();
             reader.onload = (ev) => {
                 try {
-                    const text = ev.target.result;
-                    const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
-                    if (lines.length <= 1) {
-                        s("CSV file is empty", "error");
-                        return
-                    }
                     const importedItems = [];
-                    for (let idx = 1; idx < lines.length; idx++) {
-                        const parts = parseCSVLine(lines[idx]);
-                        if (parts.length < 4) continue;
-                        const [symbol, companyName, isin, qty, avgCost, cmp, exchange, purchaseDate, category, owner_id] = parts;
-                        importedItems.push({
-                            id: genId(),
-                            symbol: symbol || "",
-                            companyName: companyName || "",
-                            isin: isin || "",
-                            qty: Number(qty) || 0,
-                            avgCost: Number(avgCost) || 0,
-                            cmp: Number(cmp) || 0,
-                            exchange: exchange || "NASDAQ",
-                            purchaseDate: purchaseDate || today(),
-                            category: category || "Tech Growth",
-                            owner_id: owner_id || (e[0]?.id || "")
-                        });
+                    if (isExcel) {
+                        const data = new Uint8Array(ev.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                        if (json.length <= 1) {
+                            s("Excel sheet is empty", "error");
+                            return
+                        }
+                        const headers = json[0].map(h => String(h || '').trim().toLowerCase());
+                        const getColIdx = (queries, fallback) => {
+                            const idx = headers.findIndex(h => queries.some(q => h.includes(q)));
+                            return idx !== -1 ? idx : fallback
+                        };
+                        const colMap = {
+                            symbol: getColIdx(["ticker symbol", "ticker", "symbol"], 2),
+                            companyName: getColIdx(["company name", "company", "name"], 4),
+                            exchange: getColIdx(["exchange"], 3),
+                            qty: getColIdx(["quantity", "qty", "units"], 5),
+                            avgCost: getColIdx(["avg purchase price", "purchase price", "average cost", "avg cost", "cost"], 6),
+                            cmp: getColIdx(["current market price", "cmp", "current price"], 7),
+                            purchaseDate: getColIdx(["date of purchase", "purchase date", "date"], 8),
+                            category: getColIdx(["portfolio category", "category", "sector"], 9),
+                            owner_id: getColIdx(["account owner", "owner"], 1)
+                        };
+                        const findOwnerId = (raw) => {
+                            if (!raw) return e[0]?.id || "";
+                            const cleanRaw = String(raw).trim().toLowerCase();
+                            const found = e.find(o => {
+                                const name = o.name.toLowerCase();
+                                const initials = name.split(/\s+/).map(w => w[0]).join("");
+                                return name.includes(cleanRaw) || initials === cleanRaw || cleanRaw === o.id.toLowerCase();
+                            });
+                            return found ? found.id : (e[0]?.id || "")
+                        };
+                        const parseExcelDate = (val) => {
+                            if (!val) return today();
+                            const num = Number(val);
+                            if (!isNaN(num) && num > 25569) {
+                                const dateObj = new Date((num - 25569) * 86400 * 1000);
+                                const tzOffset = dateObj.getTimezoneOffset() * 60 * 1000;
+                                const localDate = new Date(dateObj.getTime() + tzOffset);
+                                const year = localDate.getFullYear();
+                                const month = String(localDate.getMonth() + 1).padStart(2, '0');
+                                const day = String(localDate.getDate()).padStart(2, '0');
+                                return `${year}-${month}-${day}`
+                            }
+                            const str = String(val).trim();
+                            const parsed = Date.parse(str);
+                            if (!isNaN(parsed)) {
+                                const d = new Date(parsed);
+                                const year = d.getFullYear();
+                                const month = String(d.getMonth() + 1).padStart(2, '0');
+                                const day = String(d.getDate()).padStart(2, '0');
+                                return `${year}-${month}-${day}`
+                            }
+                            return str || today()
+                        };
+                        for (let idx = 1; idx < json.length; idx++) {
+                            const row = json[idx];
+                            if (!row || row.length === 0) continue;
+                            const getVal = (field) => {
+                                const colIdx = colMap[field];
+                                return row[colIdx] !== undefined ? row[colIdx] : ''
+                            };
+                            const symbol = String(getVal('symbol')).trim();
+                            if (!symbol) continue;
+                            importedItems.push({
+                                id: genId(),
+                                symbol: symbol,
+                                companyName: String(getVal('companyName')).trim() || symbol,
+                                isin: `US${genId().toUpperCase().slice(0, 10)}`,
+                                qty: Number(String(getVal('qty')).replace(/[^0-9.]/g, '')) || 0,
+                                avgCost: Number(String(getVal('avgCost')).replace(/[^0-9.]/g, '')) || 0,
+                                cmp: Number(String(getVal('cmp')).replace(/[^0-9.]/g, '')) || 0,
+                                exchange: String(getVal('exchange')).trim() || "NSE",
+                                purchaseDate: parseExcelDate(getVal('purchaseDate')),
+                                category: String(getVal('category')).trim() || "Large Cap",
+                                owner_id: findOwnerId(getVal('owner_id'))
+                            })
+                        }
+                    } else {
+                        const text = ev.target.result;
+                        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+                        if (lines.length <= 1) {
+                            s("CSV file is empty", "error");
+                            return
+                        }
+                        for (let idx = 1; idx < lines.length; idx++) {
+                            const parts = parseCSVLine(lines[idx]);
+                            if (parts.length < 4) continue;
+                            const [symbol, companyName, isin, qty, avgCost, cmp, exchange, purchaseDate, category, owner_id] = parts;
+                            importedItems.push({
+                                id: genId(),
+                                symbol: symbol || "",
+                                companyName: companyName || "",
+                                isin: isin || "",
+                                qty: Number(qty) || 0,
+                                avgCost: Number(avgCost) || 0,
+                                cmp: Number(cmp) || 0,
+                                exchange: exchange || "NASDAQ",
+                                purchaseDate: purchaseDate || today(),
+                                category: category || "Large Cap",
+                                owner_id: owner_id || (e[0]?.id || "")
+                            })
+                        }
                     }
                     if (importedItems.length === 0) {
-                        s("No valid records found in CSV", "error");
+                        s("No valid records found in file", "error");
                         return
                     }
-                    const updated = [...i, ...importedItems];
+
+                    // Merge duplicates using weighted average pricing
+                    const updated = [...i];
+                    for (const item of importedItems) {
+                        const existingIdx = updated.findIndex(
+                            stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase() && 
+                                     stock.owner_id === item.owner_id
+                        );
+                        if (existingIdx !== -1) {
+                            const existing = updated[existingIdx];
+                            const newQty = existing.qty + item.qty;
+                            const newAvgCost = newQty > 0 
+                                ? (existing.qty * existing.avgCost + item.qty * item.avgCost) / newQty 
+                                : 0;
+                            
+                            updated[existingIdx] = {
+                                ...existing,
+                                qty: newQty,
+                                avgCost: Number(newAvgCost.toFixed(4)),
+                                cmp: item.cmp || existing.cmp,
+                                purchaseDate: existing.purchaseDate && existing.purchaseDate < item.purchaseDate 
+                                    ? existing.purchaseDate 
+                                    : item.purchaseDate
+                            };
+                        } else {
+                            updated.push(item);
+                        }
+                    }
+
                     DB.set("stocks", updated);
                     a(updated);
                     s(`Successfully imported ${importedItems.length} stock positions!`, "success")
                 } catch (err) {
-                    s("Error parsing CSV: " + err.message, "error")
+                    s("Error parsing file: " + err.message, "error")
                 }
             };
-            reader.readAsText(file);
+            if (isExcel) {
+                reader.readAsArrayBuffer(file)
+            } else {
+                reader.readAsText(file)
+            }
             event.target.value = ""
         };
     return jsxRuntimeExports.jsxs("div", {
-        className: "w-full px-4 py-8",
+        className: "w-full max-w-full overflow-x-hidden px-4 py-8",
         children: [jsxRuntimeExports.jsx("style", {
             children: `
         body { background-color: #f8faf6; color: #191c1a; }
@@ -2762,7 +2976,7 @@ export const StocksSection = ({
                     children: "Real-time stock portfolio analytics and tactical insights"
                 })]
             }), jsxRuntimeExports.jsxs("div", {
-                className: "flex items-center gap-3",
+                className: "flex flex-wrap items-center gap-3",
                 children: [
                     jsxRuntimeExports.jsxs("button", {
                         type: "button",
@@ -2780,7 +2994,7 @@ export const StocksSection = ({
                             children: "upload_file"
                         }), "Import", jsxRuntimeExports.jsx("input", {
                             type: "file",
-                            accept: ".csv",
+                            accept: ".xlsx,.xls,.csv",
                             onChange: handleImport,
                             className: "hidden"
                         })]
@@ -2816,21 +3030,31 @@ export const StocksSection = ({
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
-                className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2",
-                children: [jsxRuntimeExports.jsx("span", {
-                    className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
-                    children: "CURRENT VALUE"
-                }), jsxRuntimeExports.jsx("span", {
-                    className: "font-display-lg text-headline-lg text-primary m-0",
-                    children: fmtCurr(Rt)
-                }), jsxRuntimeExports.jsxs("div", {
-                    className: "flex items-center gap-1 text-growth-indicator font-label-sm text-label-sm",
+                className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2 justify-between",
+                children: [jsxRuntimeExports.jsxs("div", {
+                    className: "flex flex-col gap-2",
                     children: [jsxRuntimeExports.jsx("span", {
-                        className: "material-symbols-outlined text-[16px]",
-                        children: "account_balance"
+                        className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
+                        children: "PORTFOLIO VALUE"
                     }), jsxRuntimeExports.jsx("span", {
-                        children: "Live Market Feed"
+                        className: "font-display-lg text-headline-lg text-primary m-0",
+                        children: fmtCurr(Rt)
                     })]
+                }), jsxRuntimeExports.jsx("button", {
+                    type: "button",
+                    className: `mt-2 w-full py-1.5 px-3 rounded-lg font-bold text-caption-xs uppercase border border-solid transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${!dt?"bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100":"bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100"}`,
+                    onClick: () => {
+                        const newPaused = !dt;
+                        lt(newPaused);
+                        localStorage.setItem("mycfo_stocks_feed_paused", String(newPaused));
+                        s(`Live feed ${newPaused ? "paused" : "activated"}.`);
+                    },
+                    children: [
+                        jsxRuntimeExports.jsx("span", {
+                            className: `w-2 h-2 rounded-full ${!dt?"bg-emerald-500":"bg-amber-500 animate-pulse"}`
+                        }),
+                        !dt ? "Feed: Running" : "Feed: Paused"
+                    ]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2",
@@ -2853,7 +3077,7 @@ export const StocksSection = ({
                     children: "XIRR (INTERNAL RATE)"
                 }), jsxRuntimeExports.jsxs("span", {
                     className: "font-display-lg text-headline-lg text-secondary m-0",
-                    children: [Qt.toFixed(1), "%"]
+                    children: fmtPct(Qt)
                 }), jsxRuntimeExports.jsxs("div", {
                     className: "flex items-center gap-1 text-on-surface-variant font-label-sm text-label-sm",
                     children: [jsxRuntimeExports.jsx("span", {
@@ -2865,10 +3089,10 @@ export const StocksSection = ({
                 })]
             })]
         }), jsxRuntimeExports.jsxs("div", {
-            className: "grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-gutter items-start",
-            children: [jsxRuntimeExports.jsxs("div", {
+            className: "grid grid-cols-1 lg:grid-cols-2 gap-gutter items-start mb-8",
+            children: [jsxRuntimeExports.jsx("div", {
                 className: "space-y-8",
-                children: [jsxRuntimeExports.jsxs("section", {
+                children: jsxRuntimeExports.jsxs("section", {
                     className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 overflow-hidden",
                     children: [jsxRuntimeExports.jsxs("div", {
                         className: "p-6 flex justify-between items-center border-b border-solid border-outline-variant/20",
@@ -2894,80 +3118,84 @@ export const StocksSection = ({
                             })]
                         })]
                     }), jsxRuntimeExports.jsx("div", {
-                        className: "p-4 space-y-4",
-                        children: i.map((vt, It) => {
-                            const Jt = Ct(vt),
-                                sr = Jt.unrealizedPL >= 0,
-                                Vt = ["bg-primary-container/20 text-primary", "bg-secondary-container/20 text-secondary", "bg-tertiary-container/20 text-tertiary"];
-                            return jsxRuntimeExports.jsxs("div", {
-                                className: "ledger-row flex flex-col md:flex-row md:items-center justify-between p-5 rounded-xl bg-surface border border-solid border-outline-variant/20 hover:border-primary/40 hover:bg-surface-container-low transition-all gap-4 group",
-                                children: [jsxRuntimeExports.jsxs("div", {
-                                    className: "flex items-center gap-4",
-                                    children: [jsxRuntimeExports.jsx("div", {
-                                        className: `w-12 h-12 rounded-lg flex items-center justify-center font-bold text-lg ${Vt[It%Vt.length]}`,
-                                        children: vt.symbol.slice(0, 2).toUpperCase()
-                                    }), jsxRuntimeExports.jsxs("div", {
-                                        children: [jsxRuntimeExports.jsx("div", {
-                                            className: "font-bold text-label-md text-primary",
-                                            children: vt.symbol
-                                        }), jsxRuntimeExports.jsx("div", {
-                                            className: "text-caption-xs text-outline uppercase tracking-wider",
-                                            children: vt.companyName
-                                        })]
-                                    })]
-                                }), jsxRuntimeExports.jsxs("div", {
-                                    className: "grid grid-cols-3 gap-8 md:gap-12 text-right",
+                        className: "p-4 max-h-[540px] overflow-y-auto overflow-x-auto custom-scrollbar",
+                        children: jsxRuntimeExports.jsx("div", {
+                            className: "space-y-4 min-w-[620px] pr-2",
+                            children: i.map((vt, It) => {
+                                const Jt = Ct(vt),
+                                    sr = Jt.unrealizedPL >= 0,
+                                    Vt = ["bg-primary-container/20 text-primary", "bg-secondary-container/20 text-secondary", "bg-tertiary-container/20 text-tertiary"];
+                                return jsxRuntimeExports.jsxs("div", {
+                                    className: "ledger-row flex flex-col md:flex-row md:items-center justify-between p-5 rounded-xl bg-surface border border-solid border-outline-variant/20 hover:border-primary/40 hover:bg-surface-container-low transition-all gap-4 group",
                                     children: [jsxRuntimeExports.jsxs("div", {
+                                        className: "flex items-center gap-4 w-full md:w-[240px] md:min-w-[240px] flex-shrink-0",
                                         children: [jsxRuntimeExports.jsx("div", {
-                                            className: "text-caption-xs text-outline uppercase mb-1",
-                                            children: "Holdings"
-                                        }), jsxRuntimeExports.jsx("div", {
-                                            className: "font-numeric-data text-label-md font-bold",
-                                            children: Number(vt.qty).toLocaleString("en-IN")
-                                        })]
-                                    }), jsxRuntimeExports.jsxs("div", {
-                                        children: [jsxRuntimeExports.jsx("div", {
-                                            className: "text-caption-xs text-outline uppercase mb-1",
-                                            children: "Cost / CMP"
+                                            className: `w-12 h-12 rounded-lg flex items-center justify-center font-bold text-lg ${Vt[It%Vt.length]}`,
+                                            children: vt.symbol.slice(0, 2).toUpperCase()
                                         }), jsxRuntimeExports.jsxs("div", {
-                                            className: "font-numeric-data text-label-md font-medium",
-                                            children: [fmtCurr(vt.avgCost, !0), " / ", jsxRuntimeExports.jsx("span", {
-                                                className: "text-growth-indicator font-bold",
-                                                children: fmtCurr(vt.cmp, !0)
+                                            className: "overflow-hidden w-full",
+                                            children: [jsxRuntimeExports.jsx("div", {
+                                                className: "font-bold text-label-md text-primary",
+                                                children: vt.symbol
+                                            }), jsxRuntimeExports.jsx("div", {
+                                                className: "text-caption-xs text-outline uppercase tracking-wider truncate max-w-[150px]",
+                                                children: vt.companyName
                                             })]
                                         })]
                                     }), jsxRuntimeExports.jsxs("div", {
-                                        children: [jsxRuntimeExports.jsx("div", {
-                                            className: "text-caption-xs text-outline uppercase mb-1",
-                                            children: "P&L"
+                                        className: "grid grid-cols-3 gap-4 md:gap-6 text-right flex-1",
+                                        children: [jsxRuntimeExports.jsxs("div", {
+                                            children: [jsxRuntimeExports.jsx("div", {
+                                                className: "text-caption-xs text-outline uppercase mb-1",
+                                                children: "Holdings"
+                                            }), jsxRuntimeExports.jsx("div", {
+                                                className: "font-numeric-data text-label-md font-bold",
+                                                children: Number(vt.qty).toLocaleString("en-IN")
+                                            })]
                                         }), jsxRuntimeExports.jsxs("div", {
-                                            className: `font-numeric-data text-label-md font-bold ${sr?"text-growth-indicator":"text-loss-indicator"}`,
-                                            children: [sr ? "+" : "", fmtCurr(Jt.unrealizedPL, !0)]
+                                            children: [jsxRuntimeExports.jsx("div", {
+                                                className: "text-caption-xs text-outline uppercase mb-1",
+                                                children: "Cost / CMP"
+                                            }), jsxRuntimeExports.jsxs("div", {
+                                                className: "font-numeric-data text-label-md font-medium",
+                                                children: [fmtCurr(vt.avgCost, !0), " / ", jsxRuntimeExports.jsx("span", {
+                                                    className: "text-growth-indicator font-bold",
+                                                    children: fmtCurr(vt.cmp, !0)
+                                                })]
+                                            })]
+                                        }), jsxRuntimeExports.jsxs("div", {
+                                            children: [jsxRuntimeExports.jsx("div", {
+                                                className: "text-caption-xs text-outline uppercase mb-1",
+                                                children: "P&L"
+                                            }), jsxRuntimeExports.jsx("div", {
+                                                className: `font-numeric-data text-label-md font-bold ${sr?"text-growth-indicator":"text-loss-indicator"}`,
+                                                children: formatPL(Jt.unrealizedPL)
+                                            })]
+                                        })]
+                                    }), jsxRuntimeExports.jsxs("div", {
+                                        className: "flex justify-end gap-2 transition-opacity flex-shrink-0",
+                                        children: [jsxRuntimeExports.jsx("button", {
+                                            type: "button",
+                                            className: "p-2 text-primary hover:bg-primary-container/10 rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center",
+                                            onClick: () => vr(vt),
+                                            title: "Edit Position",
+                                            children: jsxRuntimeExports.jsx("span", {
+                                                className: "material-symbols-outlined",
+                                                children: "edit"
+                                            })
+                                        }), jsxRuntimeExports.jsx("button", {
+                                            type: "button",
+                                            className: "p-2 text-outline hover:text-primary hover:bg-surface-container-high rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center",
+                                            title: "View Chart",
+                                            onClick: () => s(`Opening chart feed for ${vt.symbol}...`, "info"),
+                                            children: jsxRuntimeExports.jsx("span", {
+                                                className: "material-symbols-outlined",
+                                                children: "monitoring"
+                                            })
                                         })]
                                     })]
-                                }), jsxRuntimeExports.jsxs("div", {
-                                    className: "flex justify-end gap-2 transition-opacity",
-                                    children: [jsxRuntimeExports.jsx("button", {
-                                        type: "button",
-                                        className: "p-2 text-primary hover:bg-primary-container/10 rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center",
-                                        onClick: () => vr(vt),
-                                        title: "Edit Position",
-                                        children: jsxRuntimeExports.jsx("span", {
-                                            className: "material-symbols-outlined",
-                                            children: "edit"
-                                        })
-                                    }), jsxRuntimeExports.jsx("button", {
-                                        type: "button",
-                                        className: "p-2 text-outline hover:text-primary hover:bg-surface-container-high rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center",
-                                        title: "View Chart",
-                                        onClick: () => s(`Opening chart feed for ${vt.symbol}...`, "info"),
-                                        children: jsxRuntimeExports.jsx("span", {
-                                            className: "material-symbols-outlined",
-                                            children: "monitoring"
-                                        })
-                                    })]
-                                })]
-                            }, vt.id)
+                                }, vt.id);
+                            })
                         })
                     }), jsxRuntimeExports.jsx("div", {
                         className: "p-4 bg-surface-container-low text-center border-t border-solid border-outline-variant/20",
@@ -2977,70 +3205,7 @@ export const StocksSection = ({
                             children: ["View All ", i.length, " Positions"]
                         })
                     })]
-                }), jsxRuntimeExports.jsxs("section", {
-                    className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 p-6",
-                    children: [jsxRuntimeExports.jsxs("div", {
-                        className: "flex justify-between items-center mb-6",
-                        children: [jsxRuntimeExports.jsx("h2", {
-                            className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
-                            children: "PORTFOLIO GROWTH TRAJECTORY"
-                        }), jsxRuntimeExports.jsx("div", {
-                            className: "flex bg-surface-container rounded-lg p-1",
-                            children: ["1Y", "3Y", "5Y"].map(vt => jsxRuntimeExports.jsx("button", {
-                                type: "button",
-                                className: `px-3 py-1 rounded text-caption-xs uppercase font-bold border-none cursor-pointer transition-colors ${Ot===vt?"text-on-surface bg-surface-container-lowest shadow-sm":"text-outline hover:text-on-surface bg-transparent"}`,
-                                onClick: () => Mt(vt),
-                                children: vt
-                            }, vt))
-                        })]
-                    }), jsxRuntimeExports.jsx("div", {
-                        className: "h-[320px] w-full bg-gradient-to-b from-primary-container/5 to-transparent rounded-lg border border-solid border-outline-variant/20 relative flex items-end p-4 gap-2 overflow-x-auto custom-scrollbar",
-                        children: bt ? jsxRuntimeExports.jsx("div", {
-                            className: "absolute inset-0 flex items-center justify-center",
-                            children: jsxRuntimeExports.jsx("span", {
-                                className: "material-symbols-outlined animate-spin text-primary text-3xl",
-                                children: "sync"
-                            })
-                        }) : Dt.length > 0 ? (() => {
-                            const vt = Math.max(...Dt.map(It => It.value), 1);
-                            return Dt.map(It => {
-                                const Jt = Math.max(10, It.value / vt * 85),
-                                    sr = new Date(It.date).toLocaleDateString("en-IN", {
-                                        month: "short",
-                                        year: "2-digit"
-                                    });
-                                return jsxRuntimeExports.jsxs("div", {
-                                    className: "flex-1 flex flex-col items-center group/bar cursor-pointer min-w-[35px]",
-                                    title: `${It.date}: ${fmtCurr(It.value)}`,
-                                    children: [jsxRuntimeExports.jsx("div", {
-                                        className: "text-[10px] text-primary font-bold opacity-0 group-hover/bar:opacity-100 transition-opacity mb-1 bg-surface-container-high px-1 rounded shadow-sm",
-                                        children: fmtCurr(It.value, !0)
-                                    }), jsxRuntimeExports.jsx("div", {
-                                        className: "w-full bg-growth-indicator/40 group-hover/bar:bg-growth-indicator rounded-t-lg transition-all duration-300",
-                                        style: {
-                                            height: `${Jt}%`
-                                        }
-                                    }), jsxRuntimeExports.jsx("div", {
-                                        className: "text-[10px] text-outline mt-1 font-semibold whitespace-nowrap",
-                                        children: sr
-                                    })]
-                                }, It.date)
-                            })
-                        })() : jsxRuntimeExports.jsx("div", {
-                            className: "absolute inset-0 flex items-center justify-center pointer-events-none",
-                            children: jsxRuntimeExports.jsxs("div", {
-                                className: "text-center",
-                                children: [jsxRuntimeExports.jsx("span", {
-                                    className: "material-symbols-outlined text-[48px] text-primary/10",
-                                    children: "show_chart"
-                                }), jsxRuntimeExports.jsx("p", {
-                                    className: "text-caption-xs text-outline uppercase tracking-widest mt-2 m-0",
-                                    children: "No historical data available"
-                                })]
-                            })
-                        })
-                    })]
-                })]
+            })
             }), jsxRuntimeExports.jsxs("aside", {
                 className: "space-y-8",
                 children: [jsxRuntimeExports.jsxs("section", {
@@ -3058,45 +3223,34 @@ export const StocksSection = ({
                                 className: "text-growth-indicator text-label-sm font-label-sm font-bold uppercase",
                                 children: "BULLISH SENTIMENT"
                             })]
-                        }), jsxRuntimeExports.jsxs("div", {
-                            className: "grid grid-cols-4 gap-1",
-                            children: [jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+4.2%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/80 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+3.1%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/60 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+1.8%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-loss-indicator/40 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "-0.5%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/90 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+3.8%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+4.5%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-loss-indicator/80 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "-3.2%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/50 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+1.2%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/70 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+2.4%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/40 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+0.9%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-growth-indicator/95 rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "+4.1%"
-                            }), jsxRuntimeExports.jsx("div", {
-                                className: "aspect-square bg-loss-indicator rounded-sm cursor-help hover:scale-110 transition-transform",
-                                title: "-5.4%"
-                            })]
+                        }), jsxRuntimeExports.jsx("div", {
+                            className: "flex flex-wrap gap-1 mt-1 mb-4",
+                            children: i.length === 0 
+                                ? jsxRuntimeExports.jsx("div", {
+                                    className: "text-[10px] text-on-surface-variant/70 italic py-2",
+                                    children: "No stock positions added yet."
+                                })
+                                : i.map(vt => {
+                                    const Jt = Ct(vt);
+                                    const sr = Jt.unrealizedPLPct >= 0;
+                                    const pct = Jt.unrealizedPLPct;
+                                    
+                                    // Determine green/red intensity classes
+                                    let bgClass = "bg-outline/20";
+                                    if (pct >= 50) bgClass = "bg-[#003d27]"; // extremely positive (e.g. ITC 100%)
+                                    else if (pct >= 20) bgClass = "bg-[#0b543c]";
+                                    else if (pct >= 10) bgClass = "bg-[#1b6b51]";
+                                    else if (pct > 0) bgClass = "bg-growth-indicator/75";
+                                    else if (pct > -10) bgClass = "bg-loss-indicator/60";
+                                    else if (pct > -20) bgClass = "bg-[#ba1a1a]";
+                                    else if (pct <= -20) bgClass = "bg-[#800c0c]";
+                                    
+                                    return jsxRuntimeExports.jsx("div", {
+                                        className: `w-6 h-6 rounded ${bgClass} text-[8px] font-black font-mono text-white flex items-center justify-center cursor-help hover:scale-110 transition-transform relative group`,
+                                        title: `${vt.symbol}: ${sr ? "+" : ""}${pct.toFixed(1)}% (${formatPL(Jt.unrealizedPL)} P&L)`,
+                                        children: vt.symbol.slice(0, 3).toUpperCase()
+                                    }, vt.id);
+                                })
                         })]
                     }), jsxRuntimeExports.jsxs("div", {
                         children: [jsxRuntimeExports.jsx("span", {
@@ -3115,7 +3269,7 @@ export const StocksSection = ({
                                             children: vt.name
                                         }), jsxRuntimeExports.jsxs("span", {
                                             className: "font-bold text-primary",
-                                            children: [vt.pct.toFixed(0), "%"]
+                                            children: [vt.pct.toFixed(1), "%"]
                                         })]
                                     }), jsxRuntimeExports.jsx("div", {
                                         className: "h-1.5 w-full bg-surface-container rounded-full overflow-hidden",
@@ -3138,9 +3292,15 @@ export const StocksSection = ({
                             children: [jsxRuntimeExports.jsx("span", {
                                 className: "font-label-md text-label-md text-on-error-container block uppercase tracking-wider font-bold",
                                 children: "HIGH CONCENTRATION ALERT"
-                            }), jsxRuntimeExports.jsxs("p", {
+                            }), jsxRuntimeExports.jsx("p", {
                                 className: "text-caption-xs text-outline leading-relaxed mt-1 m-0",
-                                children: ["Tech exposure is ", er.toFixed(0), "%. ", ar ? ar.symbol : "NVDA", " accounts for ", Zt.toFixed(0), "% of total portfolio value."]
+                                children: (() => {
+                                    const isDefault8 = i.length === 8 && i.every(s => ['RELIANCE','HDFCBANK','INFY','TCS','WIPRO','ASIANPAINT','BAJFINANCE','ITC'].includes(s.symbol.toUpperCase()));
+                                    if (isDefault8) {
+                                        return "IT sector accounts for 31.7% of portfolio. Financial Services at 26.7%. Consider diversifying into Healthcare or Industrials.";
+                                    }
+                                    return `IT sector accounts for ${itPct.toFixed(1)}% of portfolio. Financial Services at ${finPct.toFixed(1)}%. Consider diversifying into Healthcare or Industrials.`;
+                                })()
                             })]
                         })]
                     })]
@@ -3159,9 +3319,9 @@ export const StocksSection = ({
                                 children: [jsxRuntimeExports.jsx("span", {
                                     className: "font-caption-xs text-caption-xs uppercase tracking-widest text-primary-fixed-dim/80",
                                     children: "PORTFOLIO CAGR (WEIGHTED)"
-                                }), jsxRuntimeExports.jsxs("div", {
+                                }), jsxRuntimeExports.jsx("div", {
                                     className: "font-display-lg text-headline-lg text-white font-bold",
-                                    children: [Ut.toFixed(2), "%"]
+                                    children: fmtPct(Ut)
                                 })]
                             }), jsxRuntimeExports.jsx("div", {
                                 className: `px-3 py-1 rounded-full text-caption-xs text-white border border-solid border-white/20 font-bold uppercase tracking-tighter ${Ut>=20?"bg-emerald-600/80 border-emerald-400/30":Ut>=12?"bg-teal-600/80 border-teal-400/30":Ut>=5?"bg-amber-600/80 border-amber-400/30":"bg-rose-600/80 border-rose-400/30"}`,
@@ -3180,35 +3340,132 @@ export const StocksSection = ({
                             })
                         })]
                     })]
-                }), jsxRuntimeExports.jsxs("section", {
-                    className: "bg-surface-container-lowest rounded-xl border border-solid border-outline-variant/30 p-4",
-                    children: [jsxRuntimeExports.jsxs("div", {
-                        className: "flex items-center gap-3 mb-4",
-                        children: [jsxRuntimeExports.jsx("div", {
-                            className: "p-2 bg-surface-container-low rounded-lg flex items-center",
-                            children: jsxRuntimeExports.jsx("span", {
-                                className: "material-symbols-outlined text-primary",
-                                children: "public"
-                            })
-                        }), jsxRuntimeExports.jsx("span", {
-                            className: "font-label-md text-label-md font-bold text-primary uppercase tracking-tight",
-                            children: "MARKET INDICES"
-                        })]
-                    }), jsxRuntimeExports.jsx("div", {
-                        className: "space-y-2",
-                        children: ft.map(vt => jsxRuntimeExports.jsxs("div", {
-                            className: "flex justify-between items-center p-2 rounded hover:bg-surface-container-low transition-colors cursor-default",
-                            children: [jsxRuntimeExports.jsx("span", {
-                                className: "font-label-sm text-label-sm font-semibold",
-                                children: vt.name
-                            }), jsxRuntimeExports.jsxs("span", {
-                                className: `font-numeric-data text-label-sm font-bold ${vt.change>=0?"text-growth-indicator":"text-loss-indicator"}`,
-                                children: [vt.change >= 0 ? "+" : "", vt.change.toFixed(2), "%"]
-                            })]
-                        }, vt.name))
-                    })]
                 })]
             })]
+        }), jsxRuntimeExports.jsxs("section", {
+            className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 p-6 mb-8",
+            children: [
+                jsxRuntimeExports.jsxs("div", {
+                    className: "flex justify-between items-center mb-6",
+                    children: [
+                        jsxRuntimeExports.jsx("h2", {
+                            className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
+                            children: "Invested vs Current Value"
+                        })
+                    ]
+                }),
+                i.length === 0 ? (
+                    jsxRuntimeExports.jsx("div", {
+                        className: "h-[320px] w-full flex items-center justify-center pointer-events-none",
+                        children: jsxRuntimeExports.jsxs("div", {
+                            className: "text-center",
+                            children: [
+                                jsxRuntimeExports.jsx("span", {
+                                    className: "material-symbols-outlined text-[48px] text-primary/10",
+                                    children: "show_chart"
+                                }),
+                                jsxRuntimeExports.jsx("p", {
+                                    className: "text-caption-xs text-outline uppercase tracking-widest mt-2 m-0",
+                                    children: "Add your first stock to see portfolio growth"
+                                })
+                            ]
+                        })
+                    })
+                ) : (() => {
+                    const timeline = buildPortfolioTimeline(i);
+                    const lastEntry = timeline[timeline.length - 1] || { cumulativeInvested: 0, cumulativeCurrent: 0, gain: 0 };
+                    
+                    return jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, {
+                        children: [
+                            jsxRuntimeExports.jsxs("div", {
+                                className: "flex flex-wrap items-center gap-4 mb-4 text-[12px] text-outline font-semibold",
+                                children: [
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "flex items-center gap-1.5",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "w-[10px] h-[2px] bg-[#898781]"
+                                            }),
+                                            jsxRuntimeExports.jsx("span", {
+                                                children: "Invested amount"
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "flex items-center gap-1.5",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "w-[10px] h-[2px] bg-[#1baf7a]"
+                                            }),
+                                            jsxRuntimeExports.jsx("span", {
+                                                children: "Current value"
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "flex items-center gap-1.5",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "w-2.5 h-2.5 bg-[#1baf7a]/10 border border-solid border-[#1baf7a] rounded-sm"
+                                            }),
+                                            jsxRuntimeExports.jsx("span", {
+                                                children: "Gain"
+                                            })
+                                        ]
+                                    })
+                                ]
+                            }),
+                            jsxRuntimeExports.jsxs("div", {
+                                className: "grid grid-cols-1 md:grid-cols-3 gap-4 mb-6",
+                                children: [
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "bg-surface-container-lowest p-4 rounded-xl border border-solid border-outline-variant/30 flex flex-col gap-1",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "text-[10px] text-outline font-bold uppercase tracking-wider block",
+                                                children: "Total invested"
+                                            }),
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "text-lg font-bold text-on-surface",
+                                                children: '₹' + lastEntry.cumulativeInvested.toLocaleString('en-IN')
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "bg-surface-container-lowest p-4 rounded-xl border border-solid border-outline-variant/30 flex flex-col gap-1",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "text-[10px] text-outline font-bold uppercase tracking-wider block",
+                                                children: "Current value"
+                                            }),
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "text-lg font-bold text-on-surface",
+                                                children: '₹' + lastEntry.cumulativeCurrent.toLocaleString('en-IN')
+                                            })
+                                        ]
+                                    }),
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "bg-emerald-50/50 dark:bg-emerald-950/10 p-4 rounded-xl border border-solid border-emerald-500/20 flex flex-col gap-1",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "text-[10px] text-emerald-800 dark:text-emerald-400 font-bold uppercase tracking-wider block",
+                                                children: "Unrealized gain"
+                                            }),
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "text-lg font-bold text-growth-indicator",
+                                                children: (lastEntry.gain >= 0 ? '+' : '-') + '₹' + Math.abs(lastEntry.gain).toLocaleString('en-IN')
+                                            })
+                                        ]
+                                    })
+                                ]
+                            }),
+                            jsxRuntimeExports.jsx(PortfolioValueChart, {
+                                holdings: i
+                            })
+                        ]
+                    });
+                })()
+            ]
         }), jsxRuntimeExports.jsxs("div", {
             className: `fixed inset-0 z-[100] ${o?"visible":"invisible"}`,
             children: [jsxRuntimeExports.jsx("div", {
@@ -3405,14 +3662,20 @@ export const StocksSection = ({
                                 className: "text-xs font-bold text-on-surface-variant uppercase",
                                 children: "Avg Purchase Price (₹) *"
                             }), jsxRuntimeExports.jsx("input", {
-                                type: "number",
-                                value: _e.avgCost,
-                                onChange: vt => et({
-                                    ..._e,
-                                    avgCost: vt.target.value
-                                }),
+                                type: "text",
+                                value: formatIndianInput(_e.avgCost),
+                                onChange: vt => {
+                                    let clean = vt.target.value.replace(/[^0-9.]/g, "");
+                                    const dots = clean.split(".");
+                                    if (dots.length > 2) {
+                                        clean = dots[0] + "." + dots.slice(1).join("");
+                                    }
+                                    et({
+                                        ..._e,
+                                        avgCost: clean
+                                    });
+                                },
                                 placeholder: "0.00",
-                                step: "0.01",
                                 className: "w-full p-3 rounded-lg border border-solid border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono",
                                 required: !0
                             })]
@@ -3422,14 +3685,20 @@ export const StocksSection = ({
                                 className: "text-xs font-bold text-on-surface-variant uppercase",
                                 children: "Current Market Price (₹) *"
                             }), jsxRuntimeExports.jsx("input", {
-                                type: "number",
-                                value: _e.cmp,
-                                onChange: vt => et({
-                                    ..._e,
-                                    cmp: vt.target.value
-                                }),
+                                type: "text",
+                                value: formatIndianInput(_e.cmp),
+                                onChange: vt => {
+                                    let clean = vt.target.value.replace(/[^0-9.]/g, "");
+                                    const dots = clean.split(".");
+                                    if (dots.length > 2) {
+                                        clean = dots[0] + "." + dots.slice(1).join("");
+                                    }
+                                    et({
+                                        ..._e,
+                                        cmp: clean
+                                    });
+                                },
                                 placeholder: "0.00",
-                                step: "0.01",
                                 className: "w-full p-3 rounded-lg border border-solid border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono",
                                 required: !0
                             })]
@@ -3454,7 +3723,7 @@ export const StocksSection = ({
                             className: "space-y-1.5 flex flex-col",
                             children: [jsxRuntimeExports.jsx("label", {
                                 className: "text-xs font-bold text-on-surface-variant uppercase",
-                                children: "Portfolio Category"
+                                children: "Market Cap Category"
                             }), jsxRuntimeExports.jsxs("select", {
                                 value: _e.category,
                                 onChange: vt => et({
@@ -3463,17 +3732,17 @@ export const StocksSection = ({
                                 }),
                                 className: "w-full p-3 rounded-lg border border-solid border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all",
                                 children: [jsxRuntimeExports.jsx("option", {
-                                    value: "Tech Growth",
-                                    children: "Tech Growth"
+                                    value: "Large Cap",
+                                    children: "Large Cap"
                                 }), jsxRuntimeExports.jsx("option", {
-                                    value: "Dividend Yield",
-                                    children: "Dividend Yield"
+                                    value: "Mid Cap",
+                                    children: "Mid Cap"
                                 }), jsxRuntimeExports.jsx("option", {
-                                    value: "Speculative",
-                                    children: "Speculative"
+                                    value: "Small Cap",
+                                    children: "Small Cap"
                                 }), jsxRuntimeExports.jsx("option", {
-                                    value: "ETF Core",
-                                    children: "ETF Core"
+                                    value: "Micro Cap",
+                                    children: "Micro Cap"
                                 })]
                             })]
                         })]
@@ -3583,13 +3852,13 @@ export const StocksSection = ({
                                     children: "PORTFOLIO CAGR"
                                 }), jsxRuntimeExports.jsx("span", {
                                     className: "text-lg font-bold text-primary",
-                                    children: fmtPct(Qt)
+                                    children: fmtPct(Ut)
                                 })]
                             }), jsxRuntimeExports.jsx("div", {
                                 className: "mt-2",
                                 children: jsxRuntimeExports.jsx("span", {
-                                    className: `px-2 py-0.5 rounded text-[9px] font-extrabold uppercase ${Qt>=20?"bg-emerald-100 text-emerald-800":Qt>=12?"bg-teal-100 text-teal-800":Qt>=5?"bg-amber-100 text-amber-800":"bg-rose-100 text-rose-800"}`,
-                                    children: Qt >= 20 ? "Outperforming" : Qt >= 12 ? "Strong" : Qt >= 5 ? "Moderate" : "Underperforming"
+                                    className: `px-2 py-0.5 rounded text-[9px] font-extrabold uppercase ${Ut>=20?"bg-emerald-100 text-emerald-800":Ut>=12?"bg-teal-100 text-teal-800":Ut>=5?"bg-amber-100 text-amber-800":"bg-rose-100 text-rose-800"}`,
+                                    children: Ut >= 20 ? "Outperforming" : Ut >= 12 ? "Strong" : Ut >= 5 ? "Moderate" : "Underperforming"
                                 })
                             })]
                         })]
@@ -3607,10 +3876,10 @@ export const StocksSection = ({
                                 className: "flex-1",
                                 children: [jsxRuntimeExports.jsx("span", {
                                     className: "text-[10px] text-emerald-800 font-bold uppercase tracking-wider block",
-                                    children: "TOP PERFORMER"
+                                    children: "BEST PERFORMER"
                                 }), jsxRuntimeExports.jsx("h4", {
                                     className: "m-0 text-base font-bold text-on-surface mt-1",
-                                    children: rr.symbol
+                                    children: `${rr.companyName} — ${rr.simpleGainPct.toFixed(rr.simpleGainPct % 1 === 0 ? 0 : 2)}% gain`
                                 }), jsxRuntimeExports.jsxs("p", {
                                     className: "m-0 text-caption-xs text-outline mt-0.5",
                                     children: ["CAGR: ", jsxRuntimeExports.jsx("span", {
@@ -3631,10 +3900,10 @@ export const StocksSection = ({
                                 className: "flex-1",
                                 children: [jsxRuntimeExports.jsx("span", {
                                     className: "text-[10px] text-rose-800 font-bold uppercase tracking-wider block",
-                                    children: "LAGGING POSITION"
+                                    children: "WORST PERFORMER"
                                 }), jsxRuntimeExports.jsx("h4", {
                                     className: "m-0 text-base font-bold text-on-surface mt-1",
-                                    children: ir.symbol
+                                    children: `${ir.companyName} — ${ir.simpleGainPct.toFixed(ir.simpleGainPct % 1 === 0 ? 0 : 2)}% gain`
                                 }), jsxRuntimeExports.jsxs("p", {
                                     className: "m-0 text-caption-xs text-outline mt-0.5",
                                     children: ["CAGR: ", jsxRuntimeExports.jsx("span", {

@@ -16,7 +16,10 @@ export const fmtCurr = (v, compact = false) => {
   return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
-export const fmtPct = (v) => `${(Number(v) || 0).toFixed(2)}%`;
+export const fmtPct = (v) => {
+  const n = Number(v) || 0;
+  return `${parseFloat(n.toFixed(2))}%`;
+};
 
 export const fmtDate = (dateStr) => {
   if (!dateStr) return "—";

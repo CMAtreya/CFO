@@ -36,7 +36,7 @@ function SectionLabel({ title }) {
   );
 }
 
-export function Dashboard({ owners = [], onNavigateToSection, showToast }) {
+export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, showToast }) {
   const [data, setData] = useState({
     netWorth: 0,
     totalAssets: 0,
@@ -596,7 +596,13 @@ export function Dashboard({ owners = [], onNavigateToSection, showToast }) {
             </div>
           </div>
           <div className="mt-4 flex justify-end">
-            <button onClick={() => onNavigateToSection('savings')} className="text-label-md text-primary font-bold flex items-center gap-1 hover:gap-2 transition-all">
+            <button onClick={() => {
+              if (onNavigateToTab) {
+                onNavigateToTab('assets');
+              } else {
+                onNavigateToSection('savings');
+              }
+            }} className="text-label-md text-primary font-bold flex items-center gap-1 hover:gap-2 transition-all">
               View Details <span className="material-symbols-outlined text-sm">arrow_forward</span>
             </button>
           </div>

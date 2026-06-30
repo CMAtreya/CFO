@@ -108,6 +108,9 @@ function initializeUserDatabase(userId) {
       purchase_price REAL,
       purchase_date TEXT,
       current_price REAL,
+      exchange TEXT DEFAULT 'NSE',
+      purchaseDate TEXT,
+      category TEXT DEFAULT 'Large Cap',
       created_at TEXT DEFAULT (datetime('now'))
     );
 
@@ -352,6 +355,11 @@ function initializeUserDatabase(userId) {
       createdAt TEXT DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  try { userDb.prepare("ALTER TABLE stocks ADD COLUMN exchange TEXT DEFAULT 'NSE'").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE stocks ADD COLUMN purchaseDate TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE stocks ADD COLUMN category TEXT DEFAULT 'Large Cap'").run(); } catch(e){}
+
 
   return userDb;
 }
