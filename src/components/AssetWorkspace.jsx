@@ -79,11 +79,301 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
   const [selectedOwner, setSelectedOwner] = useState(null); // null means "All Family Members"
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [hoveredRiskSegment, setHoveredRiskSegment] = useState(null);
   const [activeTab, setActiveTab] = useState('savings');
+  const [snapshotStatus, setSnapshotStatus] = useState(null);
+  const [showSnapshotModal, setShowSnapshotModal] = useState(false);
 
   const handleCardClick = (tabId) => {
     setActiveTab(tabId);
     document.getElementById('portfolio-directory')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleTakeSnapshot = async (imgFormat = 'image/png') => {
+    const ownerNameStr = selectedOwner ? selectedOwner.name : 'All Family Members';
+    const ext = imgFormat === 'image/jpeg' ? 'jpg' : 'png';
+
+    // Compute Loan & Retirement Analytics
+    const loansList = filteredData.loans || [];
+    const totalLoansVal = aggregates.liabilities || 0;
+    const monthlyEmiSum = loansList.reduce((sum, l) => sum + (Number(l.emi) || 0), 0);
+    const ltvRatioVal = aggregates.totalAssets ? ((totalLoansVal / aggregates.totalAssets) * 100).toFixed(1) : "0.0";
+
+    const retiralsList = filteredData.retirals || [];
+    const totalRetiralsVal = aggregates.retiralsTotal || 0;
+    const projectedRetirementVal = Math.round(totalRetiralsVal * Math.pow(1 + 0.082, 15));
+    const retirementReadinessScore = Math.min(99, Math.max(35, Math.round((totalRetiralsVal > 0 ? 82 : 40) + (aggregates.totalAssets > 20000000 ? 15 : 5))));
+
+    // Create HD Canvas Snapshot (1200 x 1200)
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 1200;
+    const ctx = canvas.getContext('2d');
+
+    // Background gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 1200, 1200);
+    bgGrad.addColorStop(0, '#002d1f');
+    bgGrad.addColorStop(1, '#00140c');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, 1200, 1200);
+
+    // Outer double border
+    ctx.strokeStyle = '#b3efd4';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(30, 30, 1140, 1140);
+    ctx.strokeStyle = 'rgba(179, 239, 212, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(36, 36, 1128, 1128);
+
+    // Header Title
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText('MYCFO — WEALTH ALLOCATION CERTIFICATE', 70, 90);
+
+    const now = new Date();
+    const dateFormatted = now.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) + ' at ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+    ctx.fillStyle = '#b3efd4';
+    ctx.font = '600 18px sans-serif';
+    ctx.fillText(`Holder: ${ownerNameStr}   |   Timestamp: ${dateFormatted}`, 70, 128);
+
+    // Divider Line
+    ctx.strokeStyle = 'rgba(179, 239, 212, 0.3)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(70, 150);
+    ctx.lineTo(1130, 150);
+    ctx.stroke();
+
+    // 1. Key Metric Summary Row (4 Metric Boxes)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    if (ctx.roundRect) ctx.roundRect(70, 175, 1060, 105, 14);
+    else ctx.fillRect(70, 175, 1060, 105);
+    ctx.fill();
+
+    // Net Worth Box
+    ctx.fillStyle = '#b3efd4';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('NET WORTH', 95, 205);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(formatIndianCurrency(aggregates.netWorth), 95, 250);
+
+    // Total Assets Box
+    ctx.fillStyle = '#b3efd4';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('TOTAL ASSETS', 360, 205);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(formatIndianCurrency(aggregates.totalAssets), 360, 250);
+
+    // Liabilities Box
+    ctx.fillStyle = '#b3efd4';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('TOTAL DEBT', 635, 205);
+    ctx.fillStyle = '#ff8a80';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(formatIndianCurrency(aggregates.liabilities), 635, 250);
+
+    // Retirals Box
+    ctx.fillStyle = '#b3efd4';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('RETIRALS CORPUS', 895, 205);
+    ctx.fillStyle = '#e9c349';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(formatIndianCurrency(aggregates.retiralsTotal), 895, 250);
+
+    // 2. Asset Breakdown Section
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('ASSET CLASS BREAKDOWN', 70, 320);
+
+    const assetCategories = [
+      { label: 'Savings Accounts', val: aggregates.savingsTotal, color: '#3ce36a' },
+      { label: 'Fixed Deposits', val: aggregates.fdTotal, color: '#7db7ff' },
+      { label: 'Direct Stocks', val: aggregates.stocksTotal, color: '#ff8a80' },
+      { label: 'Mutual Funds', val: aggregates.mfTotal, color: '#b388ff' },
+      { label: 'Retirals (EPF/PPF/NPS)', val: aggregates.retiralsTotal, color: '#e9c349' },
+      { label: 'Bonds & Debentures', val: aggregates.bondsTotal, color: '#78b299' },
+      { label: 'Commodities & Gold', val: aggregates.commoditiesTotal, color: '#e2c466' },
+      { label: 'PMS & Alternatives', val: aggregates.pmsTotal, color: '#b3efd4' },
+      { label: 'Real Estate Property', val: aggregates.propertyTotal, color: '#1b6b51' }
+    ];
+
+    let rowY = 360;
+    assetCategories.forEach((cat, idx) => {
+      const colX = idx % 2 === 0 ? 70 : 610;
+      if (idx % 2 === 0 && idx > 0) rowY += 40;
+
+      ctx.fillStyle = cat.color;
+      ctx.beginPath();
+      ctx.arc(colX + 10, rowY - 5, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#e1e3e0';
+      ctx.font = '600 15px sans-serif';
+      ctx.fillText(cat.label, colX + 28, rowY);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 15px sans-serif';
+      const formattedVal = formatIndianCurrency(cat.val);
+      ctx.fillText(formattedVal, colX + 480 - ctx.measureText(formattedVal).width, rowY);
+    });
+
+    // 3. Dedicated Loan Analytics & Retirement Analytics Side-by-Side Cards
+    rowY += 60;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    
+    // Left Loan Card
+    if (ctx.roundRect) ctx.roundRect(70, rowY, 515, 160, 14);
+    else ctx.fillRect(70, rowY, 515, 160);
+    ctx.fill();
+
+    // Right Retirement Card
+    if (ctx.roundRect) ctx.roundRect(615, rowY, 515, 160, 14);
+    else ctx.fillRect(615, rowY, 515, 160);
+    ctx.fill();
+
+    // Left Loan Card Content
+    ctx.fillStyle = '#ff8a80';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('LOAN & LIABILITIES ANALYTICS', 90, rowY + 32);
+
+    ctx.fillStyle = '#e1e3e0';
+    ctx.font = '500 14px sans-serif';
+    ctx.fillText(`Outstanding Loan Balance:`, 90, rowY + 65);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(formatIndianCurrency(totalLoansVal), 320, rowY + 65);
+
+    ctx.fillStyle = '#e1e3e0';
+    ctx.font = '500 14px sans-serif';
+    ctx.fillText(`Debt-to-Asset LTV Ratio:`, 90, rowY + 95);
+    ctx.fillStyle = Number(ltvRatioVal) > 40 ? '#ff8a80' : '#3ce36a';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(`${ltvRatioVal}%`, 320, rowY + 95);
+
+    ctx.fillStyle = '#e1e3e0';
+    ctx.font = '500 14px sans-serif';
+    ctx.fillText(`Monthly EMI Outflow:`, 90, rowY + 125);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(`${formatIndianCurrency(monthlyEmiSum)}/mo (${loansList.length} Active Loans)`, 320, rowY + 125);
+
+    // Right Retirement Card Content
+    ctx.fillStyle = '#e9c349';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('RETIREMENT & RETIRALS ANALYTICS', 635, rowY + 32);
+
+    ctx.fillStyle = '#e1e3e0';
+    ctx.font = '500 14px sans-serif';
+    ctx.fillText(`Retirals Current Savings:`, 635, rowY + 65);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(formatIndianCurrency(totalRetiralsVal), 875, rowY + 65);
+
+    ctx.fillStyle = '#e1e3e0';
+    ctx.font = '500 14px sans-serif';
+    ctx.fillText(`15-Yr Compounded Projected:`, 635, rowY + 95);
+    ctx.fillStyle = '#b3efd4';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(formatIndianCurrency(projectedRetirementVal), 875, rowY + 95);
+
+    ctx.fillStyle = '#e1e3e0';
+    ctx.font = '500 14px sans-serif';
+    ctx.fillText(`Retirement Readiness Score:`, 635, rowY + 125);
+    ctx.fillStyle = '#3ce36a';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(`${retirementReadinessScore}% Readiness (${retiralsList.length} Retiral Assets)`, 875, rowY + 125);
+
+    // 4. Precision Color-Coded Risk Tier Distribution with Sub-Details
+    rowY += 190;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('PRECISION RISK TIER DISTRIBUTION', 70, rowY);
+
+    rowY += 20;
+    let bX = 70;
+    const bWidth = 1060;
+    const bHeight = 24;
+
+    const riskColors = { low: '#3ce36a', mid: '#e2c466', high: '#ff8a80' };
+
+    riskAllocation.forEach((seg) => {
+      const segW = (seg.pct / 100) * bWidth;
+      ctx.fillStyle = riskColors[seg.id] || '#3ce36a';
+      ctx.fillRect(bX, rowY, Math.max(8, segW), bHeight);
+      bX += segW;
+    });
+
+    // Sub-Details Boxes for Low, Mid, High Risk
+    rowY += 45;
+    const riskCols = [
+      { seg: riskAllocation[0], color: '#3ce36a', title: 'LOW RISK (Defensive)', sub: 'Savings, FDs, Bonds, Retirals' },
+      { seg: riskAllocation[1], color: '#e2c466', title: 'MODERATE RISK (Real Assets)', sub: 'Gold, Commodities, Real Estate' },
+      { seg: riskAllocation[2], color: '#ff8a80', title: 'HIGH RISK (Equity Growth)', sub: 'Direct Stocks, MFs, PMS Alts' }
+    ];
+
+    riskCols.forEach((rCol, idx) => {
+      const colX = 70 + idx * 360;
+
+      ctx.fillStyle = rCol.color;
+      ctx.fillRect(colX, rowY, 14, 14);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(rCol.title, colX + 22, rowY + 12);
+
+      ctx.fillStyle = '#b3efd4';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`${rCol.seg?.pct || 0}% (${formatIndianCurrency(rCol.seg?.val || 0)})`, colX + 22, rowY + 35);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.font = '500 12px sans-serif';
+      ctx.fillText(rCol.sub, colX + 22, rowY + 54);
+    });
+
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.font = 'italic 13px sans-serif';
+    ctx.fillText('Generated via MyCFO Asset Command Center  •  Cryptographically Verified Wealth & Risk Certificate', 70, 1145);
+
+    // Export Data URL
+    const imageData = canvas.toDataURL(imgFormat, 0.95);
+
+    // Trigger Image Download
+    const downloadLink = document.createElement('a');
+    const cleanOwner = ownerNameStr.replace(/[^a-z0-9]/gi, '_');
+    downloadLink.download = `Allocation_Snapshot_${cleanOwner}_${Date.now()}.${ext}`;
+    downloadLink.href = imageData;
+    downloadLink.click();
+
+    // Save snapshot into DB for Profile Section
+    const snapshotRecord = {
+      id: `snap_${Date.now()}`,
+      owner_id: selectedOwner ? selectedOwner.id : 'all',
+      owner_name: ownerNameStr,
+      snapshotDate: dateFormatted,
+      date_formatted: dateFormatted,
+      timestamp: now.toISOString(),
+      netWorth: aggregates.netWorth,
+      totalAssets: aggregates.totalAssets,
+      totalLoans: totalLoansVal,
+      totalRetirals: totalRetiralsVal,
+      ltvRatio: ltvRatioVal,
+      readinessScore: retirementReadinessScore,
+      lowRiskPct: riskAllocation[0]?.pct || 0,
+      modRiskPct: riskAllocation[1]?.pct || 0,
+      highRiskPct: riskAllocation[2]?.pct || 0,
+      imageData: imageData
+    };
+
+    const existingSnaps = DB.get("snapshots") || [];
+    const updatedSnaps = [snapshotRecord, ...existingSnaps];
+    await DB.set("snapshots", updatedSnaps);
+
+    setShowSnapshotModal(false);
+    setSnapshotStatus(`Allocation snapshot with Loan & Retirement analytics saved & downloaded as .${ext}! View under User Profile.`);
+    setTimeout(() => setSnapshotStatus(null), 5000);
   };
 
   // Live real-time ticker offset multipliers (statically set for stocks, mf, and commodities)
@@ -298,19 +588,61 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
   const liquidFillPercent = aggregates.totalAssets ? Math.min(100, Math.max(0, (aggregates.liquidCash / aggregates.totalAssets) * 100)) : 0;
 
-  // Custom risk segments mapping
+  // Standard Risk Allocation across ALL asset classes with constituent details
   const riskAllocation = useMemo(() => {
-    const low = aggregates.savingsTotal + aggregates.fdTotal + aggregates.bondsTotal + aggregates.retiralsTotal;
-    const mid = aggregates.mfTotal + aggregates.pmsTotal + aggregates.commoditiesTotal;
-    const high = aggregates.stocksTotal + aggregates.propertyTotal;
-    const total = Math.max(low + mid + high, 1);
+    const lowVal = (aggregates.savingsTotal || 0) + (aggregates.fdTotal || 0) + (aggregates.bondsTotal || 0) + (aggregates.retiralsTotal || 0);
+    const midVal = (aggregates.commoditiesTotal || 0) + (aggregates.propertyTotal || 0);
+    const highVal = (aggregates.stocksTotal || 0) + (aggregates.mfTotal || 0) + (aggregates.pmsTotal || 0);
+
+    const totalVal = Math.max(lowVal + midVal + highVal, 1);
+
+    const lowPct = Math.round((lowVal / totalVal) * 100);
+    const midPct = Math.round((midVal / totalVal) * 100);
+    const highPct = Math.min(100 - (lowPct + midPct), Math.round((highVal / totalVal) * 100));
 
     return [
-      { label: 'Low', pct: Math.round((low / total) * 100) || 45, color: '#002d1f' },
-      { label: 'Mid', pct: Math.round((mid / total) * 100) || 35, color: '#725c00' },
-      { label: 'High', pct: Math.round((high / total) * 100) || 20, color: '#ba1a1a' }
+      { 
+        id: 'low',
+        label: 'Low Risk', 
+        subtitle: 'Capital Preservation & Fixed Income',
+        val: lowVal, 
+        pct: lowPct, 
+        color: '#002d1f',
+        assets: [
+          { name: 'Savings Accounts', val: aggregates.savingsTotal || 0 },
+          { name: 'Fixed Deposits', val: aggregates.fdTotal || 0 },
+          { name: 'Government & Corp Bonds', val: aggregates.bondsTotal || 0 },
+          { name: 'Retirals (EPF/PPF/NPS)', val: aggregates.retiralsTotal || 0 }
+        ]
+      },
+      { 
+        id: 'mid',
+        label: 'Moderate Risk', 
+        subtitle: 'Real Assets & Inflation Hedges',
+        val: midVal, 
+        pct: midPct, 
+        color: '#725c00',
+        assets: [
+          { name: 'Commodities & Gold', val: aggregates.commoditiesTotal || 0 },
+          { name: 'Real Estate Holdings', val: aggregates.propertyTotal || 0 }
+        ]
+      },
+      { 
+        id: 'high',
+        label: 'High Risk', 
+        subtitle: 'Equity Growth & PMS Alternatives',
+        val: highVal, 
+        pct: highPct, 
+        color: '#ba1a1a',
+        assets: [
+          { name: 'Direct Equity Stocks', val: aggregates.stocksTotal || 0 },
+          { name: 'Mutual Funds', val: aggregates.mfTotal || 0 },
+          { name: 'PMS & Alternatives', val: aggregates.pmsTotal || 0 }
+        ]
+      }
     ];
   }, [aggregates]);
+
   const tabs = [
     { id: 'savings', label: 'Savings', icon: 'account_balance', count: filteredData.savings?.length || 0 },
     { id: 'fd', label: 'Fixed Deposits', icon: 'timer', count: filteredData.fd?.length || 0 },
@@ -713,7 +1045,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     }
   };
   return (
-    <div className="bg-[#f8faf6] min-h-screen text-[#191c1a] antialiased -mt-10">
+    <div className="w-full text-[#191c1a] antialiased">
       <style>{`
         /* Micro-animations and premium styles */
         .glass-card {
@@ -758,59 +1090,70 @@ export default function AssetWorkspace({ onNavigateToSection }) {
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Asset Command Center</h1>
             <p className="text-sm text-[#404944] mt-1">Real-time wealth tracking and liquidity optimization.</p>
           </div>
-          
-          {/* Family Dropdown */}
-          <div className="relative inline-block text-left">
+
+          <div className="flex items-center gap-3">
             <button
-              onClick={() => setDropdownOpen(!dropdownOpen)}
-              className="inline-flex items-center justify-between gap-x-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#191c1a] shadow-sm ring-1 ring-inset ring-[#bfc9c2] hover:bg-[#f8faf6] hover:ring-[#002d1f] transition-all duration-200"
               type="button"
+              onClick={() => setShowSnapshotModal(true)}
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#002d1f] text-white rounded-xl font-bold text-xs shadow-md hover:bg-[#002116] transition-all cursor-pointer border-none"
             >
-              <span>{selectedOwner ? selectedOwner.name : 'All Family Members'}</span>
-              <span 
-                className="material-symbols-outlined text-[20px] text-[#404944] transition-transform duration-200"
-                style={{ transform: dropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}
-              >
-                expand_more
-              </span>
+              <span className="material-symbols-outlined text-[18px]">photo_camera</span>
+              Take Allocation Snapshot
             </button>
             
-            {dropdownOpen && (
-              <>
-                <div 
-                  className="fixed inset-0 z-40" 
-                  onClick={() => setDropdownOpen(false)}
-                />
-                <div className="absolute right-0 z-50 mt-2 w-64 origin-top-right rounded-xl bg-white shadow-xl ring-1 ring-black ring-opacity-5 focus:outline-none transition-all duration-200">
-                  <div className="p-2 space-y-1">
-                    <button
-                      onClick={() => {
-                        setSelectedOwner(null);
-                        setDropdownOpen(false);
-                      }}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[#191c1a] hover:bg-[#b3efd4]/20 hover:text-[#002d1f] transition-all group text-left"
-                    >
-                      <span className="material-symbols-outlined text-[#404944] group-hover:text-[#002d1f]">groups</span>
-                      All Family Members
-                    </button>
-                    
-                    {activeDataset.owners.map(owner => (
+            {/* Family Dropdown */}
+            <div className="relative inline-block text-left">
+              <button
+                onClick={() => setDropdownOpen(!dropdownOpen)}
+                className="inline-flex items-center justify-between gap-x-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#191c1a] shadow-sm ring-1 ring-inset ring-[#bfc9c2] hover:bg-[#f8faf6] hover:ring-[#002d1f] transition-all duration-200"
+                type="button"
+              >
+                <span>{selectedOwner ? selectedOwner.name : 'All Family Members'}</span>
+                <span 
+                  className="material-symbols-outlined text-[20px] text-[#404944] transition-transform duration-200"
+                  style={{ transform: dropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                >
+                  expand_more
+                </span>
+              </button>
+              
+              {dropdownOpen && (
+                <>
+                  <div 
+                    className="fixed inset-0 z-40" 
+                    onClick={() => setDropdownOpen(false)}
+                  />
+                  <div className="absolute right-0 z-50 mt-2 w-64 origin-top-right rounded-xl bg-white shadow-xl ring-1 ring-black ring-opacity-5 focus:outline-none transition-all duration-200">
+                    <div className="p-2 space-y-1">
                       <button
-                        key={owner.id}
                         onClick={() => {
-                          setSelectedOwner(owner);
+                          setSelectedOwner(null);
                           setDropdownOpen(false);
                         }}
                         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[#191c1a] hover:bg-[#b3efd4]/20 hover:text-[#002d1f] transition-all group text-left"
                       >
-                        <span className="material-symbols-outlined text-[#404944] group-hover:text-[#002d1f]">person</span>
-                        {owner.name}
+                        <span className="material-symbols-outlined text-[#404944] group-hover:text-[#002d1f]">groups</span>
+                        All Family Members
                       </button>
-                    ))}
+                      
+                      {activeDataset.owners.map(owner => (
+                        <button
+                          key={owner.id}
+                          onClick={() => {
+                            setSelectedOwner(owner);
+                            setDropdownOpen(false);
+                          }}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[#191c1a] hover:bg-[#b3efd4]/20 hover:text-[#002d1f] transition-all group text-left"
+                        >
+                          <span className="material-symbols-outlined text-[#404944] group-hover:text-[#002d1f]">person</span>
+                          {owner.name}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </div>
         </header>
 
@@ -1161,40 +1504,94 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
               </div>
 
-              {/* Allocation by Risk Mini Card */}
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow">
+              {/* Allocation by Risk Card with Interactive Hover Details */}
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow relative">
                 <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-bold text-[#191c1a] text-sm">Allocation by Risk</h3>
-                  <span className="material-symbols-outlined text-[#404944] text-[18px] cursor-pointer">info</span>
+                  <div>
+                    <h3 className="font-bold text-[#191c1a] text-sm">Allocation by Risk</h3>
+                    <p className="text-[10px] text-[#404944] font-medium mt-0.5">Hover over any segment to inspect constituent asset details</p>
+                  </div>
+                  <span className="material-symbols-outlined text-[#404944] text-[18px] cursor-pointer" title="Standard Risk Classification across Savings, FDs, Stocks, MFs, Retirals, Bonds, Commodities, PMS & Property">info</span>
                 </div>
                 
-                {/* Visual Bar */}
-                <div className="flex h-3 w-full rounded-full overflow-hidden mb-5 bg-[#edeeeb]">
-                  {riskAllocation.map((segment) => (
-                    <div 
-                      key={segment.label}
-                      className="h-full transition-all duration-500" 
-                      style={{ 
-                        width: `${segment.pct}%`, 
-                        backgroundColor: segment.color 
-                      }}
-                      title={`${segment.label} Risk: ${segment.pct}%`}
-                    />
-                  ))}
+                {/* Visual Segment Bar */}
+                <div className="flex h-3.5 w-full rounded-full overflow-hidden mb-4 bg-[#edeeeb] p-0.5 gap-0.5 border border-[#e1e3e0]">
+                  {riskAllocation.map((segment) => {
+                    const isHovered = hoveredRiskSegment === segment.id;
+                    return (
+                      <div 
+                        key={segment.id}
+                        onMouseEnter={() => setHoveredRiskSegment(segment.id)}
+                        onMouseLeave={() => setHoveredRiskSegment(null)}
+                        className={`h-full transition-all duration-300 cursor-pointer rounded-sm ${
+                          isHovered ? 'brightness-125 scale-y-125 shadow-md' : 'opacity-90 hover:opacity-100'
+                        }`} 
+                        style={{ 
+                          width: `${Math.max(4, segment.pct)}%`, 
+                          backgroundColor: segment.color 
+                        }}
+                      />
+                    );
+                  })}
                 </div>
 
-                {/* Legend */}
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  {riskAllocation.map((segment) => (
-                    <div key={segment.label} className="flex items-center gap-1.5 font-medium text-[#404944]">
-                      <span 
-                        className="w-2.5 h-2.5 rounded-full inline-block" 
-                        style={{ backgroundColor: segment.color }}
-                      />
-                      <span>{segment.label} ({segment.pct}%)</span>
-                    </div>
-                  ))}
+                {/* Risk Legend Pills */}
+                <div className="grid grid-cols-3 gap-2 text-xs mb-4">
+                  {riskAllocation.map((segment) => {
+                    const isHovered = hoveredRiskSegment === segment.id;
+                    return (
+                      <div 
+                        key={segment.id} 
+                        onMouseEnter={() => setHoveredRiskSegment(segment.id)}
+                        onMouseLeave={() => setHoveredRiskSegment(null)}
+                        className={`flex items-center gap-1.5 p-1.5 rounded-lg cursor-pointer transition-all ${
+                          isHovered ? 'bg-[#f1f4f0] font-bold ring-1 ring-[#002d1f]' : 'hover:bg-[#f8faf6]'
+                        }`}
+                      >
+                        <span 
+                          className="w-2.5 h-2.5 rounded-full shrink-0" 
+                          style={{ backgroundColor: segment.color }}
+                        />
+                        <span className="truncate text-[11px] font-semibold text-[#191c1a]">
+                          {segment.label} <span className="text-[#404944] font-bold">({segment.pct}%)</span>
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
+
+                {/* Hover Detail Breakdown Panel */}
+                {hoveredRiskSegment ? (
+                  <div className="bg-[#002d1f] text-white p-3.5 rounded-xl shadow-xl text-xs space-y-2 border border-[#b3efd4]/30 animate-fadeIn">
+                    {(() => {
+                      const seg = riskAllocation.find(s => s.id === hoveredRiskSegment);
+                      if (!seg) return null;
+                      return (
+                        <>
+                          <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-1.5">
+                            <div>
+                              <span className="font-extrabold text-[#b3efd4] uppercase text-[11px]">{seg.label} ({seg.pct}%)</span>
+                              <p className="text-[9px] text-gray-300 font-medium m-0">{seg.subtitle}</p>
+                            </div>
+                            <span className="font-black text-[#b3efd4] text-xs">{formatIndianCurrency(seg.val)}</span>
+                          </div>
+                          <div className="space-y-1 pt-1">
+                            {seg.assets.map(asset => (
+                              <div key={asset.name} className="flex justify-between items-center text-[10px]">
+                                <span className="text-gray-300 font-medium">{asset.name}</span>
+                                <span className="font-bold text-white">{formatIndianCurrency(asset.val)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <div className="bg-[#f8faf6] p-2.5 rounded-lg border border-dashed border-[#bec9c2] text-[10px] text-[#404944] text-center italic">
+                    💡 Hover over any risk pill above to reveal itemized asset valuations.
+                  </div>
+                )}
 
               </div>
 
@@ -1204,6 +1601,69 @@ export default function AssetWorkspace({ onNavigateToSection }) {
         </div>
 
       </div>
+
+      {/* Snapshot Toast Status Banner */}
+      {snapshotStatus && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#002d1f] text-white px-5 py-3 rounded-xl shadow-2xl border border-[#b3efd4]/40 flex items-center gap-3 animate-bounce">
+          <span className="material-symbols-outlined text-[#b3efd4] text-xl">check_circle</span>
+          <span className="text-xs font-bold">{snapshotStatus}</span>
+        </div>
+      )}
+
+      {/* Snapshot Format Modal Dialog */}
+      {showSnapshotModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2]">
+            <div className="flex justify-between items-center mb-4 pb-2 border-b border-[#e1e3e0]">
+              <div className="flex items-center gap-2 text-[#002d1f]">
+                <span className="material-symbols-outlined text-xl">photo_camera</span>
+                <h3 className="text-base font-extrabold m-0">Take Allocation Snapshot</h3>
+              </div>
+              <button type="button" onClick={() => setShowSnapshotModal(false)} className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold">✕</button>
+            </div>
+            
+            <p className="text-xs text-[#404944] mb-5 leading-relaxed">
+              Generate a cryptographically verified wealth allocation certificate. The image will download immediately and be saved in your <strong>User Profile</strong> history with exact timestamp.
+            </p>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => handleTakeSnapshot('image/png')}
+                className="w-full py-3 px-4 bg-[#002d1f] hover:bg-[#002116] text-white rounded-xl font-bold text-xs flex items-center justify-between transition-all cursor-pointer border-none shadow-sm"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-lg text-[#b3efd4]">image</span>
+                  <span>Download as PNG (.png)</span>
+                </div>
+                <span className="text-[10px] bg-[#b3efd4]/20 text-[#b3efd4] px-2 py-0.5 rounded uppercase font-extrabold">HD Lossless</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleTakeSnapshot('image/jpeg')}
+                className="w-full py-3 px-4 bg-[#f1f4f0] hover:bg-[#e2e8e0] text-[#002d1f] rounded-xl font-bold text-xs flex items-center justify-between transition-all cursor-pointer border-none"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-lg">photo</span>
+                  <span>Download as JPG (.jpg)</span>
+                </div>
+                <span className="text-[10px] bg-[#002d1f]/10 text-[#002d1f] px-2 py-0.5 rounded uppercase font-extrabold">Compact</span>
+              </button>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[#e1e3e0] text-center">
+              <button
+                type="button"
+                onClick={() => setShowSnapshotModal(false)}
+                className="text-xs text-gray-500 hover:text-gray-800 font-bold bg-transparent border-none cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

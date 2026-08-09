@@ -452,6 +452,10 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
 
   const onTrack = retirementData.readinessPercentage >= 75;
 
+  // User age calculation for Industry Standard Asset Allocation
+  const userAge = (primaryOwner && Number(primaryOwner.age)) || 
+    (owners && owners.length ? Math.round(owners.reduce((s, o) => s + (Number(o.age) || 35), 0) / owners.length) : 35);
+
   // Asset allocation calculations
   const totalAllocated = data.totalAssets || 0;
   const equityVal = data.stocks + data.mf;
@@ -466,13 +470,23 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
   const rePct = totalAllocated > 0 ? Math.round((reVal / totalAllocated) * 100) : 0;
   const othersPct = totalAllocated > 0 ? Math.round((othersVal / totalAllocated) * 100) : 0;
 
+  // Industry Standard Benchmark Formulas (Rule of 110: Target Equity % = 110 - User Age)
+  const targetEquityPct = Math.max(20, Math.min(80, 110 - userAge));
+  const targetDebtPct = Math.max(15, Math.min(65, userAge - 10));
+  const remainingPct = Math.max(0, 100 - (targetEquityPct + targetDebtPct));
+  const targetGoldPct = Math.round(remainingPct * 0.35);
+  const targetRePct = Math.round(remainingPct * 0.40);
+  const targetOthersPct = Math.max(0, 100 - (targetEquityPct + targetDebtPct + targetGoldPct + targetRePct));
+
+  const equityDiff = equityPct - targetEquityPct;
+  const debtDiff = debtPct - targetDebtPct;
+  const isBalanced = Math.abs(equityDiff) <= 8 && Math.abs(debtDiff) <= 8;
+
   const equityDash = (equityPct / 100) * 251.3;
   const debtDash = (debtPct / 100) * 251.3;
   const goldDash = (goldPct / 100) * 251.3;
   const reDash = (rePct / 100) * 251.3;
   const othersDash = (othersPct / 100) * 251.3;
-
-  const isBalanced = (equityPct >= 40 && equityPct <= 60) && (debtPct >= 20 && debtPct <= 40);
 
   // Recommendations data
   const equityGap = (0.50 * totalAllocated) - equityVal;
@@ -913,10 +927,12 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
           <div className="flex justify-between items-center mb-6">
             <div className="flex items-center gap-2">
               <span className="font-label-sm text-on-surface-variant uppercase">6. Asset Allocation</span>
-              <span className="material-symbols-outlined text-sm text-outline cursor-help" title="Global portfolio asset distribution status">info</span>
+              <span className="material-symbols-outlined text-sm text-outline cursor-help" title={`Industry Benchmark for Age ${userAge}: Rule of 110 (Target Equity = 110 - Age)`}>info</span>
             </div>
-            <span className={`bg-${isBalanced ? 'growth-indicator' : 'secondary'}/10 text-&{isBalanced ? 'growth-indicator' : 'secondary'} px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider`}>
-              {isBalanced ? "Well Balanced" : "Imbalanced"}
+            <span className={`px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+              isBalanced ? "bg-[#e1f0da] text-[#1b6b51]" : "bg-amber-100 text-amber-800"
+            }`}>
+              {isBalanced ? `Optimal (Age ${userAge})` : equityDiff > 8 ? "Over-Equity" : equityDiff < -8 ? "Under-Equity" : "Needs Rebalance"}
             </span>
           </div>
           <div className="flex gap-4 items-center">
@@ -954,53 +970,79 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
             <div className="flex-grow space-y-2.5 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="w-3 h-3 rounded-full bg-primary-container shrink-0"></div>
+                  <div className="w-3 h-3 rounded-full bg-[#004532] shrink-0"></div>
                   <span className="text-[10px] font-bold">Equity</span>
                 </div>
                 <span className="text-[10px] text-right truncate">{equityPct}% <span className="text-on-surface-variant">({formatIndianCurrency(equityVal, true)})</span></span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="w-3 h-3 rounded-full bg-primary-fixed-dim shrink-0"></div>
+                  <div className="w-3 h-3 rounded-full bg-[#78b299] shrink-0"></div>
                   <span className="text-[10px] font-bold">Debt</span>
                 </div>
                 <span className="text-[10px] text-right truncate">{debtPct}% <span className="text-on-surface-variant">({formatIndianCurrency(debtVal, true)})</span></span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="w-3 h-3 rounded-full bg-secondary-fixed-dim shrink-0"></div>
+                  <div className="w-3 h-3 rounded-full bg-[#e2c466] shrink-0"></div>
                   <span className="text-[10px] font-bold">Gold</span>
                 </div>
                 <span className="text-[10px] text-right truncate">{goldPct}% <span className="text-on-surface-variant">({formatIndianCurrency(goldVal, true)})</span></span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="w-3 h-3 rounded-full bg-growth-indicator shrink-0"></div>
+                  <div className="w-3 h-3 rounded-full bg-[#1b6b51] shrink-0"></div>
                   <span className="text-[10px] font-bold">Real Estate</span>
                 </div>
                 <span className="text-[10px] text-right truncate">{rePct}% <span className="text-on-surface-variant">({formatIndianCurrency(reVal, true)})</span></span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="w-3 h-3 rounded-full bg-outline-muted shrink-0"></div>
+                  <div className="w-3 h-3 rounded-full bg-[#bec9c2] shrink-0"></div>
                   <span className="text-[10px] font-bold">Others</span>
                 </div>
                 <span className="text-[10px] text-right truncate">{othersPct}% <span className="text-on-surface-variant">({formatIndianCurrency(othersVal, true)})</span></span>
               </div>
             </div>
           </div>
-          <div className="mt-8 pt-4 border-t border-outline-variant">
-            <div className="text-[9px] font-bold uppercase text-on-surface-variant mb-2">vs Industry Standard</div>
-            <div className="grid grid-cols-5 gap-1 text-center">
-              <div><div className="text-[9px] font-bold">Equity</div><div className="text-[9px] text-on-surface-variant">45-55%</div></div>
-              <div><div className="text-[9px] font-bold">Debt</div><div className="text-[9px] text-on-surface-variant">25-35%</div></div>
-              <div><div className="text-[9px] font-bold">Gold</div><div className="text-[9px] text-on-surface-variant">5-15%</div></div>
-              <div><div className="text-[9px] font-bold">Real Estate</div><div className="text-[9px] text-on-surface-variant">5-10%</div></div>
-              <div><div className="text-[9px] font-bold">Others</div><div className="text-[9px] text-on-surface-variant">0-5%</div></div>
+
+          {/* Dynamic Industry Standard Comparison vs Profile User Age */}
+          <div className="mt-6 pt-4 border-t border-outline-variant">
+            <div className="flex justify-between items-center mb-2">
+              <div className="text-[9px] font-bold uppercase text-on-surface-variant">vs Industry Standard (Rule of 110)</div>
+              <span className="text-[9px] font-extrabold text-[#002d1f] bg-[#f1f4f0] px-2 py-0.5 rounded">User Age: {userAge} Yrs</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5 text-center">
+              <div className="bg-surface-container-low p-1.5 rounded border border-outline-variant/30">
+                <div className="text-[9px] font-extrabold text-[#002d1f]">Equity</div>
+                <div className="text-[10px] font-black text-[#1b6b51]">{targetEquityPct}%</div>
+                <div className="text-[8px] text-on-surface-variant">Act: {equityPct}%</div>
+              </div>
+              <div className="bg-surface-container-low p-1.5 rounded border border-outline-variant/30">
+                <div className="text-[9px] font-extrabold text-[#002d1f]">Debt</div>
+                <div className="text-[10px] font-black text-[#1b6b51]">{targetDebtPct}%</div>
+                <div className="text-[8px] text-on-surface-variant">Act: {debtPct}%</div>
+              </div>
+              <div className="bg-surface-container-low p-1.5 rounded border border-outline-variant/30">
+                <div className="text-[9px] font-extrabold text-[#002d1f]">Gold</div>
+                <div className="text-[10px] font-black text-[#1b6b51]">{targetGoldPct}%</div>
+                <div className="text-[8px] text-on-surface-variant">Act: {goldPct}%</div>
+              </div>
+              <div className="bg-surface-container-low p-1.5 rounded border border-outline-variant/30">
+                <div className="text-[9px] font-extrabold text-[#002d1f]">Real Estate</div>
+                <div className="text-[10px] font-black text-[#1b6b51]">{targetRePct}%</div>
+                <div className="text-[8px] text-on-surface-variant">Act: {rePct}%</div>
+              </div>
+              <div className="bg-surface-container-low p-1.5 rounded border border-outline-variant/30">
+                <div className="text-[9px] font-extrabold text-[#002d1f]">Others</div>
+                <div className="text-[10px] font-black text-[#1b6b51]">{targetOthersPct}%</div>
+                <div className="text-[8px] text-on-surface-variant">Act: {othersPct}%</div>
+              </div>
             </div>
           </div>
-          <div className="mt-6 flex justify-center">
-            <button onClick={() => onNavigateToSection('stocks')} className="text-label-md text-primary font-bold flex items-center gap-1 hover:gap-2 transition-all">
+
+          <div className="mt-5 flex justify-center">
+            <button onClick={() => onNavigateToSection('stocks')} className="text-label-md text-primary font-bold flex items-center gap-1 hover:gap-2 transition-all cursor-pointer bg-transparent border-none">
               Improve Allocation <span className="material-symbols-outlined text-sm">arrow_forward</span>
             </button>
           </div>

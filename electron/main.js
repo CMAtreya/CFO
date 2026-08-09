@@ -145,6 +145,9 @@ function initializeUserDatabase(userId) {
       coupon_rate REAL,
       maturity_date TEXT,
       credit_rating TEXT,
+      coupon REAL DEFAULT 0,
+      yield REAL DEFAULT 0,
+      maturityDate TEXT,
       created_at TEXT DEFAULT (datetime('now'))
     );
 
@@ -250,6 +253,7 @@ function initializeUserDatabase(userId) {
       name TEXT NOT NULL,
       relationship TEXT DEFAULT 'Self',
       is_primary INTEGER DEFAULT 0,
+      age INTEGER DEFAULT 35,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -260,7 +264,8 @@ function initializeUserDatabase(userId) {
       owner_id TEXT,
       nominee TEXT,
       accountNo TEXT,
-      balance REAL DEFAULT 0
+      balance REAL DEFAULT 0,
+      interestRate REAL DEFAULT 3.5
     );
 
     CREATE TABLE IF NOT EXISTS fd (
@@ -297,14 +302,19 @@ function initializeUserDatabase(userId) {
     CREATE TABLE IF NOT EXISTS pms (
       id TEXT PRIMARY KEY,
       owner_id TEXT,
+      joint_owner_id TEXT,
+      name TEXT,
       investmentType TEXT,
       company TEXT,
+      manager TEXT,
       pmsName TEXT,
       investedDate TEXT,
       investedAmount REAL DEFAULT 0,
       currentAmount REAL DEFAULT 0,
       gain REAL DEFAULT 0,
-      gainPct REAL DEFAULT 0
+      gainPct REAL DEFAULT 0,
+      xirr REAL DEFAULT 0,
+      status TEXT DEFAULT 'ACTIVE'
     );
 
     CREATE TABLE IF NOT EXISTS loans (
@@ -359,7 +369,27 @@ function initializeUserDatabase(userId) {
   try { userDb.prepare("ALTER TABLE stocks ADD COLUMN exchange TEXT DEFAULT 'NSE'").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE stocks ADD COLUMN purchaseDate TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE stocks ADD COLUMN category TEXT DEFAULT 'Large Cap'").run(); } catch(e){}
-
+  try { userDb.prepare("ALTER TABLE bonds ADD COLUMN coupon REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE bonds ADD COLUMN yield REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE bonds ADD COLUMN maturityDate TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE pms ADD COLUMN name TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE pms ADD COLUMN manager TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE pms ADD COLUMN joint_owner_id TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE pms ADD COLUMN xirr REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE pms ADD COLUMN status TEXT DEFAULT 'ACTIVE'").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN age INTEGER DEFAULT 35").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN imageData TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN date_formatted TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN owner_name TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN lowRiskPct REAL").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN modRiskPct REAL").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN highRiskPct REAL").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE property ADD COLUMN appreciation REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE property ADD COLUMN rentalIncome REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE property ADD COLUMN rentalYield REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE property ADD COLUMN occupancyStatus TEXT DEFAULT 'Rented'").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE property ADD COLUMN taxAmount REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE savings ADD COLUMN interestRate REAL DEFAULT 3.5").run(); } catch(e){}
 
   return userDb;
 }

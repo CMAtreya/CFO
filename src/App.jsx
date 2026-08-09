@@ -18,19 +18,23 @@ import { DB, isElectronApp } from './utils/db';
 import { theme } from './utils/constants';
 
 import FDSection from './components/FDSection';
+import MFSection from './components/MFSection';
+import SavingsSection from './components/SavingsSection';
 
-// Import all sections from MyCFO.jsx
+// Import remaining sections from MyCFO.jsx
 import {
-  SavingsSection, StocksSection, MFSection,
+  StocksSection,
   RetiralsSection,
-  PropertySection, LoansSection, InsuranceSection,
-  SnapshotsSection, ReportsSection,
+  LoansSection, InsuranceSection,
+  SnapshotsSection,
   OwnersSection, SettingsSection
 } from './MyCFO';
 import RetirementSection from './components/RetirementSection';
 import BondsSection from './components/BondsSection';
 import CommoditiesSection from './components/CommoditiesSection';
 import PMSSection from './components/PMSSection';
+import PropertySection from './components/PropertySection';
+import ReportsSection from './components/ReportsSection';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -178,6 +182,67 @@ export default function App() {
   // Main App - All sections wired up
   const commonProps = { owners, showToast };
 
+  const getBreadcrumb = () => {
+    if (active === 'dashboard' && topTab === 'portfolio') {
+      return null;
+    }
+
+    let parent = 'Dashboard';
+    let child = '';
+    let targetTab = 'portfolio';
+
+    if (active === 'dashboard') {
+      if (topTab === 'finscore') { child = 'Financial Health'; }
+      else if (topTab === 'assets') { child = 'Asset Workspace'; }
+      else if (topTab === 'loan') { parent = 'Liabilities'; child = 'Loans'; }
+      else if (topTab === 'insurance') { parent = 'Protection'; child = 'Insurance'; }
+      else if (topTab === 'retirement') { parent = 'Planning'; child = 'Retirement Intelligence'; }
+      else if (topTab === 'report') { parent = 'Workspace'; child = 'Reports & Analytics'; }
+      else if (topTab === 'interest') { parent = 'Workspace'; child = 'Interest Calculator'; }
+      else if (topTab === 'maturities') { parent = 'Workspace'; child = 'FD Maturities'; }
+      else if (topTab === 'snapshots') { parent = 'Workspace'; child = 'Snapshots'; }
+      else { return null; }
+    } else {
+      if (active === 'savings') { parent = 'Assets'; child = 'Savings'; }
+      else if (active === 'fd') { parent = 'Assets'; child = 'Fixed Deposits'; }
+      else if (active === 'stocks') { parent = 'Assets'; child = 'Stocks'; }
+      else if (active === 'mf') { parent = 'Assets'; child = 'Mutual Funds'; }
+      else if (active === 'retirals') { parent = 'Assets'; child = 'Retirement Benefits'; }
+      else if (active === 'bonds') { parent = 'Assets'; child = 'Bonds'; }
+      else if (active === 'commodities') { parent = 'Assets'; child = 'Commodities'; }
+      else if (active === 'pms') { parent = 'Assets'; child = 'PMS'; }
+      else if (active === 'property') { parent = 'Assets'; child = 'Real Estate'; }
+      else if (active === 'loans') { parent = 'Liabilities'; child = 'Loans'; }
+      else if (active === 'insurance') { parent = 'Protection'; child = 'Insurance'; }
+      else if (active === 'snapshots') { parent = 'Workspace'; child = 'Snapshots'; }
+      else if (active === 'reports') { parent = 'Workspace'; child = 'Reports & Analytics'; }
+      else if (active === 'retirement') { parent = 'Planning'; child = 'Retirement Intelligence'; }
+      else if (active === 'owners') { parent = 'Settings'; child = 'Family Members'; }
+      else if (active === 'settings') { parent = 'Settings'; child = 'System Settings'; }
+      else if (active === 'profile') { parent = 'Settings'; child = 'User Profile'; }
+      else { child = active.charAt(0).toUpperCase() + active.slice(1); }
+    }
+
+    return { parent, child, targetTab };
+  };
+
+  const handleParentClick = (parent) => {
+    setActive('dashboard');
+    if (parent === 'Assets') {
+      setTopTab('assets');
+    } else if (parent === 'Liabilities') {
+      setTopTab('loan');
+    } else if (parent === 'Protection') {
+      setTopTab('insurance');
+    } else if (parent === 'Planning') {
+      setTopTab('retirement');
+    } else if (parent === 'Workspace') {
+      setTopTab('report');
+    } else {
+      setTopTab('portfolio');
+    }
+  };
+
   const sections = {
     dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
     profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} />,
@@ -307,10 +372,28 @@ export default function App() {
         />
         <div style={{ 
             flex: 1, 
-            overflowY: 'auto', 
-            padding: (active === 'retirals' || active === 'retirement' || (active === 'dashboard' && topTab === 'retirement')) ? '0' : 'clamp(12px, 2vw, 28px) clamp(16px, 3vw, 40px)',
-            paddingTop: (active === 'retirals' || active === 'retirement' || (active === 'dashboard' && topTab === 'retirement')) ? '64px' : '88px'
+            overflowY: 'scroll', 
+            scrollbarGutter: 'stable',
+            padding: '24px 32px 80px 32px',
+            paddingTop: '88px'
           }}>
+          {(() => {
+            const bc = getBreadcrumb();
+            if (!bc) return null;
+            return (
+              <nav className="flex items-center gap-2 mb-4 text-[#6f7973] font-label-sm text-label-sm select-none">
+                <button 
+                  type="button" 
+                  onClick={() => handleParentClick(bc.parent)}
+                  className="hover:text-[#004532] bg-transparent border-none p-0 cursor-pointer font-bold text-[#6f7973] transition-colors"
+                >
+                  {bc.parent}
+                </button>
+                <span className="material-symbols-outlined text-[14px] text-[#6f7973] leading-none">chevron_right</span>
+                <span className="text-[#002d1f] font-bold">{bc.child}</span>
+              </nav>
+            );
+          })()}
         {renderSection()}
         </div>
         <EdgeBackButton show={active !== 'dashboard' || topTab !== 'portfolio'} />

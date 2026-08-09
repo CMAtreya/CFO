@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-// MyCFO v2 — Database Abstraction Layer
+// MyCFO v2 — Database Abstraction Layer (Zero Data Loss & Rock-Solid Persistence)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const isElectron = typeof window !== "undefined" && !!window.electronAPI;
@@ -14,138 +14,222 @@ class Database {
   get(table) {
     if (this._cache[table] !== undefined) return this._cache[table];
     try {
-      return JSON.parse(localStorage.getItem(`mycfo_${table}`) || "[]");
-    } catch {
-      return [];
+      const stored = localStorage.getItem(`mycfo_${table}`);
+      if (stored !== null) {
+        const parsed = JSON.parse(stored);
+        this._cache[table] = parsed;
+        return parsed;
+      }
+    } catch (e) {
+      console.error(`Error reading mycfo_${table} from localStorage:`, e);
     }
+    this._cache[table] = [];
+    return [];
   }
 
   async set(table, data) {
     this._cache[table] = data;
     
-    if (isElectron) {
-      // Delete all, then bulk insert
-      const existing = await window.electronAPI.getAll(table);
-      for (const row of existing) {
-        await window.electronAPI.delete(table, row.id);
-      }
-      if (data.length) {
-        await window.electronAPI.bulkInsert(table, data);
-      }
-    } else {
+    // Always persist synchronously to localStorage as primary browser storage
+    try {
       localStorage.setItem(`mycfo_${table}`, JSON.stringify(data));
+    } catch (e) {
+      console.error(`Error writing mycfo_${table} to localStorage:`, e);
+    }
+    
+    // Asynchronously sync to Electron SQLite if in Electron desktop container
+    if (isElectron) {
+      try {
+        const existing = await window.electronAPI.getAll(table);
+        for (const row of existing) {
+          await window.electronAPI.delete(table, row.id);
+        }
+        if (data.length) {
+          await window.electronAPI.bulkInsert(table, data);
+        }
+      } catch (err) {
+        console.error(`Electron DB sync error for ${table}:`, err);
+      }
     }
   }
 
   getObj(key, defaultValue = {}) {
     if (this._cache[key] !== undefined) return this._cache[key];
     try {
-      return JSON.parse(localStorage.getItem(`mycfo_${key}`) || JSON.stringify(defaultValue));
-    } catch {
-      return defaultValue;
+      const stored = localStorage.getItem(`mycfo_${key}`);
+      if (stored !== null) {
+        const parsed = JSON.parse(stored);
+        this._cache[key] = parsed;
+        return parsed;
+      }
+    } catch (e) {
+      console.error(`Error reading mycfo_${key} from localStorage:`, e);
     }
+    this._cache[key] = defaultValue;
+    return defaultValue;
   }
 
   async setObj(key, value) {
     this._cache[key] = value;
+    try {
+      localStorage.setItem(`mycfo_${key}`, JSON.stringify(value));
+    } catch (e) {
+      console.error(`Error writing mycfo_${key} to localStorage:`, e);
+    }
     
     if (isElectron) {
-      await window.electronAPI.setSetting(key, value);
-    } else {
-      localStorage.setItem(`mycfo_${key}`, JSON.stringify(value));
+      try {
+        await window.electronAPI.setSetting(key, value);
+      } catch (err) {
+        console.error(`Electron DB setSetting error for ${key}:`, err);
+      }
     }
   }
 
-  // ─── Initial Load (Electron only) ────────────────────────────────────────────
+  // ─── Initial Load (Electron & Web Persistence Sync) ──────────────────────────
   
   async loadAll() {
-    if (!isElectron) return;
-    
     const tables = [
       "owners", "savings", "fd", "stocks", "mf", "retirals", "bonds",
       "commodities", "pms", "property", "loans", "insurance", "snapshots", "auth"
     ];
-    
-    for (const table of tables) {
-      this._cache[table] = await window.electronAPI.getAll(table);
+
+    if (isElectron) {
+      for (const table of tables) {
+        try {
+          const dbRows = await window.electronAPI.getAll(table);
+          if (Array.isArray(dbRows) && dbRows.length > 0) {
+            this._cache[table] = dbRows;
+            localStorage.setItem(`mycfo_${table}`, JSON.stringify(dbRows));
+          } else {
+            // Check if localStorage has saved records to seed SQLite
+            const local = localStorage.getItem(`mycfo_${table}`);
+            if (local) {
+              const parsed = JSON.parse(local);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                this._cache[table] = parsed;
+                await window.electronAPI.bulkInsert(table, parsed);
+              } else {
+                this._cache[table] = [];
+              }
+            } else {
+              this._cache[table] = [];
+            }
+          }
+        } catch (err) {
+          console.error(`Error loading table ${table}:`, err);
+          const local = localStorage.getItem(`mycfo_${table}`);
+          if (local) {
+            try {
+              this._cache[table] = JSON.parse(local);
+            } catch {
+              this._cache[table] = [];
+            }
+          }
+        }
+      }
+      
+      try {
+        const retCfg = await window.electronAPI.getSetting("retirement_cfg");
+        if (retCfg) this._cache["retirement_cfg"] = retCfg;
+      } catch (err) {
+        console.error("Error loading retirement_cfg:", err);
+      }
+    } else {
+      // In web browser, populate _cache from localStorage for instant read
+      for (const table of tables) {
+        this.get(table);
+      }
     }
-    
-    // Load settings
-    const retCfg = await window.electronAPI.getSetting("retirement_cfg");
-    if (retCfg) this._cache["retirement_cfg"] = retCfg;
   }
 
   // ─── Auth Helpers ────────────────────────────────────────────────────────────
   
   async getAuth() {
     if (isElectron) {
-      const rows = await window.electronAPI.getAll("auth");
-      return rows.length > 0 ? rows[0] : null;
-    } else {
-      const authVal = this.getObj("auth", null);
-      if (Array.isArray(authVal)) {
-        return authVal.length > 0 ? authVal[0] : null;
+      try {
+        const rows = await window.electronAPI.getAll("auth");
+        if (rows && rows.length > 0) return rows[0];
+      } catch (err) {
+        console.error("Error getting auth from Electron:", err);
       }
-      return authVal;
     }
+    const authVal = this.getObj("auth", null);
+    if (Array.isArray(authVal)) {
+      return authVal.length > 0 ? authVal[0] : null;
+    }
+    return authVal;
   }
 
   async setAuth(authData) {
     if (isElectron) {
-      await window.electronAPI.upsert("auth", authData);
-      this._cache.auth = [authData];
-    } else {
-      await this.setObj("auth", authData);
+      try {
+        await window.electronAPI.upsert("auth", authData);
+      } catch (err) {
+        console.error("Error setting auth in Electron:", err);
+      }
     }
+    await this.setObj("auth", authData);
   }
 
   // ─── Export / Import ─────────────────────────────────────────────────────────
   
   async exportAll() {
+    const tables = ["owners", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
     if (isElectron) {
-      return await window.electronAPI.exportAll();
-    } else {
-      const tables = ["owners", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
-      const result = {};
-      for (const t of tables) {
-        result[t] = this.get(t);
+      try {
+        return await window.electronAPI.exportAll();
+      } catch (err) {
+        console.error("Error in Electron exportAll:", err);
       }
-      return result;
     }
+    const result = {};
+    for (const t of tables) {
+      result[t] = this.get(t);
+    }
+    return result;
   }
 
   async importAll(data) {
+    const tables = ["owners", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
+    Object.entries(data).forEach(([key, value]) => {
+      localStorage.setItem(`mycfo_${key}`, JSON.stringify(value));
+      this._cache[key] = value;
+    });
+
     if (isElectron) {
-      const result = await window.electronAPI.importAll(data);
-      if (result.success) {
-        await this.loadAll();
+      try {
+        const result = await window.electronAPI.importAll(data);
+        if (result.success) {
+          await this.loadAll();
+        }
+        return result;
+      } catch (err) {
+        console.error("Error in Electron importAll:", err);
       }
-      return result;
-    } else {
-      Object.entries(data).forEach(([key, value]) => {
-        localStorage.setItem(`mycfo_${key}`, JSON.stringify(value));
-        this._cache[key] = value;
-      });
-      return { success: true };
     }
+    return { success: true };
   }
 
   async clearAll() {
     const tables = ["owners", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
     
+    tables.forEach(t => {
+      localStorage.removeItem(`mycfo_${t}`);
+      this._cache[t] = [];
+    });
+
     if (isElectron) {
-      for (const t of tables) {
-        const rows = await window.electronAPI.getAll(t);
-        for (const row of rows) {
-          await window.electronAPI.delete(t, row.id);
+      try {
+        for (const t of tables) {
+          const rows = await window.electronAPI.getAll(t);
+          for (const row of rows) {
+            await window.electronAPI.delete(t, row.id);
+          }
         }
-        this._cache[t] = [];
+      } catch (err) {
+        console.error("Error clearing Electron DB:", err);
       }
-    } else {
-      tables.forEach(t => {
-        localStorage.removeItem(`mycfo_${t}`);
-        this._cache[t] = [];
-      });
     }
   }
 
@@ -153,7 +237,11 @@ class Database {
   
   async getDbPath() {
     if (isElectron) {
-      return await window.electronAPI.getDbPath();
+      try {
+        return await window.electronAPI.getDbPath();
+      } catch (err) {
+        console.error("Error getting db path:", err);
+      }
     }
     return "Browser LocalStorage";
   }

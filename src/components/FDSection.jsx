@@ -177,19 +177,48 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     }));
   }, [activeFds, liveTime]);
 
-  // Summary Metrics calculations
+  // Summary Metrics calculations with standardized quarterly compounding & accurate next maturity
   const summaryMetrics = useMemo(() => {
     const totalInvested = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.principal) || 0), 0);
-    const liveTotalInvested = fdsWithLiveAccruals.reduce((sum, fd) => sum + fd.liveValue, 0);
-    const totalMaturityAmt = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.maturityAmt) || 0), 0);
-    const weightedRateSum = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.principal) || 0) * (Number(fd.rate) || 0), 0);
-    const avgRate = totalInvested > 0 ? (weightedRateSum / totalInvested) : 7.42;
+    const liveTotalInvested = fdsWithLiveAccruals.reduce((sum, fd) => sum + (fd.liveValue || Number(fd.principal) || 0), 0);
 
-    // Next Maturity
+    // Standardized Quarterly Compounding Maturity Formula A = P * (1 + r/400)^(4*t) if maturityAmt missing
+    const totalMaturityAmt = fdsWithLiveAccruals.reduce((sum, fd) => {
+      const p = Number(fd.principal) || 0;
+      if (p <= 0) return sum;
+      let m = Number(fd.maturityAmt) || 0;
+      if (m <= 0) {
+        const r = Number(fd.rate) || 0;
+        let t = 1;
+        if (fd.startDate && fd.maturityDate) {
+          const d1 = new Date(fd.startDate);
+          const d2 = new Date(fd.maturityDate);
+          const diffMs = d2.getTime() - d1.getTime();
+          if (diffMs > 0) t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
+        } else if (fd.tenureMonths) {
+          t = Number(fd.tenureMonths) / 12;
+        }
+        m = Math.round(p * Math.pow(1 + r / 400, 4 * t));
+      }
+      return sum + m;
+    }, 0);
+
+    const weightedRateSum = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.principal) || 0) * (Number(fd.rate) || 0), 0);
+    const avgRate = totalInvested > 0 ? (weightedRateSum / totalInvested) : 0;
+
+    // Accurate Next Maturity calculation
     const now = new Date();
-    const upcoming = fdsWithLiveAccruals
-      .filter(fd => fd.maturityDate)
-      .sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate))[0];
+    const todayStr = now.toISOString().split('T')[0];
+    
+    // Sort active deposits with maturity dates
+    const withDates = fdsWithLiveAccruals.filter(fd => fd.maturityDate);
+    const futureMaturities = withDates
+      .filter(fd => fd.maturityDate >= todayStr)
+      .sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate));
+
+    const upcoming = futureMaturities.length > 0 ? futureMaturities[0] : (
+      withDates.sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate))[0]
+    );
 
     const daysLeft = upcoming ? daysUntil(upcoming.maturityDate) : null;
 
@@ -203,10 +232,9 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     };
   }, [fdsWithLiveAccruals]);
 
-  // Liquidity Matrix Data Preparation
+  // Liquidity Matrix Data Preparation (Dynamic without static fallback banks)
   const liquidityMatrix = useMemo(() => {
     const banks = [...new Set(activeFds.map(fd => fd.bankName).filter(Boolean))];
-    if (banks.length === 0) banks.push("Chase Bank", "HDFC Bank", "SC Bank");
 
     const rows = owners.map(owner => {
       const ownerFds = activeFds.filter(fd => String(fd.owner_id) === String(owner.id));
@@ -218,7 +246,6 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       });
       const total = ownerFds.reduce((s, fd) => s + (Number(fd.principal) || 0), 0);
       
-      // Initials for avatar
       const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
 
       return {
@@ -719,7 +746,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
   };
 
   return (
-    <div className="bg-[#f7faf6] min-h-screen text-[#181c1a] antialiased -mt-10 font-sans">
+    <div className="w-full text-[#181c1a] antialiased font-sans">
       <style>{`
         .mini-pulse {
           transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -771,22 +798,12 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         }
         .timeline-scroll::-webkit-scrollbar-thumb:hover {
           background: #004532;
+          border-radius: 4px;
         }
       `}</style>
 
       {/* Page wrapper */}
-      <div className="w-full px-6 py-4">
-        <nav className="flex items-center gap-2 mb-3 text-on-surface-variant font-label-sm text-label-sm">
-          <button 
-            type="button" 
-            onClick={() => goBack ? goBack() : null}
-            className="hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant"
-          >
-            Assets
-          </button>
-          <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-          <span className="text-primary font-bold">Fixed Deposits</span>
-        </nav>
+      <div className="w-full py-2">
 
         {/* Hero Header */}
         <header className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -872,79 +889,76 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
         </div>
 
-        {/* Concentration Intelligence Alert Panel */}
-        {concentrationAlert && (
-          <div className="bg-white border border-[#bec9c2] p-3 rounded-xl mb-4 shadow-sm transition-all hover:shadow-md">
-            <div className="flex items-center gap-2 mb-2 text-[#004532]">
-              <span className="material-symbols-outlined text-base">psychology</span>
-              <h2 className="font-bold text-sm">Concentration Intelligence</h2>
+        {/* PMS-Style Dark Emerald AI Fixed Income & Cash Intelligence Hub */}
+        <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md mb-6 border border-[#004532]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-[#b3efd4]/20 pb-3">
+            <div className="flex items-center gap-3 text-[#b3efd4]">
+              <span className="material-symbols-outlined">psychology</span>
+              <h3 className="text-xs font-black uppercase tracking-wider">AI Fixed Income &amp; Cash Intelligence</h3>
             </div>
-            
-            <div className="bg-[#004532]/5 border border-[#004532]/10 p-2.5 rounded-lg mb-3">
-              <div className="flex items-start gap-2 text-xs">
-                <span className="material-symbols-outlined text-base text-[#004532]">warning</span>
-                <p className="text-[#181c1a] font-medium m-0">
-                  <span className="text-[#004532] font-bold">
-                    {concentrationAlert.topPct >= 35 ? "High Concentration Alert:" : "Balanced Concentration:"}
-                  </span>{" "}
-                  {concentrationAlert.topPct}% of total FD liquidity is currently concentrated in {concentrationAlert.topBankName}.
-                </p>
+            <div className="flex items-center gap-2 bg-[#004532] px-3 py-1 rounded-full border border-[#b3efd4]/30 w-fit">
+              <span className="material-symbols-outlined text-xs text-[#b3efd4]">shield</span>
+              <span className="text-[11px] font-bold text-[#b3efd4] tracking-wide">
+                Avg Yield: {summaryMetrics.avgRate.toFixed(2)}% p.a. • Capital Preservation
+              </span>
+            </div>
+          </div>
+
+          <ul className="space-y-4">
+            <li className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">analytics</span>
+              <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                <strong>Capital Buffer &amp; Maturity Corpus:</strong> Total Fixed Deposit capital is <strong>{formatIndianCurrency(summaryMetrics.totalInvested, true)}</strong> across {activeFds.length} active deposits. Total guaranteed maturity value will compound to <strong>{formatIndianCurrency(summaryMetrics.totalMaturityAmt, true)}</strong> at maturity.
+              </p>
+            </li>
+
+            <li className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">payments</span>
+              <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                <strong>Interest Cashflow &amp; Real Yield:</strong> Portfolio weighted average interest rate is <strong>{summaryMetrics.avgRate.toFixed(2)}% p.a.</strong> Generating an estimated annual interest payout of <strong>{formatIndianCurrency(Math.round(summaryMetrics.totalInvested * (summaryMetrics.avgRate / 100)))} / yr</strong>. Real inflation-adjusted net return (after 6.0% CPI inflation) is <strong>+{(summaryMetrics.avgRate - 6.0).toFixed(2)}% p.a.</strong>
+              </p>
+            </li>
+
+            <li className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">shield</span>
+              <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                <strong>DICGC Guarantee &amp; Single-Issuer Risk:</strong> {concentrationAlert ? (
+                  <>
+                    Single-bank peak concentration is <strong>{concentrationAlert.topPct}% in {concentrationAlert.topBankName}</strong>. {concentrationAlert.dicgcViolations && concentrationAlert.dicgcViolations.length > 0 ? (
+                      <span className="text-[#ffb4ab]"> Warning: {concentrationAlert.dicgcViolations.length} deposit account(s) exceed the ₹5,00,000 government DICGC insurance ceiling.</span>
+                    ) : (
+                      <span> Deposits are well-buffered within DICGC safety guidelines.</span>
+                    )}
+                  </>
+                ) : (
+                  <span>Deposits are distributed across banking partners within DICGC government insurance parameters.</span>
+                )}
+              </p>
+            </li>
+          </ul>
+
+          {/* Sub-Card Strategy Section */}
+          <div className="mt-6 pt-6 border-t border-[#b3efd4]/20">
+            <div className="flex items-start gap-3 p-4 bg-[#004532]/60 rounded-lg border border-[#b3efd4]/20">
+              <span className="material-symbols-outlined text-[#b3efd4]">lightbulb</span>
+              <div>
+                <h4 className="uppercase tracking-wider mb-1 text-[#b3efd4] text-xs font-black">
+                  Yield Optimization &amp; FD Laddering Strategy
+                </h4>
+                {summaryMetrics.avgRate < 7.5 ? (
+                  <p className="opacity-90 text-xs text-[#eff1ee] m-0">
+                    <strong>Yield Optimization:</strong> Your average FD rate ({summaryMetrics.avgRate.toFixed(2)}%) is below top Small Finance Bank rates (e.g. Suryoday 8.10%, Utkarsh 8.10%, Jana 8.00%). Consider laddering maturing FDs into 1-to-3 year tenure high-yield RBI-regulated SFB deposits for +0.85% extra net yield.
+                  </p>
+                ) : (
+                  <p className="opacity-90 text-xs text-[#eff1ee] m-0">
+                    <strong>FD Laddering Strategy:</strong> Your fixed income portfolio is earning a healthy weighted yield of <strong>{summaryMetrics.avgRate.toFixed(2)}% p.a.</strong> Continue staggering maturity dates across 1-year to 3-year brackets to maintain steady liquidity cashflows.
+                  </p>
+                )}
               </div>
             </div>
-
-            <ul className="space-y-2 pl-0 list-none m-0 text-xs">
-              <li className="flex items-start gap-2">
-                <span className="material-symbols-outlined text-[#004532] text-[16px] mt-0.5">check_circle</span>
-                <p className="text-[#3f4944] m-0">
-                  {concentrationAlert.topPct >= 35 
-                    ? "Portfolio diversification is currently sub-optimal with a heavy reliance on single-issuer instruments."
-                    : "Portfolio diversification is currently within standard risk-mitigation limits."}
-                </p>
-              </li>
-              {concentrationAlert.secondBankName && (
-                <li className="flex items-start gap-2">
-                  <span className="material-symbols-outlined text-[#004532] text-[16px] mt-0.5">check_circle</span>
-                  <p className="text-[#3f4944] m-0">
-                    {concentrationAlert.secondBankName} holds {concentrationAlert.secondPct}% of total assets, providing a moderate secondary buffer.
-                  </p>
-                </li>
-              )}
-              {concentrationAlert.remainingPct > 0 && (
-                <li className="flex items-start gap-2">
-                  <span className="material-symbols-outlined text-[#004532] text-[16px] mt-0.5">check_circle</span>
-                  <p className="text-[#3f4944] m-0">
-                    Other financial institutions account for the remaining {concentrationAlert.remainingPct}% of portfolio exposure.
-                  </p>
-                </li>
-              )}
-              {concentrationAlert.dicgcViolations && concentrationAlert.dicgcViolations.map((violation, vIdx) => {
-                const memberName = ownerName(violation.ownerId, owners);
-                return (
-                  <li key={`dicgc-${vIdx}`} className="flex items-start gap-2.5 text-[#ba1a1a] bg-[#ba1a1a]/5 p-2.5 rounded-lg border border-solid border-[#ba1a1a]/20">
-                    <span className="material-symbols-outlined text-[#ba1a1a] text-[18px] mt-0.5">report_problem</span>
-                    <div className="flex-1">
-                      <p className="m-0 font-bold text-xs text-[#ba1a1a]">DICGC Safety Warning</p>
-                      <p className="m-0 text-[#181c1a] mt-0.5">
-                        {memberName}'s total deposits in {violation.bankName} ({formatIndianCurrency(violation.sum)}) exceed the ₹5,00,000 government-insured deposit limit, exposing the excess capital to bank default risk.
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-              {concentrationAlert.nbfcRiskAlerts && concentrationAlert.nbfcRiskAlerts.map((alert, aIdx) => (
-                <li key={`nbfc-${aIdx}`} className="flex items-start gap-2.5 text-[#725c00] bg-[#ffe081]/15 p-2.5 rounded-lg border border-solid border-[#ffe081]/30">
-                  <span className="material-symbols-outlined text-[#725c00] text-[18px] mt-0.5">warning</span>
-                  <div className="flex-1">
-                    <p className="m-0 font-bold text-xs text-[#725c00]">Corporate / NBFC Credit Risk Alert</p>
-                    <p className="m-0 text-[#181c1a] mt-0.5">
-                      Your {alert.bankName} Deposit (Receipt: {alert.fdNo}, {formatIndianCurrency(alert.principal)}) belongs to a Corporate/NBFC issuer. Corporate FDs are not government-insured (under DICGC) and carry higher default/credit risk. Monitor its credit rating (e.g. AAA/AA+).
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
           </div>
-        )}
+
+        </div>
 
         {/* Liquidity Matrix Section */}
         <section className="mb-6">
@@ -1293,49 +1307,110 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                 {fdsWithLiveAccruals.map((fd) => {
                   const expanded = expandedCards[fd.id];
+                  const todayStr = new Date().toISOString().split('T')[0];
+                  const daysLeft = daysUntil(fd.maturityDate);
+
+                  let isMatured = false;
+                  let isMaturingSoon = false;
+
+                  if (fd.maturityDate && fd.maturityDate < todayStr) {
+                    isMatured = true;
+                  } else if (daysLeft !== null && daysLeft >= 0 && daysLeft <= 30) {
+                    isMaturingSoon = true;
+                  }
+
                   return (
-                    <div key={fd.id} className="bg-white rounded-xl border border-[#bec9c2] shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md flex flex-col">
+                    <div key={fd.id} className={`bg-white rounded-xl border shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md flex flex-col ${
+                      isMatured ? 'border-red-300' : isMaturingSoon ? 'border-amber-300' : 'border-[#bec9c2]'
+                    }`}>
                       <div className="p-4 flex flex-col gap-3">
                         
                         <div className="flex items-start justify-between">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-[#f7faf6] flex items-center justify-center rounded-full border border-[#bec9c2]/50">
-                              <span className="material-symbols-outlined text-[#004532] text-[20px]">account_balance</span>
+                            <div className={`w-10 h-10 flex items-center justify-center rounded-full border ${
+                              isMatured ? 'bg-red-50 border-red-200 text-red-700' : isMaturingSoon ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-[#f7faf6] border-[#bec9c2]/50 text-[#004532]'
+                            }`}>
+                              <span className="material-symbols-outlined text-[20px]">
+                                {isMatured ? 'event_busy' : isMaturingSoon ? 'alarm' : 'account_balance'}
+                              </span>
                             </div>
                             <div>
                               <h3 className="font-bold text-sm text-[#181c1a]">{fd.bankName}</h3>
-                              <span className="text-[10px] font-bold text-[#3f4944]">ID: {fd.fdNo}</span>
+                              <span className="text-[10px] font-bold text-[#3f4944]">FD No: {fd.fdNo || 'N/A'}</span>
                             </div>
                           </div>
-                          <button 
-                            className="p-1 rounded-full hover:bg-[#f1f4f0] transition-colors border-none bg-transparent cursor-pointer flex items-center"
-                            onClick={() => toggleDetails(fd.id)}
-                          >
-                            <span className={`material-symbols-outlined text-[#3f4944] chevron-icon ${expanded ? 'rotated' : ''}`}>
-                              expand_more
-                            </span>
-                          </button>
+
+                          <div className="flex items-center gap-2">
+                            {isMatured ? (
+                              <span className="px-2 py-0.5 font-black text-[9px] rounded uppercase bg-red-100 text-red-800 border border-red-300">
+                                Matured
+                              </span>
+                            ) : isMaturingSoon ? (
+                              <span className="px-2 py-0.5 font-black text-[9px] rounded uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                                Maturing in {daysLeft}d
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 font-bold text-[9px] rounded uppercase bg-[#b3efd4]/30 text-[#00513b]">
+                                Active ({daysLeft !== null ? `${daysLeft}d` : 'Current'})
+                              </span>
+                            )}
+
+                            <button 
+                              className="p-1 rounded-full hover:bg-[#f1f4f0] transition-colors border-none bg-transparent cursor-pointer flex items-center"
+                              onClick={() => toggleDetails(fd.id)}
+                            >
+                              <span className={`material-symbols-outlined text-[#3f4944] chevron-icon ${expanded ? 'rotated' : ''}`}>
+                                expand_more
+                              </span>
+                            </button>
+                          </div>
                         </div>
+
+                        {/* Notification Alert Banners */}
+                        {isMatured && (
+                          <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 flex items-start gap-2 text-xs text-red-800 font-bold">
+                            <span className="material-symbols-outlined text-red-600 text-base mt-0.5">report_problem</span>
+                            <div>
+                              <span>Deposit Matured: Matured on {new Date(fd.maturityDate).toLocaleDateString('en-IN')}. Please collect payout or renew.</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {isMaturingSoon && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-start gap-2 text-xs text-amber-800 font-bold">
+                            <span className="material-symbols-outlined text-amber-600 text-base mt-0.5">alarm</span>
+                            <div>
+                              <span>Maturing Soon: Reaches maturity in {daysLeft} days on {new Date(fd.maturityDate).toLocaleDateString('en-IN')}.</span>
+                            </div>
+                          </div>
+                        )}
 
                         <div className="flex justify-between items-end">
                           <div>
+                            <span className="text-xs text-[#404944] font-bold block uppercase tracking-wider">Invested Principal</span>
                             <span className="text-xl font-black text-[#004532] block">
                               {formatIndianCurrency(fd.principal, true, 2)}
                             </span>
-                            <span className={`px-2 py-0.5 font-bold text-[9px] rounded uppercase ${
-                              daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90
-                                ? 'bg-[#ffe081] text-[#564500]'
-                                : 'bg-[#b3efd4]/30 text-[#00513b]'
-                            }`}>
-                              {daysUntil(fd.maturityDate) && daysUntil(fd.maturityDate) < 90 ? 'Maturing Soon' : 'Executing'}
+                          </div>
+
+                          <div className="text-right">
+                            <span className="text-[10px] text-[#725c00] font-bold block uppercase tracking-wider">Rate</span>
+                            <span className="text-sm font-extrabold text-[#725c00]">
+                              {Number(fd.rate).toFixed(2)}% p.a.
                             </span>
                           </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-[#e1e3e0] flex justify-between items-center text-xs">
                           <button 
-                            className="text-[#004532] font-bold text-xs bg-transparent border-none cursor-pointer hover:underline"
+                            className="text-[#004532] font-bold text-xs bg-transparent border-none cursor-pointer hover:underline p-0"
                             onClick={() => toggleDetails(fd.id)}
                           >
-                            {expanded ? 'Hide Details' : 'View Details'}
+                            {expanded ? 'Hide Full Breakdown' : 'View Full Breakdown'}
                           </button>
+                          <span className="text-[10px] font-bold text-[#404944]">
+                            Live Accrued: {formatIndianCurrency(fd.liveValue || getLiveAccruedValue(fd), true, 2)}
+                          </span>
                         </div>
 
                       </div>
@@ -1344,23 +1419,23 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                       <div className={`details-content ${expanded ? 'expanded' : ''}`}>
                         <div className="p-4 grid grid-cols-2 gap-y-2 gap-x-2 bg-[#f7faf6]/50 border-t border-[#bec9c2]/30 text-xs">
                           <div className="flex flex-col gap-1">
-                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Principal</span>
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Invested Principal</span>
                             <span className="font-semibold text-sm">{formatIndianCurrency(fd.principal)}</span>
                           </div>
                           <div className="flex flex-col gap-1">
-                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Amount</span>
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Guaranteed Maturity</span>
                             <span className="font-semibold text-sm text-[#004532]">{formatIndianCurrency(fd.maturityAmt)}</span>
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Date</span>
-                            <span className="font-medium">{new Date(fd.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                            <span className="font-medium">{fd.maturityDate ? new Date(fd.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Interest Rate</span>
                             <span className="font-medium">{Number(fd.rate).toFixed(2)}% p.a.</span>
                           </div>
                           <div className="flex flex-col gap-1">
-                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Holder Name</span>
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Account Holder</span>
                             <span className="font-medium">{ownerName(fd.owner_id, owners)}</span>
                           </div>
                           <div className="flex flex-col gap-1">
@@ -1369,7 +1444,11 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Invested Date</span>
-                            <span className="font-medium">{fd.investedDate ? new Date(fd.investedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                            <span className="font-medium">{fd.startDate ? new Date(fd.startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Tenure</span>
+                            <span className="font-medium">{fd.tenureMonths ? `${fd.tenureMonths} Months` : '12 Months'}</span>
                           </div>
                           
                           <div className="flex flex-col gap-1 col-span-2 border-t border-[#bec9c2]/20 pt-3">

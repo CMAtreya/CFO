@@ -383,8 +383,8 @@ export default function RetirementSection({ owners = [], showToast }) {
   const cons30y = get30yPath(calculations.trajectoryConservative);
 
   return (
-    <div className="w-full relative min-h-screen bg-surface text-on-surface">
-      <main className="w-full pt-6 pb-12 space-y-8 px-6 lg:px-8">
+    <div className="w-full text-on-surface">
+      <main className="w-full pb-12 space-y-8 py-2">
         
         {/* Header Section */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">

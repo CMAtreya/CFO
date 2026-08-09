@@ -383,8 +383,8 @@ export const GlobalStyles = () => (
       position: fixed;
       top: 0;
       left: 0;
-      width: 100vw;
-      height: 100vh;
+      right: 0;
+      bottom: 0;
       background: rgba(24, 28, 26, 0.4);
       backdrop-filter: blur(8px);
       display: flex;
@@ -392,6 +392,7 @@ export const GlobalStyles = () => (
       justify-content: center;
       z-index: 1000;
       padding: 24px;
+      overflow: hidden;
       animation: fadeIn 0.2s ease-out;
     }
 
@@ -547,6 +548,40 @@ export const GlobalStyles = () => (
     }
     .drawer.open .drawer-panel {
       transform: translateX(0);
+    }
+
+    /* ─── Toast System ─── */
+    .toast {
+      position: fixed;
+      bottom: 32px;
+      right: 32px;
+      z-index: 9999;
+      background: ${theme.surface};
+      color: ${theme.text};
+      border: 1px solid ${theme.border};
+      padding: 12px 24px;
+      border-radius: 12px;
+      box-shadow: 0 16px 32px -8px rgba(24, 28, 26, 0.12), 0 0 1px rgba(24, 28, 26, 0.08);
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      animation: slideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .toast-success {
+      border-left: 4px solid #004532;
+    }
+
+    .toast-error {
+      border-left: 4px solid #ba1a1a;
+      background: #ffdad6;
+      color: #410002;
+    }
+
+    .toast-info {
+      border-left: 4px solid #002d1f;
     }
   `}</style>
 );

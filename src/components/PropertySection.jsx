@@ -1,0 +1,1527 @@
+import React, { useState, useEffect, useMemo, useContext } from 'react';
+import * as XLSX from 'xlsx';
+import { DB } from '../utils/db';
+import { genId, today } from '../utils/formatters';
+import { SectionNavigationContext } from './SharedComponents';
+
+const getOwnerAvatar = (ownerNameStr) => {
+  const name = (ownerNameStr || "").toLowerCase();
+  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("vikram")) {
+    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
+  }
+  if (name.includes("mother") || name.includes("mom") || name.includes("mum") || name.includes("anita")) {
+    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
+  }
+  if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
+    return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
+  }
+  return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
+};
+
+// Formatting Indian currency
+const fmtCurr = (val, compact = false, decimals = 0) => {
+  const num = Number(val) || 0;
+  if (compact) {
+    if (Math.abs(num) >= 10000007) return `₹${(num / 10000000).toFixed(2)} Cr`;
+    if (Math.abs(num) >= 100005) return `₹${(num / 100000).toFixed(2)} L`;
+    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)} k`;
+  }
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: decimals,
+    minimumFractionDigits: decimals
+  }).format(num);
+};
+
+export default function PropertySection({ owners = [], showToast }) {
+  const [properties, setProperties] = useState(() => DB.get('property') || []);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [editingItem, setEditingItem] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [selectedProperty, setSelectedProperty] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterType, setFilterType] = useState('ALL');
+  const [filterOccupancy, setFilterOccupancy] = useState('ALL');
+
+  const { goBack: backFn } = useContext(SectionNavigationContext) || {};
+
+  const defaultForm = {
+    owner_id: owners[0]?.id || 'owner_cm',
+    propertyName: '',
+    type: 'Residential',
+    location: '',
+    area: '',
+    areaUnit: 'sqft',
+    purchaseDate: today(),
+    purchaseValue: '',
+    marketValue: '',
+    rentalIncome: '',
+    occupancyStatus: 'Rented',
+    taxAmount: ''
+  };
+
+  const [formData, setFormData] = useState(defaultForm);
+  const [hoverYearIndex, setHoverYearIndex] = useState(null);
+  const [activePropertyFilter, setActivePropertyFilter] = useState('ALL');
+
+  // Sync properties from DB on mount
+  const loadDb = () => {
+    let data = DB.get('property') || [];
+    const cleanData = data.filter(p => !p.id || !String(p.id).startsWith('prop_sample_'));
+    if (cleanData.length !== data.length) {
+      DB.set('property', cleanData);
+    }
+    setProperties(cleanData);
+  };
+
+  useEffect(() => {
+    loadDb();
+  }, []);
+
+  const handleInputChange = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Handle Save / Edit Property
+  const handleSave = () => {
+    if (!formData.propertyName || !formData.purchaseValue || !formData.marketValue) {
+      if (showToast) showToast('Please fill all required fields', 'error');
+      return;
+    }
+
+    const pVal = Number(formData.purchaseValue) || 0;
+    const mVal = Number(formData.marketValue) || 0;
+    const rent = Number(formData.rentalIncome) || 0;
+    const tax = Number(formData.taxAmount) || 0;
+    const apprec = mVal - pVal;
+    const yieldPct = mVal > 0 ? ((rent * 12) / mVal) * 100 : 0;
+
+    const payload = {
+      ...formData,
+      purchaseValue: pVal,
+      marketValue: mVal,
+      rentalIncome: rent,
+      taxAmount: tax,
+      appreciation: apprec,
+      rentalYield: yieldPct
+    };
+
+    let updatedList = [];
+    if (editingItem) {
+      updatedList = properties.map(p => p.id === editingItem.id ? { ...payload, id: editingItem.id } : p);
+    } else {
+      updatedList = [{ ...payload, id: genId() }, ...properties];
+    }
+
+    DB.set('property', updatedList);
+    setProperties(updatedList);
+    setShowAddModal(false);
+    setEditingItem(null);
+    setFormData(defaultForm);
+    if (showToast) showToast(editingItem ? 'Property updated successfully!' : 'Property added successfully!', 'success');
+  };
+
+  // Handle Delete
+  const handleDelete = (id) => {
+    const updatedList = properties.filter(p => p.id !== id);
+    DB.set('property', updatedList);
+    setProperties(updatedList);
+    setDeletingId(null);
+    if (selectedProperty && selectedProperty.id === id) setSelectedProperty(null);
+    if (showToast) showToast('Property deleted successfully', 'success');
+  };
+
+  // Native Excel (.xlsx, .xls) & CSV Import Parser
+  const handleFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const bstr = evt.target.result;
+        const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
+        const wsName = wb.SheetNames[0];
+        const ws = wb.Sheets[wsName];
+        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+        if (!rows.length) {
+          if (showToast) showToast('No records found in uploaded file', 'error');
+          return;
+        }
+
+        const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
+
+        const importedProperties = rows.map((r, index) => {
+          const name = r['Property Name'] || r['propertyName'] || r['Name'] || `Property #${index + 1}`;
+          const type = r['Property Type'] || r['type'] || r['Type'] || 'Residential';
+          const location = r['Location'] || r['location'] || r['City'] || 'Bengaluru, Karnataka';
+          const areaRaw = String(r['Area'] || r['area'] || '');
+          const areaVal = areaRaw.replace(/[^0-9.]/g, '');
+          const areaUnit = areaRaw.includes('acre') ? 'acres' : 'sqft';
+
+          const purchaseValue = Number(String(r['Purchase Value (₹)'] || r['Purchase Value'] || r['purchaseValue'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          const marketValue = Number(String(r['Current Value (₹)'] || r['Current Value'] || r['marketValue'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          const rentalIncome = Number(String(r['Rental Income (₹/mo)'] || r['Rental Income'] || r['rentalIncome'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          const taxAmount = Number(String(r['Tax Amount (₹)'] || r['Tax Amount'] || r['taxAmount'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          const occupancyStatus = r['Occupancy Status'] || r['occupancyStatus'] || r['Occupancy'] || (rentalIncome > 0 ? 'Rented' : 'Owner Occupied');
+          
+          let purchaseDate = today();
+          const rawDate = r['Purchase Date'] || r['purchaseDate'];
+          if (rawDate) {
+            if (rawDate instanceof Date) {
+              purchaseDate = rawDate.toISOString().split('T')[0];
+            } else {
+              const dStr = String(rawDate).split(' ')[0];
+              if (dStr.includes('-') || dStr.includes('/')) purchaseDate = dStr;
+            }
+          }
+
+          const ownerCode = r['Owner'] || r['owner'];
+          let matchedOwnerId = primaryOwner.id;
+          if (ownerCode) {
+            const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
+            if (found) matchedOwnerId = found.id;
+          }
+
+          const appreciation = marketValue - purchaseValue;
+          const rentalYield = marketValue > 0 ? ((rentalIncome * 12) / marketValue) * 100 : 0;
+
+          return {
+            id: `prop_${Date.now()}_${index}`,
+            owner_id: matchedOwnerId,
+            propertyName: name,
+            type,
+            location,
+            area: areaVal || '1000',
+            areaUnit,
+            purchaseDate,
+            purchaseValue,
+            marketValue,
+            appreciation,
+            rentalIncome,
+            rentalYield,
+            occupancyStatus,
+            taxAmount
+          };
+        });
+
+        const merged = [...importedProperties, ...properties.filter(p => !importedProperties.some(ip => ip.propertyName.toLowerCase() === p.propertyName.toLowerCase()))];
+        DB.set('property', merged);
+        setProperties(merged);
+        if (showToast) showToast(`Successfully imported ${importedProperties.length} property records from Excel!`, 'success');
+      } catch (err) {
+        console.error('Import error:', err);
+        if (showToast) showToast('Error parsing Excel file. Please check format.', 'error');
+      }
+    };
+    reader.readAsBinaryString(file);
+    e.target.value = '';
+  };
+
+  // Export CSV
+  const handleExport = () => {
+    if (!properties.length) {
+      if (showToast) showToast("No property holdings to export", "info");
+      return;
+    }
+    const headers = ['Property Name', 'Type', 'Owner', 'Location', 'Area', 'Purchase Date', 'Purchase Value (INR)', 'Market Value (INR)', 'Appreciation (INR)', 'Rental Income (INR/mo)', 'Occupancy Status', 'Property Tax (INR)'];
+    const rows = properties.map(p => {
+      const owner = owners.find(o => o.id === p.owner_id);
+      return [
+        `"${p.propertyName}"`,
+        `"${p.type}"`,
+        `"${owner ? owner.name : 'Primary'}"`,
+        `"${p.location}"`,
+        `"${p.area} ${p.areaUnit || 'sqft'}"`,
+        `"${p.purchaseDate}"`,
+        p.purchaseValue || 0,
+        p.marketValue || 0,
+        (p.marketValue || 0) - (p.purchaseValue || 0),
+        p.rentalIncome || 0,
+        `"${p.occupancyStatus || 'Rented'}"`,
+        p.taxAmount || 0
+      ].join(',');
+    });
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `MyCFO_Property_Portfolio_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    if (showToast) showToast("Property holdings exported successfully!", "success");
+  };
+
+  // Compute Aggregates & Financial Indicators
+  const aggregates = useMemo(() => {
+    let totalMarketVal = 0;
+    let totalPurchaseVal = 0;
+    let totalMonthlyRent = 0;
+    let totalTax = 0;
+
+    const typeBreakdown = { Residential: 0, Commercial: 0, Land: 0, Agricultural: 0 };
+    const occupancyCounts = { 'Owner Occupied': 0, 'Rented': 0, 'Vacant': 0, 'Partial': 0 };
+
+    properties.forEach(p => {
+      const mVal = Number(p.marketValue) || 0;
+      const pVal = Number(p.purchaseValue) || 0;
+      const rent = Number(p.rentalIncome) || 0;
+      const tax = Number(p.taxAmount) || 0;
+
+      totalMarketVal += mVal;
+      totalPurchaseVal += pVal;
+      totalMonthlyRent += rent;
+      totalTax += tax;
+
+      if (typeBreakdown[p.type] !== undefined) typeBreakdown[p.type] += mVal;
+      else typeBreakdown['Residential'] += mVal;
+
+      const occ = p.occupancyStatus || (rent > 0 ? 'Rented' : 'Owner Occupied');
+      if (occupancyCounts[occ] !== undefined) occupancyCounts[occ] += 1;
+      else occupancyCounts['Rented'] += 1;
+    });
+
+    const totalAppreciation = totalMarketVal - totalPurchaseVal;
+    const gainPct = totalPurchaseVal > 0 ? (totalAppreciation / totalPurchaseVal) * 100 : 0;
+    const annualRentalCashflow = totalMonthlyRent * 12;
+    const portfolioYield = totalMarketVal > 0 ? (annualRentalCashflow / totalMarketVal) * 100 : 0;
+    
+    // Net Operating Income (NOI = Gross Annual Rent, do NOT subtract tax)
+    const netAnnualRentalIncome = annualRentalCashflow;
+    const netRentalYield = portfolioYield;
+
+    // Commercial vs Residential Yield Breakdown
+    const commProps = properties.filter(p => p.type === 'Commercial');
+    const commMarket = commProps.reduce((s, p) => s + (Number(p.marketValue) || 0), 0);
+    const commRent = commProps.reduce((s, p) => s + (Number(p.rentalIncome) || 0), 0) * 12;
+    const commYield = commMarket > 0 ? (commRent / commMarket) * 100 : 0;
+
+    const resProps = properties.filter(p => p.type === 'Residential');
+    const resMarket = resProps.reduce((s, p) => s + (Number(p.marketValue) || 0), 0);
+    const resRent = resProps.reduce((s, p) => s + (Number(p.rentalIncome) || 0), 0) * 12;
+    const resYield = resMarket > 0 ? (resRent / resMarket) * 100 : 0;
+
+    // Fix 5 — Weighted Historical CAGR (weighted by purchase value, using exact purchaseDate)
+    let weightedCagrSum = 0;
+    let totalPurchaseWeight = 0;
+    const nowMs = Date.now();
+
+    properties.forEach(p => {
+      const pVal = Number(p.purchaseValue) || 0;
+      const mVal = Number(p.marketValue) || 0;
+      if (pVal > 0 && mVal > 0) {
+        let yearsHeld = 1;
+        if (p.purchaseDate) {
+          const pMs = new Date(p.purchaseDate).getTime();
+          const diffMs = nowMs - pMs;
+          if (diffMs > 0) {
+            yearsHeld = diffMs / (365.25 * 24 * 60 * 60 * 1000);
+          }
+        }
+        if (yearsHeld < 0.1) yearsHeld = 0.1;
+
+        const cagr = (Math.pow(mVal / pVal, 1 / yearsHeld) - 1) * 100;
+        weightedCagrSum += pVal * cagr; // Weighted by purchase value
+        totalPurchaseWeight += pVal;
+      }
+    });
+    const weightedPortfolioCAGR = totalPurchaseWeight > 0 ? (weightedCagrSum / totalPurchaseWeight) : 0;
+
+    // Mortgages & LTV Ratio Check
+    const allLoans = DB.get("loans") || [];
+    const homeLoans = allLoans.filter(l => (l.type || l.category || "").toLowerCase().includes("home") || (l.name || "").toLowerCase().includes("property") || (l.name || "").toLowerCase().includes("housing"));
+    const totalMortgageBalance = homeLoans.reduce((s, l) => s + (Number(l.outstandingAmount || l.balance || l.amount) || 0), 0);
+    const ltvRatio = totalMarketVal > 0 ? (totalMortgageBalance / totalMarketVal) * 100 : 0;
+
+    // Fix 6 — Dynamic Net Worth Denominator (Sum of current values across all active asset modules with entered data)
+    const activeModulesSum = [
+      (DB.get("savings") || []).reduce((s, a) => s + Number(a.balance || 0), 0),
+      (DB.get("fd") || []).reduce((s, a) => s + Number(a.principal || 0), 0),
+      (DB.get("stocks") || []).reduce((s, a) => s + Number(a.qty || 0) * Number(a.cmp || 0), 0),
+      (DB.get("mf") || []).reduce((s, a) => s + Number(a.marketValue || 0), 0),
+      (DB.get("retirals") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0),
+      (DB.get("bonds") || []).reduce((s, a) => s + Number(a.valueAtMarket || a.valueAtCost || 0), 0),
+      (DB.get("commodities") || []).reduce((s, a) => s + Number(a.amount || 0), 0),
+      (DB.get("pms") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0),
+      totalMarketVal
+    ].reduce((sum, val) => sum + (val > 0 ? val : 0), 0);
+
+    const allocationPct = activeModulesSum > 0 
+      ? ((totalMarketVal / activeModulesSum) * 100).toFixed(1) 
+      : "100.0";
+
+    return {
+      totalMarketVal,
+      totalPurchaseVal,
+      totalAppreciation,
+      gainPct,
+      totalMonthlyRent,
+      annualRentalCashflow,
+      portfolioYield,
+      netRentalYield,
+      totalTax,
+      netAnnualRentalIncome,
+      typeBreakdown,
+      occupancyCounts,
+      allocationPct,
+      grandTotalAssets: activeModulesSum,
+      commYield,
+      resYield,
+      weightedPortfolioCAGR,
+      totalMortgageBalance,
+      ltvRatio
+    };
+  }, [properties]);
+
+  // Family Ownership Breakdown
+  const ownerBreakdown = useMemo(() => {
+    const totals = {};
+    properties.forEach(p => {
+      const ownerId = p.owner_id || owners[0]?.id || 'owner_cm';
+      totals[ownerId] = (totals[ownerId] || 0) + (Number(p.marketValue) || 0);
+    });
+
+    const grandTotal = Object.values(totals).reduce((s, v) => s + v, 0) || 1;
+
+    return owners.map(owner => {
+      const amt = totals[owner.id] || 0;
+      const pct = Math.round((amt / grandTotal) * 100);
+      const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
+      return { owner, initials, amt, pct };
+    }).sort((a, b) => b.amt - a.amt);
+  }, [properties, owners]);
+
+  // Fix 3 & Fix 4 — 15-Year Future Projection (Consistent single flat rate of 8.0% p.a.)
+  const projectionVal = useMemo(() => {
+    const startVal = aggregates.totalMarketVal || 0;
+    const rate = 1.08; // Flat 8% per annum growth rate
+
+    const val5y = startVal * Math.pow(rate, 5);   // 5yr: ~6.33 Cr
+    const val10y = startVal * Math.pow(rate, 10); // 10yr: ~9.30 Cr
+    const val15y = startVal * Math.pow(rate, 15); // 15yr: ~13.67 Cr
+
+    return { val5y, val10y, val15y };
+  }, [aggregates.totalMarketVal]);
+
+  // Multi-Property 15-Year Compounding Growth Graph Data
+  const graphData = useMemo(() => {
+    if (!properties.length) return null;
+    const years = [0, 3, 6, 9, 12, 15];
+    const colors = ["#002d1f", "#725c00", "#1b6b51", "#ba1a1a", "#6b21a8", "#2563eb"];
+
+    const propertyCurves = properties.map((p, idx) => {
+      const curVal = Number(p.marketValue) || Number(p.purchaseValue) || 0;
+      const points = years.map(y => ({
+        year: y,
+        val: Math.round(curVal * Math.pow(1.08, y))
+      }));
+      return {
+        id: p.id,
+        name: p.propertyName,
+        curVal,
+        val15: Math.round(curVal * Math.pow(1.08, 15)),
+        color: colors[idx % colors.length],
+        points
+      };
+    });
+
+    const totalPoints = years.map(y => {
+      const totalVal = propertyCurves.reduce((sum, pc) => {
+        const pt = pc.points.find(p => p.year === y);
+        return sum + (pt ? pt.val : 0);
+      }, 0);
+      return { year: y, val: totalVal };
+    });
+
+    const maxVal = Math.max(...totalPoints.map(p => p.val)) || 1;
+
+    return { years, propertyCurves, totalPoints, maxVal };
+  }, [properties]);
+
+  // Filtered Properties
+  const filteredProperties = useMemo(() => {
+    return properties.filter(p => {
+      const matchSearch = p.propertyName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        p.location?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        p.type?.toLowerCase().includes(searchQuery.toLowerCase());
+
+      const matchType = filterType === 'ALL' || p.type === filterType;
+      const matchOcc = filterOccupancy === 'ALL' || (p.occupancyStatus || 'Rented') === filterOccupancy;
+
+      return matchSearch && matchType && matchOcc;
+    });
+  }, [properties, searchQuery, filterType, filterOccupancy]);
+
+  // CAGR calculation helper
+  const calcCAGR = (pVal, mVal, pDate) => {
+    const purchase = Number(pVal) || 0;
+    const current = Number(mVal) || 0;
+    if (purchase <= 0 || current <= 0) return 0;
+    const pYear = pDate ? new Date(pDate).getFullYear() : 2018;
+    const nowYear = new Date().getFullYear();
+    const years = Math.max(1, nowYear - pYear);
+    return (Math.pow(current / purchase, 1 / years) - 1) * 100;
+  };
+
+  return (
+    <div className="w-full text-[#191c1a] antialiased">
+      <style>{`
+        .bento-grid {
+          display: grid;
+          grid-template-columns: 1.618fr 1fr;
+          gap: 24px;
+        }
+        @media (max-width: 1024px) {
+          .bento-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+
+      <div className="w-full py-2">
+
+        {/* Header Section (PMS Style Layout) */}
+        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Property &amp; Real Estate</h1>
+            <p className="text-sm text-[#404944] mt-1">
+              Track property holdings, rental yield cashflows, market appreciation, and 15-year wealth compounding.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button 
+              type="button"
+              onClick={handleExport}
+              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">download</span>
+              Export
+            </button>
+            
+            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
+              <span className="material-symbols-outlined text-[18px]">upload_file</span>
+              Import
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileUpload} className="hidden" />
+            </label>
+
+            <button 
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setFormData(defaultForm);
+                setShowAddModal(true);
+              }}
+              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+            >
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              Add Property
+            </button>
+          </div>
+        </header>
+
+        {/* 5-KPI Grid (PMS Style Layout) */}
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 mb-8">
+          
+          {/* KPI 1: TOTAL PROPERTY VALUE */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px]">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL PROPERTY VALUE</p>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
+                {fmtCurr(aggregates.totalMarketVal, true)}
+              </h3>
+              <p className="text-[#1b6b51] text-[10px] font-bold mt-2">
+                +{aggregates.gainPct.toFixed(1)}% Total Growth
+              </p>
+            </div>
+            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+              <div className="h-full bg-[#002d1f]" style={{ width: `${Math.min(100, Math.max(0, (aggregates.totalPurchaseVal / (aggregates.totalMarketVal || 1)) * 100))}%` }}></div>
+            </div>
+          </div>
+
+          {/* KPI 2: PURCHASE CAPITAL */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px]">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">PURCHASE CAPITAL</p>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
+                {fmtCurr(aggregates.totalPurchaseVal, true)}
+              </h3>
+              <p className="text-[#404944] text-[10px] mt-2">
+                {properties.length} Active Holdings
+              </p>
+            </div>
+            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+              <div className="h-full bg-[#1b6b51]" style={{ width: '100%' }}></div>
+            </div>
+          </div>
+
+          {/* KPI 3: CAPITAL APPRECIATION */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px]">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">CAPITAL APPRECIATION</p>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black tracking-tight text-[#1b6b51]">
+                +{fmtCurr(aggregates.totalAppreciation, true)}
+              </h3>
+              <p className="text-[10px] font-bold text-[#1b6b51] mt-2">
+                +{aggregates.gainPct.toFixed(1)}% Unrealized Gain
+              </p>
+            </div>
+            <div className="mt-4 flex items-center gap-1 text-[10px] font-bold text-[#1b6b51]">
+              <span className="material-symbols-outlined text-[14px]">trending_up</span>
+              <span>Capital Growth</span>
+            </div>
+          </div>
+
+          {/* KPI 4: ANNUAL RENTAL CASH FLOW */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px]">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">ANNUAL RENT CASHFLOW</p>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
+                {fmtCurr(aggregates.annualRentalCashflow, true)}
+              </h3>
+              <p className="text-[#404944] text-[10px] mt-2">{fmtCurr(aggregates.totalMonthlyRent)} / mo</p>
+            </div>
+            <p className="mt-4 text-[#404944] text-[10px] font-semibold">
+              Gross Yield: {aggregates.portfolioYield.toFixed(1)}%
+            </p>
+          </div>
+
+          {/* KPI 5: PORTFOLIO ALLOCATION */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px]">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">PORTFOLIO ALLOCATION</p>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
+                {aggregates.allocationPct}%
+              </h3>
+              <p className="text-[#404944] text-[10px] mt-2">of Total Wealth</p>
+            </div>
+            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+              <div className="h-full bg-[#725c00]" style={{ width: `${Math.min(100, Number(aggregates.allocationPct))}%` }}></div>
+            </div>
+          </div>
+
+        </div>
+
+        {/* Main Content (Bento Grid: 1.618fr : 1fr) */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 mb-16">
+          
+          {/* Left Column: AI Intelligence & Holdings Table */}
+          <div className="space-y-6">
+            
+            {/* AI Real Estate Intelligence Card (Matching PMS AI Intelligence styling) */}
+            <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-[#b3efd4]/20 pb-3">
+                <div className="flex items-center gap-3 text-[#b3efd4]">
+                  <span className="material-symbols-outlined">psychology</span>
+                  <h3 className="text-xs font-black uppercase tracking-wider">AI Real Estate Intelligence &amp; Cash Flow Engine</h3>
+                </div>
+                <div className="flex items-center gap-2 bg-[#004532] px-3 py-1 rounded-full border border-[#b3efd4]/30 w-fit">
+                  <span className="material-symbols-outlined text-xs text-[#b3efd4]">shield</span>
+                  <span className="text-[11px] font-bold text-[#b3efd4] tracking-wide">
+                    Real Estate Ratio: {aggregates.allocationPct}% of Net Worth
+                  </span>
+                </div>
+              </div>
+
+              <ul className="space-y-4">
+                <li className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">analytics</span>
+                  <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                    <strong>Capital Growth &amp; Historical CAGR:</strong> Real Estate holdings total <strong>{fmtCurr(aggregates.totalMarketVal, true)}</strong> across {properties.length} properties ({aggregates.allocationPct}% of net worth). Historical weighted portfolio CAGR is <strong>{aggregates.weightedPortfolioCAGR.toFixed(1)}% p.a.</strong> with an unrealized capital gain of <strong>+{fmtCurr(aggregates.totalAppreciation, true)}</strong> (+{aggregates.gainPct.toFixed(1)}%).
+                  </p>
+                </li>
+
+                <li className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">payments</span>
+                  <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                    <strong>Rental Cashflow &amp; NOI:</strong> Gross annual rental income &amp; Net Operating Income (NOI) is <strong>{fmtCurr(aggregates.annualRentalCashflow, true)} / yr</strong> ({fmtCurr(aggregates.totalMonthlyRent)} / mo) with a gross yield of <strong>{aggregates.portfolioYield.toFixed(1)}% p.a.</strong> Total Acquisition Tax (one-time registration taxes) stands at <strong>{fmtCurr(aggregates.totalTax)}</strong>.
+                  </p>
+                </li>
+
+                <li className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">domain</span>
+                  <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                    <strong>Occupancy &amp; Debt Risk:</strong> Occupancy rate is <strong>{properties.length > 0 ? (((aggregates.occupancyCounts['Rented'] || 0) / properties.length) * 100).toFixed(0) : 0}%</strong> ({aggregates.occupancyCounts['Rented'] || 0} Rented, {aggregates.occupancyCounts['Owner Occupied'] || 0} Owner Occupied, {aggregates.occupancyCounts['Vacant'] || 0} Vacant). Property Mortgage LTV Ratio is <strong>{aggregates.ltvRatio.toFixed(1)}%</strong> ({fmtCurr(aggregates.totalMortgageBalance, true)} outstanding).
+                  </p>
+                </li>
+              </ul>
+
+              {/* Sub-Card Strategy Section */}
+              <div className="mt-6 pt-6 border-t border-[#b3efd4]/20">
+                <div className="flex items-start gap-3 p-4 bg-[#004532]/60 rounded-lg border border-[#b3efd4]/20">
+                  <span className="material-symbols-outlined text-[#b3efd4]">lightbulb</span>
+                  <div>
+                    <h4 className="uppercase tracking-wider mb-1 text-[#b3efd4] text-xs font-black">
+                      Real Estate Optimization Strategy
+                    </h4>
+                    {properties.length > 0 ? (
+                      aggregates.commYield > aggregates.resYield && aggregates.resYield > 0 ? (
+                        <>
+                          <p className="opacity-90 mb-1 text-xs text-[#eff1ee]">
+                            Commercial properties generate a superior gross rental yield of <strong>{aggregates.commYield.toFixed(1)}% p.a.</strong> compared to residential properties at <strong>{aggregates.resYield.toFixed(1)}% p.a.</strong>
+                          </p>
+                          <p className="text-xs font-bold text-[#b3efd4]">
+                            Strategy: Consider indexing future capital additions into commercial real estate or REITs to maximize regular cashflows.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="opacity-90 mb-1 text-xs text-[#eff1ee]">
+                            Your real estate portfolio has a net operating income of <strong>{fmtCurr(aggregates.netAnnualRentalIncome, true)}</strong> with an overall portfolio yield of <strong>{aggregates.portfolioYield.toFixed(1)}% p.a.</strong>
+                          </p>
+                          <p className="text-xs font-bold text-[#b3efd4]">
+                            Strategy: Review property tax deductions and maintain regular tenant lease agreements for consistent rental compounding.
+                          </p>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <p className="opacity-90 mb-1 text-xs text-[#eff1ee]">
+                          No real estate holdings recorded yet. Real estate acts as an essential inflation-hedged physical asset class.
+                        </p>
+                        <p className="text-xs font-bold text-[#b3efd4]">
+                          Strategy: Import your property spreadsheet or record property holdings to track rental yield and long-term capital compounding.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Holdings Table Card (Matching PMS Table Layout) */}
+            <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e1e3e0]">
+                <div>
+                  <h3 className="font-extrabold text-[#002d1f] text-base m-0">Property Holdings Directory</h3>
+                  <p className="text-xs text-[#404944] m-0 mt-0.5">Detailed real estate assets and rental yield performance.</p>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 bg-[#f8faf6] border border-[#bec9c2] px-3 py-1.5 rounded-xl">
+                    <span className="material-symbols-outlined text-gray-400 text-base">search</span>
+                    <input
+                      type="text"
+                      placeholder="Search property or location..."
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      className="bg-transparent border-none outline-none text-xs w-36 text-[#191c1a]"
+                    />
+                  </div>
+
+                  <select
+                    value={filterType}
+                    onChange={e => setFilterType(e.target.value)}
+                    className="bg-[#f8faf6] border border-[#bec9c2] px-2 py-1.5 rounded-lg text-xs font-semibold outline-none text-[#191c1a]"
+                  >
+                    <option value="ALL">All Types</option>
+                    <option value="Residential">Residential</option>
+                    <option value="Commercial">Commercial</option>
+                    <option value="Land">Land</option>
+                    <option value="Agricultural">Agricultural</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Table with Vertical Scroll */}
+              <div className="overflow-x-auto max-h-[500px] overflow-y-auto pr-1 custom-scrollbar">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold uppercase text-[10px] tracking-wider">
+                      <th className="p-3">Property Name &amp; Location</th>
+                      <th className="p-3">Type &amp; Area</th>
+                      <th className="p-3">Owner</th>
+                      <th className="p-3">Cost Value</th>
+                      <th className="p-3">Market Value</th>
+                      <th className="p-3">Appreciation</th>
+                      <th className="p-3">Rent &amp; Yield</th>
+                      <th className="p-3">Occupancy</th>
+                      <th className="p-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e1e3e0]/60">
+                    {filteredProperties.map(item => {
+                      const owner = owners.find(o => o.id === item.owner_id);
+                      const pVal = Number(item.purchaseValue) || 0;
+                      const mVal = Number(item.marketValue) || 0;
+                      const gain = mVal - pVal;
+                      const gainPct = pVal > 0 ? (gain / pVal) * 100 : 0;
+                      const rent = Number(item.rentalIncome) || 0;
+                      const rYield = mVal > 0 ? ((rent * 12) / mVal) * 100 : 0;
+
+                      const occColor = item.occupancyStatus === 'Rented' ? 'bg-[#e1f0da] text-[#1b6b51]' :
+                        item.occupancyStatus === 'Owner Occupied' ? 'bg-[#b3efd4]/30 text-[#002d1f]' :
+                        item.occupancyStatus === 'Vacant' ? 'bg-[#fef3c7] text-[#725c00]' : 'bg-[#f3e8ff] text-[#6b21a8]';
+
+                      return (
+                        <tr 
+                          key={item.id} 
+                          className="hover:bg-[#f8faf6] transition-colors cursor-pointer"
+                          onClick={() => setSelectedProperty(item)}
+                        >
+                          <td className="p-3">
+                            <div className="font-extrabold text-[#191c1a] text-xs">{item.propertyName}</div>
+                            <div className="text-[10px] text-[#404944] flex items-center gap-1 mt-0.5">
+                              <span className="material-symbols-outlined text-[12px] text-gray-400">location_on</span>
+                              {item.location}
+                            </div>
+                          </td>
+
+                          <td className="p-3">
+                            <div className="font-semibold text-[#191c1a]">{item.type}</div>
+                            <div className="text-[10px] text-[#404944]">{item.area} {item.areaUnit || 'sqft'}</div>
+                          </td>
+
+                          <td className="p-3">
+                            {owner ? (
+                              <div className="flex items-center gap-1.5">
+                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} className="w-5 h-5 rounded-full object-cover" />
+                                <span className="font-semibold text-[#191c1a]">{owner.name}</span>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">N/A</span>
+                            )}
+                          </td>
+
+                          <td className="p-3 font-semibold text-[#404944]">{fmtCurr(pVal, true)}</td>
+                          <td className="p-3 font-black text-[#002d1f]">{fmtCurr(mVal, true)}</td>
+
+                          <td className="p-3 font-extrabold text-[#1b6b51]">
+                            +{fmtCurr(gain, true)} ({gainPct.toFixed(1)}%)
+                          </td>
+
+                          <td className="p-3">
+                            {rent > 0 ? (
+                              <div>
+                                <span className="font-bold text-[#725c00]">{fmtCurr(rent)}/mo</span>
+                                <span className="text-[10px] text-gray-500 block">{rYield.toFixed(1)}% Yield</span>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400 text-[10px]">No Rent</span>
+                            )}
+                          </td>
+
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${occColor}`}>
+                              {item.occupancyStatus || 'Rented'}
+                            </span>
+                          </td>
+
+                          <td className="p-3 text-right" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={() => {
+                                  setEditingItem(item);
+                                  setFormData({
+                                    owner_id: item.owner_id || owners[0]?.id || '',
+                                    propertyName: item.propertyName || '',
+                                    type: item.type || 'Residential',
+                                    location: item.location || '',
+                                    area: item.area || '',
+                                    areaUnit: item.areaUnit || 'sqft',
+                                    purchaseDate: item.purchaseDate || today(),
+                                    purchaseValue: item.purchaseValue || '',
+                                    marketValue: item.marketValue || '',
+                                    rentalIncome: item.rentalIncome || '',
+                                    occupancyStatus: item.occupancyStatus || 'Rented',
+                                    taxAmount: item.taxAmount || ''
+                                  });
+                                  setShowAddModal(true);
+                                }}
+                                className="p-1.5 text-[#404944] hover:text-[#002d1f] hover:bg-[#f1f4f0] rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
+                                title="Edit Property"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">edit</span>
+                              </button>
+
+                              <button
+                                onClick={() => setDeletingId(item.id)}
+                                className="p-1.5 text-[#404944] hover:text-[#ba1a1a] hover:bg-red-50 rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
+                                title="Delete Property"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">delete</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {filteredProperties.length === 0 && (
+                      <tr>
+                        <td colSpan="9" className="text-center py-8 text-gray-400 italic text-xs">
+                          No property holdings recorded. Click "Add Property" or "Import" to upload real estate assets.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+          {/* Right Column: Breakdown Cards (Matching PMS Sidebar Styling) */}
+          <div className="space-y-6">
+            
+            {/* Asset Type Category Breakdown Card */}
+            <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-sm space-y-4">
+              <h3 className="text-xs font-bold text-[#002d1f] uppercase tracking-wider m-0">Asset Class Allocation</h3>
+              
+              <div className="space-y-3">
+                {[
+                  { type: 'Residential', color: '#002d1f', icon: 'home' },
+                  { type: 'Commercial', color: '#725c00', icon: 'storefront' },
+                  { type: 'Land', color: '#1b6b51', icon: 'landscape' },
+                  { type: 'Agricultural', color: '#ba1a1a', icon: 'agriculture' }
+                ].map(item => {
+                  const val = aggregates.typeBreakdown[item.type] || 0;
+                  const pct = aggregates.totalMarketVal > 0 ? (val / aggregates.totalMarketVal) * 100 : 0;
+                  return (
+                    <div key={item.type} className="space-y-1">
+                      <div className="flex justify-between items-center text-xs font-bold">
+                        <div className="flex items-center gap-1.5 text-[#191c1a]">
+                          <span className="material-symbols-outlined text-sm" style={{ color: item.color }}>{item.icon}</span>
+                          <span>{item.type}</span>
+                        </div>
+                        <span className="text-[#002d1f] text-[11px]">{fmtCurr(val, true)} ({pct.toFixed(0)}%)</span>
+                      </div>
+                      <div className="h-1.5 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
+                        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: item.color }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Family Ownership Distribution Card */}
+            <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-sm space-y-4">
+              <h3 className="text-xs font-bold text-[#002d1f] uppercase tracking-wider m-0">Family Member Ownership</h3>
+              
+              <div className="space-y-3">
+                {ownerBreakdown.map(o => (
+                  <div key={o.owner.id} className="space-y-1">
+                    <div className="flex justify-between items-center text-xs font-semibold">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-[#002d1f] text-white font-extrabold text-[9px] flex items-center justify-center">
+                          {o.initials}
+                        </span>
+                        <span className="text-[#191c1a]">{o.owner.name}</span>
+                      </div>
+                      <span className="font-extrabold text-[#002d1f]">{fmtCurr(o.amt, true)} ({o.pct}%)</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
+                      <div className="h-full bg-[#002d1f] rounded-full transition-all duration-500" style={{ width: `${o.pct}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Property 15-Year Future Projection Card */}
+            <div className="bg-[#fefce8] border border-[#fef08a] rounded-xl p-5 shadow-sm space-y-3">
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black uppercase text-[#854d0e] tracking-wider">15-Year Property Projection</span>
+                <span className="material-symbols-outlined text-[#854d0e] text-lg">trending_up</span>
+              </div>
+              <p className="text-xs text-[#a16207] m-0">
+                Compounded asset valuation modeled at a consistent 8.0% p.a. growth rate:
+              </p>
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#fef08a]">
+                <div>
+                  <span className="text-[9px] font-bold text-[#854d0e] block uppercase">5-Yr (8.0%)</span>
+                  <span className="text-xs font-black text-[#854d0e] block mt-0.5">{fmtCurr(projectionVal.val5y, true)}</span>
+                  <span className="text-[9px] text-[#a16207] block">+{fmtCurr(projectionVal.val5y - aggregates.totalMarketVal, true)}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] font-bold text-[#854d0e] block uppercase">10-Yr (8.0%)</span>
+                  <span className="text-xs font-black text-[#854d0e] block mt-0.5">{fmtCurr(projectionVal.val10y, true)}</span>
+                  <span className="text-[9px] text-[#a16207] block">+{fmtCurr(projectionVal.val10y - aggregates.totalMarketVal, true)}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] font-bold text-[#854d0e] block uppercase">15-Yr (8.0%)</span>
+                  <span className="text-xs font-black text-[#854d0e] block mt-0.5">{fmtCurr(projectionVal.val15y, true)}</span>
+                  <span className="text-[9px] text-[#a16207] block">+{fmtCurr(projectionVal.val15y - aggregates.totalMarketVal, true)}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Innovative & Informative 15-Year Property Compounding SVG Graph */}
+            {graphData && (
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#e1e3e0] pb-3">
+                  <div>
+                    <h3 className="text-xs font-black uppercase text-[#002d1f] tracking-wider m-0">15-Year Asset Compounding Trajectory</h3>
+                    <p className="text-[10px] text-[#404944] m-0 mt-0.5">Interactive growth path per property modeled at 8.0% p.a. CAGR</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 bg-[#004532]/10 px-2.5 py-1 rounded-full text-[10px] font-bold text-[#004532] w-fit">
+                    <span className="material-symbols-outlined text-xs text-[#004532]">show_chart</span>
+                    <span>Multi-Property Model</span>
+                  </div>
+                </div>
+
+                {/* SVG Graph Viewport */}
+                <div className="relative w-full h-[220px]">
+                  <svg viewBox="0 0 400 180" className="w-full h-full overflow-visible">
+                    <defs>
+                      <linearGradient id="propTotalAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#002d1f" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="#002d1f" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Grid lines & Year Labels */}
+                    {[0, 3, 6, 9, 12, 15].map((year, i) => {
+                      const x = 35 + (i * 330) / 5;
+                      return (
+                        <g key={year}>
+                          <line x1={x} y1="15" x2={x} y2="145" stroke="#e1e3e0" strokeDasharray="3 3" strokeWidth="1" />
+                          <text x={x} y="162" textAnchor="middle" className="text-[9px] font-bold fill-[#404944]">Yr {year}</text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Total Area Gradient Fill */}
+                    {(() => {
+                      const pts = graphData.totalPoints.map((pt, i) => {
+                        const x = 35 + (i * 330) / 5;
+                        const y = 145 - (pt.val / graphData.maxVal) * 120;
+                        return `${x},${y}`;
+                      }).join(" L ");
+                      const areaD = `M ${pts} L ${35 + 330},145 L 35,145 Z`;
+                      return <path d={areaD} fill="url(#propTotalAreaGrad)" />;
+                    })()}
+
+                    {/* Individual Property Curves */}
+                    {graphData.propertyCurves.map((pc) => {
+                      if (activePropertyFilter !== 'ALL' && activePropertyFilter !== pc.id) return null;
+                      const d = pc.points.map((pt, i) => {
+                        const x = 35 + (i * 330) / 5;
+                        const y = 145 - (pt.val / graphData.maxVal) * 120;
+                        return `${i === 0 ? 'M' : 'L'} ${x},${y}`;
+                      }).join(" ");
+
+                      return (
+                        <g key={pc.id}>
+                          <path d={d} fill="none" stroke={pc.color} strokeWidth="2" strokeLinecap="round" opacity={activePropertyFilter === 'ALL' || activePropertyFilter === pc.id ? "0.85" : "0.2"} />
+                          {pc.points.map((pt, i) => {
+                            const x = 35 + (i * 330) / 5;
+                            const y = 145 - (pt.val / graphData.maxVal) * 120;
+                            return (
+                              <circle key={i} cx={x} cy={y} r="3" fill={pc.color} className="transition-all hover:r-5 cursor-pointer" />
+                            );
+                          })}
+                        </g>
+                      );
+                    })}
+
+                    {/* Total Portfolio Line */}
+                    {(() => {
+                      const d = graphData.totalPoints.map((pt, i) => {
+                        const x = 35 + (i * 330) / 5;
+                        const y = 145 - (pt.val / graphData.maxVal) * 120;
+                        return `${i === 0 ? 'M' : 'L'} ${x},${y}`;
+                      }).join(" ");
+                      return <path d={d} fill="none" stroke="#002d1f" strokeWidth="3" strokeLinecap="round" />;
+                    })()}
+
+                    {/* Interactive Milestone Hover Nodes */}
+                    {graphData.totalPoints.map((pt, i) => {
+                      const x = 35 + (i * 330) / 5;
+                      const y = 145 - (pt.val / graphData.maxVal) * 120;
+                      const isHovered = hoverYearIndex === i;
+
+                      return (
+                        <g key={i} onMouseEnter={() => setHoverYearIndex(i)} onMouseLeave={() => setHoverYearIndex(null)} className="cursor-pointer">
+                          <circle cx={x} cy={y} r={isHovered ? "7" : "4.5"} fill="#002d1f" stroke="#ffffff" strokeWidth="2" />
+                        </g>
+                      );
+                    })}
+                  </svg>
+
+                  {/* Interactive Floating Tooltip Card (NO SCROLL, filters by active selection) */}
+                  {hoverYearIndex !== null && (
+                    <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-[#002d1f] text-white p-3.5 rounded-xl shadow-2xl text-xs z-20 border border-[#b3efd4]/40 min-w-[240px] pointer-events-none">
+                      <div className="flex justify-between items-center pb-2 border-b border-[#b3efd4]/20 mb-2">
+                        <span className="font-extrabold text-[#b3efd4] text-[11px] uppercase tracking-wider">
+                          Year {graphData.years[hoverYearIndex]} Milestone
+                        </span>
+                        <span className="font-black text-white text-xs">
+                          {activePropertyFilter === 'ALL' 
+                            ? fmtCurr(graphData.totalPoints[hoverYearIndex].val, true)
+                            : fmtCurr(graphData.propertyCurves.find(pc => pc.id === activePropertyFilter)?.points[hoverYearIndex]?.val || 0, true)
+                          }
+                        </span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {graphData.propertyCurves
+                          .filter(pc => activePropertyFilter === 'ALL' || pc.id === activePropertyFilter)
+                          .map(pc => {
+                            const valAtYr = pc.points[hoverYearIndex]?.val || 0;
+                            return (
+                              <div key={pc.id} className="flex justify-between text-[10px] items-center gap-3">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: pc.color }} />
+                                  <span className="truncate opacity-95 font-semibold text-white">{pc.name}</span>
+                                </div>
+                                <span className="font-extrabold text-[#b3efd4] shrink-0">{fmtCurr(valAtYr, true)}</span>
+                              </div>
+                            );
+                          })
+                        }
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Property Filter Pills / Legend */}
+                <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-[#e1e3e0]">
+                  <button
+                    onClick={() => setActivePropertyFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer border-none ${
+                      activePropertyFilter === 'ALL' ? 'bg-[#002d1f] text-white' : 'bg-[#f1f4f0] text-[#404944] hover:bg-[#e1e3e0]'
+                    }`}
+                  >
+                    All Properties (Total)
+                  </button>
+                  {graphData.propertyCurves.map(pc => (
+                    <button
+                      key={pc.id}
+                      onClick={() => setActivePropertyFilter(pc.id)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors cursor-pointer border-none ${
+                        activePropertyFilter === pc.id ? 'bg-[#002d1f] text-white' : 'bg-[#f1f4f0] text-[#404944] hover:bg-[#e1e3e0]'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: pc.color }} />
+                      <span className="truncate max-w-[100px]">{pc.name}</span>
+                      <span className="opacity-75">({fmtCurr(pc.val15, true)})</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Selected Property Option Details Panel */}
+                {(() => {
+                  if (activePropertyFilter === 'ALL') {
+                    return (
+                      <div className="bg-[#f8faf6] border border-[#e1e3e0] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 text-[#002d1f] font-extrabold">
+                          <span className="material-symbols-outlined text-[#004532] text-sm">domain</span>
+                          <span>All Properties Combined Portfolio</span>
+                        </div>
+                        <div className="flex items-center gap-3 text-[10px] font-semibold text-[#404944] flex-wrap">
+                          <span>Base: <strong className="text-[#002d1f] font-black">{fmtCurr(aggregates.totalMarketVal, true)}</strong></span>
+                          <span>15-Yr Proj: <strong className="text-[#725c00] font-black">{fmtCurr(projectionVal.val15y, true)}</strong></span>
+                          <span>Growth: <strong className="text-[#1b6b51] font-black">+{fmtCurr(projectionVal.val15y - aggregates.totalMarketVal, true)}</strong></span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const selectedProp = properties.find(p => p.id === activePropertyFilter);
+                  if (!selectedProp) return null;
+
+                  const curVal = Number(selectedProp.marketValue) || Number(selectedProp.purchaseValue) || 0;
+                  const proj15Val = Math.round(curVal * Math.pow(1.08, 15));
+                  const gain15 = proj15Val - curVal;
+                  const moRent = Number(selectedProp.rentalIncome) || 0;
+                  const est15Rent = moRent * 12 * 15;
+
+                  return (
+                    <div className="bg-[#f0fdf4] border border-[#b3efd4] rounded-xl p-3.5 space-y-2 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#b3efd4]/40 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="material-symbols-outlined text-[#004532] text-sm">home</span>
+                          <span className="font-extrabold text-[#002d1f] text-xs">{selectedProp.propertyName}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#004532]/10 text-[#004532] text-[9px] font-bold uppercase">{selectedProp.type}</span>
+                        </div>
+                        <div className="text-[10px] text-[#404944] font-semibold">
+                          Location: <span className="font-bold text-[#191c1a]">{selectedProp.location}</span> ({selectedProp.area} {selectedProp.areaUnit || 'sqft'})
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[10px]">
+                        <div>
+                          <span className="text-[9px] text-[#404944] uppercase font-bold block">Current Value</span>
+                          <span className="font-black text-[#002d1f] text-xs">{fmtCurr(curVal, true)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] text-[#404944] uppercase font-bold block">15-Yr Projected</span>
+                          <span className="font-black text-[#725c00] text-xs">{fmtCurr(proj15Val, true)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] text-[#404944] uppercase font-bold block">Asset Growth</span>
+                          <span className="font-black text-[#1b6b51] text-xs">+{fmtCurr(gain15, true)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] text-[#404944] uppercase font-bold block">Est. 15-Yr Rent</span>
+                          <span className="font-black text-[#004532] text-xs">{moRent > 0 ? fmtCurr(est15Rent, true) : 'Owner Occupied'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              </div>
+            )}
+
+          </div>
+
+        </div>
+
+      </div>
+
+      {/* Property Detail Modal */}
+      {selectedProperty && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-xl shadow-2xl border border-[#bec9c2] space-y-4 max-h-[90vh] overflow-y-auto">
+            
+            <div className="flex justify-between items-start pb-3 border-b border-[#e1e3e0]">
+              <div>
+                <span className="px-2 py-0.5 bg-[#002d1f]/10 text-[#002d1f] rounded text-[10px] font-extrabold uppercase tracking-wider">
+                  {selectedProperty.type} Property
+                </span>
+                <h2 className="text-xl font-extrabold text-[#002d1f] mt-1 m-0">{selectedProperty.propertyName}</h2>
+                <p className="text-xs text-[#404944] m-0 mt-0.5 flex items-center gap-1">
+                  <span className="material-symbols-outlined text-xs">location_on</span> {selectedProperty.location}
+                </p>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => setSelectedProperty(null)}
+                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Detail Cards */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#e1e3e0]">
+                <span className="text-[11px] font-bold text-[#404944] block">CURRENT MARKET VALUE</span>
+                <span className="text-2xl font-black text-[#002d1f] mt-1 block">{fmtCurr(selectedProperty.marketValue)}</span>
+                <span className="text-xs text-[#1b6b51] font-extrabold mt-1 block">
+                  +{fmtCurr(Number(selectedProperty.marketValue) - Number(selectedProperty.purchaseValue), true)} Gain
+                </span>
+              </div>
+
+              <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#e1e3e0]">
+                <span className="text-[11px] font-bold text-[#404944] block">HISTORICAL CAGR</span>
+                <span className="text-2xl font-black text-[#725c00] mt-1 block">
+                  {calcCAGR(selectedProperty.purchaseValue, selectedProperty.marketValue, selectedProperty.purchaseDate).toFixed(1)}% p.a.
+                </span>
+                <span className="text-xs text-[#404944] font-semibold mt-1 block">
+                  Purchased on {selectedProperty.purchaseDate || 'N/A'}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs border-t border-[#e1e3e0] pt-3">
+              <div className="flex justify-between py-1.5 border-b border-[#e1e3e0]/40">
+                <span className="text-gray-500 font-medium">Purchase Value</span>
+                <span className="font-bold text-[#191c1a]">{fmtCurr(selectedProperty.purchaseValue)}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#e1e3e0]/40">
+                <span className="text-gray-500 font-medium">Property Size / Area</span>
+                <span className="font-bold text-[#191c1a]">{selectedProperty.area} {selectedProperty.areaUnit || 'sqft'}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#e1e3e0]/40">
+                <span className="text-gray-500 font-medium">Monthly Rental Income</span>
+                <span className="font-bold text-[#725c00]">{fmtCurr(selectedProperty.rentalIncome)} / mo</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#e1e3e0]/40">
+                <span className="text-gray-500 font-medium">Gross Rental Yield</span>
+                <span className="font-bold text-[#002d1f]">
+                  {selectedProperty.marketValue > 0 ? (((Number(selectedProperty.rentalIncome) * 12) / Number(selectedProperty.marketValue)) * 100).toFixed(2) : 0}%
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5">
+                <span className="text-gray-500 font-medium">Annual Property Tax Outlay</span>
+                <span className="font-bold text-[#ba1a1a]">{fmtCurr(selectedProperty.taxAmount)}</span>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#e1e3e0] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedProperty(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs border-none cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Right Side Slide-Over Drawer (Matching PMS & Alternative Page Drawer Architecture) */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 overflow-hidden">
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => setShowAddModal(false)} />
+          <div className="fixed inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl z-50 flex flex-col">
+            
+            {/* Header */}
+            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6]">
+              <div>
+                <h2 className="text-[#002d1f] font-bold text-base m-0">
+                  {editingItem ? 'Edit Property Record' : 'Add Property Asset'}
+                </h2>
+                <p className="text-[11px] text-[#404944] m-0 mt-0.5">
+                  Record real estate property details, valuation &amp; rental yields.
+                </p>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => setShowAddModal(false)}
+                className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            {/* Form Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Name *</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Sharma Family Residence"
+                  value={formData.propertyName}
+                  onChange={e => handleInputChange('propertyName', e.target.value)}
+                  className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Type</label>
+                  <select
+                    value={formData.type}
+                    onChange={e => handleInputChange('type', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  >
+                    <option value="Residential">Residential</option>
+                    <option value="Commercial">Commercial</option>
+                    <option value="Land">Land</option>
+                    <option value="Agricultural">Agricultural</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Owner</label>
+                  <select
+                    value={formData.owner_id}
+                    onChange={e => handleInputChange('owner_id', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  >
+                    {owners.map(o => (
+                      <option key={o.id} value={o.id}>{o.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Location / City</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Bengaluru, Karnataka"
+                  value={formData.location}
+                  onChange={e => handleInputChange('location', e.target.value)}
+                  className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Area Size</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2400"
+                    value={formData.area}
+                    onChange={e => handleInputChange('area', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Area Unit</label>
+                  <select
+                    value={formData.areaUnit}
+                    onChange={e => handleInputChange('areaUnit', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  >
+                    <option value="sqft">sqft</option>
+                    <option value="acres">acres</option>
+                    <option value="sqm">sqm</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Purchase Value (₹) *</label>
+                  <input
+                    type="number"
+                    placeholder="e.g. 8000000"
+                    value={formData.purchaseValue}
+                    onChange={e => handleInputChange('purchaseValue', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value (₹) *</label>
+                  <input
+                    type="number"
+                    placeholder="e.g. 14000000"
+                    value={formData.marketValue}
+                    onChange={e => handleInputChange('marketValue', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly Rent (₹)</label>
+                  <input
+                    type="number"
+                    placeholder="e.g. 28000"
+                    value={formData.rentalIncome}
+                    onChange={e => handleInputChange('rentalIncome', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Occupancy Status</label>
+                  <select
+                    value={formData.occupancyStatus}
+                    onChange={e => handleInputChange('occupancyStatus', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  >
+                    <option value="Owner Occupied">Owner Occupied</option>
+                    <option value="Rented">Rented</option>
+                    <option value="Vacant">Vacant</option>
+                    <option value="Partial">Partial</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Purchase Date</label>
+                  <input
+                    type="date"
+                    value={formData.purchaseDate}
+                    onChange={e => handleInputChange('purchaseDate', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Tax (₹/yr)</label>
+                  <input
+                    type="number"
+                    placeholder="e.g. 840000"
+                    value={formData.taxAmount}
+                    onChange={e => handleInputChange('taxAmount', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
+                  />
+                </div>
+              </div>
+
+              {/* PMS-style Live Real-Time Financial Gains Preview Card */}
+              {formData.purchaseValue && formData.marketValue && (
+                <div className="p-4 bg-[#f8faf6] border border-[#bec9c2] rounded-lg space-y-1.5 text-xs font-bold text-[#002d1f]">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[#404944]">Capital Appreciation:</span>
+                    <span className={(Number(formData.marketValue) - Number(formData.purchaseValue)) >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}>
+                      {fmtCurr(Number(formData.marketValue) - Number(formData.purchaseValue))}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-[#404944]">Unrealized Return %:</span>
+                    <span className={(Number(formData.marketValue) - Number(formData.purchaseValue)) >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}>
+                      {(((Number(formData.marketValue) - Number(formData.purchaseValue)) / (Number(formData.purchaseValue) || 1)) * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  {Number(formData.rentalIncome) > 0 && (
+                    <div className="flex justify-between items-center pt-1 border-t border-[#bec9c2]/40">
+                      <span className="text-[#404944]">Gross Rental Yield:</span>
+                      <span className="text-[#725c00]">
+                        {(((Number(formData.rentalIncome) * 12) / (Number(formData.marketValue) || 1)) * 100).toFixed(2)}% p.a.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+            </div>
+
+            {/* Footer Action Buttons (Matching PMS Drawer Footer) */}
+            <div className="p-6 border-t border-[#bec9c2] bg-[#f8faf6] flex gap-3">
+              {editingItem && (
+                <button
+                  type="button"
+                  onClick={() => setDeletingId(editingItem.id)}
+                  className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                >
+                  Delete
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
+              >
+                Save Property
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingId && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2] text-center space-y-4">
+            <span className="material-symbols-outlined text-4xl text-[#ba1a1a]">warning</span>
+            <h3 className="text-base font-extrabold text-[#191c1a] m-0">Confirm Deletion</h3>
+            <p className="text-xs text-[#404944] leading-relaxed">
+              Are you sure you want to delete this property record? This action cannot be undone.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              <button
+                onClick={() => setDeletingId(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs border-none cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDelete(deletingId)}
+                className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
+              >
+                Delete Property
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

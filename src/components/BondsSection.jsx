@@ -3,6 +3,7 @@ import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
+import * as XLSX from 'xlsx';
 
 // Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -24,6 +25,16 @@ const formatIndianCurrencyCompact = (value) => {
     return `\u20B9${(num / 1e5).toFixed(2)}L`;
   }
   return `\u20B9${num.toLocaleString('en-IN')}`;
+};
+
+const daysUntil = (dStr) => {
+  if (!dStr) return null;
+  const target = new Date(dStr);
+  const now = new Date();
+  target.setHours(0,0,0,0);
+  now.setHours(0,0,0,0);
+  const diffTime = target - now;
+  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 };
 
 const getOwnerAvatar = (ownerNameStr) => {
@@ -80,8 +91,6 @@ export default function BondsSection({ owners, showToast }) {
 
   useEffect(() => {
     loadBonds();
-    const interval = setInterval(loadBonds, 2000);
-    return () => clearInterval(interval);
   }, []);
 
   // Auto-fill owner if only one exists
@@ -97,21 +106,35 @@ export default function BondsSection({ owners, showToast }) {
   const totalGainLoss = totalMarket - totalCost;
   const gainLossPct = totalCost > 0 ? (totalGainLoss / totalCost) * 100 : 0;
 
+  // Standard Financial Coupon & Weighted Yield Calculations
   const annualCoupon = useMemo(() => {
     return data.reduce((sum, b) => {
-      const cost = Number(b.valueAtCost) || 0;
-      const cp = Number(b.coupon) || Number(b.yield) || 0;
-      return sum + (cost * cp) / 100;
+      const faceVal = Number(b.valueAtCost) || Number(b.valueAtMarket) || 0;
+      const cpRate = Number(b.coupon) !== undefined && Number(b.coupon) !== 0 
+        ? Number(b.coupon) 
+        : (Number(b.yield) || 0);
+      return sum + (faceVal * cpRate) / 100;
     }, 0);
   }, [data]);
 
   const monthlyAverageCoupon = annualCoupon / 12;
 
+  // Standardized Weighted Average Portfolio Yield (YTM) % (Cost Basis Weighting)
   const averageYield = useMemo(() => {
-    if (totalMarket === 0) return 0;
-    const weightedYieldSum = data.reduce((sum, b) => sum + (Number(b.valueAtMarket) || 0) * (Number(b.yield) || 0), 0);
-    return weightedYieldSum / totalMarket;
-  }, [data, totalMarket]);
+    if (!data.length) return 0;
+    const baseValuation = totalCost > 0 ? totalCost : totalMarket;
+    if (baseValuation <= 0) return 0;
+
+    const weightedYieldSum = data.reduce((sum, b) => {
+      const faceVal = Number(b.valueAtCost) || Number(b.valueAtMarket) || 0;
+      const rate = Number(b.yield) !== undefined && Number(b.yield) !== 0 
+        ? Number(b.yield) 
+        : (Number(b.coupon) || 0);
+      return sum + (faceVal * rate);
+    }, 0);
+
+    return weightedYieldSum / baseValuation;
+  }, [data, totalCost, totalMarket]);
 
   const upcomingMaturitiesCount = useMemo(() => {
     const now = new Date();
@@ -136,6 +159,18 @@ export default function BondsSection({ owners, showToast }) {
       }
       return sum;
     }, 0);
+  }, [data]);
+
+  const nextBondMaturity = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const withDates = data.filter(b => b.maturityDate);
+    const upcomingList = withDates
+      .filter(b => b.maturityDate >= todayStr)
+      .sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate));
+
+    const nextBond = upcomingList.length > 0 ? upcomingList[0] : withDates.sort((a, b) => new Date(a.maturityDate) - new Date(b.maturityDate))[0];
+    const daysLeft = nextBond ? daysUntil(nextBond.maturityDate) : null;
+    return { nextBond, daysLeft };
   }, [data]);
 
   // AI Bond Intelligence logic
@@ -391,35 +426,147 @@ export default function BondsSection({ owners, showToast }) {
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const text = event.target.result;
-        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
-        if (lines.length <= 1) {
-          showToast("CSV file is empty", "error");
+        const dataArray = new Uint8Array(event.target.result);
+        const workbook = XLSX.read(dataArray, { type: 'array' });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+        if (json.length <= 1) {
+          showToast("Import file is empty", "error");
           return;
         }
 
-        const importedBonds = [];
-        for (let i = 1; i < lines.length; i++) {
-          const parts = parseCSVLine(lines[i]);
-          if (parts.length < 5) continue;
+        const colMap = {
+          securityName: -1,
+          bondType: -1,
+          issuer: -1,
+          owner_id: -1,
+          valueAtCost: -1,
+          valueAtMarket: -1,
+          coupon: -1,
+          yield: -1,
+          maturityDate: -1
+        };
+
+        const headers = json[0].map(h => String(h || '').trim().toLowerCase());
+        
+        headers.forEach((header, idx) => {
+          if (header.includes('bond name') || header === 'name' || header === 'security' || header.includes('security name')) {
+            colMap.securityName = idx;
+          } else if (header.includes('category') || header.includes('type') || header.includes('bond type')) {
+            colMap.bondType = idx;
+          } else if (header === 'issuer' || header.includes('issuing')) {
+            colMap.issuer = idx;
+          } else if (header === 'owner' || header.includes('holder') || header.includes('family') || header.includes('owner id')) {
+            colMap.owner_id = idx;
+          } else if (header.includes('cost') || header.includes('purchase value') || header.includes('purchase price') || header.includes('invested')) {
+            colMap.valueAtCost = idx;
+          } else if (header.includes('market') || header.includes('current value') || header.includes('value at market')) {
+            colMap.valueAtMarket = idx;
+          } else if (header.includes('coupon')) {
+            colMap.coupon = idx;
+          } else if (header === 'yield' || header.includes('yield rate') || header.includes('yield (%)')) {
+            colMap.yield = idx;
+          } else if (header.includes('maturity')) {
+            colMap.maturityDate = idx;
+          }
+        });
+
+        const findOwnerId = (nameVal) => {
+          if (!nameVal) return owners[0]?.id || "";
+          const nameStr = String(nameVal).trim().toLowerCase();
           
-          const [securityName, bondType, issuer, owner_id, valueAtCost, yieldVal, couponVal, maturityDate] = parts;
+          const found = owners.find(o => 
+            o.name.toLowerCase() === nameStr ||
+            o.name.toLowerCase().split(' ')[0] === nameStr ||
+            (o.relationship && o.relationship.toLowerCase() === nameStr)
+          );
+          if (found) return found.id;
+
+          const foundInitials = owners.find(o => {
+            const initials = o.name.split(' ').filter(Boolean).map(n => n[0]).join('').toLowerCase();
+            return initials === nameStr;
+          });
+          if (foundInitials) return foundInitials.id;
+
+          return owners[0]?.id || "";
+        };
+
+        const mapBondType = (categoryRaw) => {
+          if (!categoryRaw) return "Government Bond";
+          const cat = String(categoryRaw).trim().toLowerCase();
+          if (cat.includes("gov")) return "Government Bond";
+          if (cat.includes("corporate") || cat.includes("ncd") || cat.includes("municipal")) return "Corporate Debt";
+          if (cat.includes("tax")) return "Tax-Free Bond";
+          if (cat.includes("sovereign") || cat.includes("rbi") || cat.includes("sgb")) return "RBI Sovereign";
+          return "Government Bond";
+        };
+
+        const parseRate = (val) => {
+          if (val === undefined || val === null || val === '') return 0;
+          let cleaned = String(val).replace(/[^0-9.]/g, '');
+          let num = Number(cleaned) || 0;
+          if (num > 0 && num < 1) {
+            num = num * 100;
+          }
+          return parseFloat(num.toFixed(4));
+        };
+
+        const parseExcelDate = (val) => {
+          if (!val) return "";
+          if (typeof val === 'number') {
+            const date = new Date(Math.round((val - 25569) * 86400 * 1000));
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+          }
+          let str = String(val).trim();
+          return str;
+        };
+
+        const getVal = (row, field, fallbackIndex) => {
+          const colIdx = colMap[field] !== -1 ? colMap[field] : fallbackIndex;
+          return row[colIdx] !== undefined && row[colIdx] !== null ? row[colIdx] : '';
+        };
+
+        const importedBonds = [];
+        for (let i = 1; i < json.length; i++) {
+          const row = json[i];
+          if (!row || row.length === 0) continue;
+          
+          const rawSecurityName = getVal(row, 'securityName', 1);
+          if (!rawSecurityName) continue; // Skip empty rows
+
+          const rawCategory = getVal(row, 'bondType', 3);
+          const rawIssuer = getVal(row, 'issuer', 2);
+          const rawOwner = getVal(row, 'owner_id', 4);
+          const rawCost = getVal(row, 'valueAtCost', 7);
+          const rawMarket = getVal(row, 'valueAtMarket', 8);
+          const rawCoupon = getVal(row, 'coupon', 9);
+          const rawYield = getVal(row, 'yield', 10);
+          const rawMaturity = getVal(row, 'maturityDate', 11);
+
+          const costVal = Number(String(rawCost).replace(/[^0-9.]/g, '')) || 0;
+          const marketVal = Number(String(rawMarket).replace(/[^0-9.]/g, '')) || costVal;
+
           importedBonds.push({
             id: genId(),
-            securityName: securityName || "Unnamed Bond",
-            bondType: bondType || "Government Bond",
-            issuer: issuer || "",
-            owner_id: owner_id || (owners[0]?.id || ""),
-            valueAtCost: Number(valueAtCost) || 100000,
-            valueAtMarket: Number(valueAtCost) || 100000,
-            yield: Number(yieldVal) || 7.0,
-            coupon: Number(couponVal) || Number(yieldVal) || 7.0,
-            maturityDate: maturityDate || ""
+            securityName: String(rawSecurityName).trim(),
+            bondType: mapBondType(rawCategory),
+            issuer: String(rawIssuer).trim(),
+            owner_id: findOwnerId(rawOwner),
+            valueAtCost: costVal,
+            valueAtMarket: marketVal,
+            coupon: parseRate(rawCoupon),
+            yield: parseRate(rawYield),
+            maturityDate: parseExcelDate(rawMaturity)
           });
         }
 
         if (importedBonds.length === 0) {
-          showToast("No valid records found in CSV", "error");
+          showToast("No valid records found in file", "error");
           return;
         }
 
@@ -428,10 +575,10 @@ export default function BondsSection({ owners, showToast }) {
         setData(updated);
         showToast(`Successfully imported ${importedBonds.length} bonds!`, "success");
       } catch (err) {
-        showToast("Error parsing CSV: " + err.message, "error");
+        showToast("Error parsing file: " + err.message, "error");
       }
     };
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
     e.target.value = "";
   };
 
@@ -519,7 +666,7 @@ export default function BondsSection({ owners, showToast }) {
   };
 
   return (
-    <div className="bg-[#f8faf6] min-h-screen text-[#191c1a] antialiased -mt-10">
+    <div className="w-full text-[#191c1a] antialiased">
       <style>{`
         .bento-grid {
           display: grid;
@@ -552,19 +699,7 @@ export default function BondsSection({ owners, showToast }) {
           color: #231b00;
         }
       `}</style>
-      <div className="w-full px-4 md:px-8 py-6">
-        <nav className="flex items-center gap-2 mb-4 text-on-surface-variant font-label-sm text-label-sm">
-          <button 
-            type="button" 
-            onClick={() => goBack ? goBack() : null}
-            className="hover:text-primary bg-transparent border-none p-0 cursor-pointer font-bold text-on-surface-variant"
-          >
-            Assets
-          </button>
-          <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-          <span className="text-primary font-bold">Bonds</span>
-        </nav>
-        
+      <div className="w-full py-2">
         {/* Hero Header */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -587,7 +722,7 @@ export default function BondsSection({ owners, showToast }) {
             <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Holdings
-              <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
             <button 
@@ -602,21 +737,41 @@ export default function BondsSection({ owners, showToast }) {
         </header>
 
         {/* Summary Metric Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
           
-          {/* Card 1 */}
+          {/* Card 1: Invested */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested Value</p>
             <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
+              {formatIndianCurrency(totalCost, true, 2)}
+            </h3>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold">Cost basis</p>
+          </div>
+
+          {/* Card 2: Market Value */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Current Market Value</p>
+            <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
               {formatIndianCurrency(totalMarket, true, 2)}
             </h3>
-            <div className="flex items-center gap-1 text-[#004532] mt-2 font-bold text-[10px]">
-              <span className="material-symbols-outlined text-[14px]">trending_up</span>
-              <span>{totalGainLoss >= 0 ? '+' : ''}{gainLossPct.toFixed(2)}% YoY</span>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold">Current portfolio value</p>
+          </div>
+
+          {/* Card 3: Total Gain */}
+          <div className={`bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow transition-all duration-300 ${totalGainLoss >= 0 ? 'hover:border-[#004532]/30' : 'hover:border-[#ba1a1a]/30'}`}>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Gain / Loss</p>
+            <h3 className={`text-2xl font-black tracking-tight transition-all duration-300 ${totalGainLoss >= 0 ? 'text-[#004532]' : 'text-[#ba1a1a]'}`}>
+              {formatIndianCurrency(totalGainLoss, true, 2)}
+            </h3>
+            <div className={`flex items-center gap-1 mt-2 font-bold text-[10px] ${totalGainLoss >= 0 ? 'text-[#004532]' : 'text-[#ba1a1a]'}`}>
+              <span className="material-symbols-outlined text-[14px]">
+                {totalGainLoss >= 0 ? 'trending_up' : 'trending_down'}
+              </span>
+              <span>{totalGainLoss >= 0 ? '+' : ''}{gainLossPct.toFixed(2)}%</span>
             </div>
           </div>
 
-          {/* Card 2 */}
+          {/* Card 4: Avg Yield */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Avg. Yield</p>
             <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
@@ -625,59 +780,94 @@ export default function BondsSection({ owners, showToast }) {
             <p className="text-[#404944] text-[10px] mt-2 font-semibold">Weighted average</p>
           </div>
 
-          {/* Card 3 */}
+          {/* Card 5: Next Maturity */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Upcoming Maturities</p>
-            <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">
-              {upcomingMaturitiesCount} {upcomingMaturitiesCount === 1 ? 'Bond' : 'Bonds'}
-            </h3>
-            <p className="text-[#404944] text-[10px] mt-2 font-semibold">
-              {formatIndianCurrencyCompact(upcomingMaturitiesValue)} within 12m
-            </p>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Next Maturity</p>
+            {nextBondMaturity.nextBond ? (
+              <>
+                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">
+                  {nextBondMaturity.daysLeft !== null ? (nextBondMaturity.daysLeft < 0 ? 'Matured' : `${nextBondMaturity.daysLeft} Days`) : '—'}
+                </h3>
+                <p className="text-[#404944] text-[10px] mt-2 font-semibold truncate">
+                  {nextBondMaturity.nextBond.securityName} • {formatIndianCurrency(nextBondMaturity.nextBond.valueAtMarket || nextBondMaturity.nextBond.valueAtCost)}
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">—</h3>
+                <p className="text-[#404944] text-[10px] mt-2 font-semibold">No active maturities</p>
+              </>
+            )}
           </div>
 
         </div>
 
-        {/* AI Concentration Panel */}
-        {concentrationAlert && (
-          <div className="bg-white border border-[#bec9c2] p-6 rounded-2xl mb-10 shadow-sm transition-all hover:shadow-md">
-            <div className="flex items-center gap-2 mb-4 text-[#004532]">
+        {/* PMS-Style Dark Emerald AI Bonds & Fixed Income Intelligence Hub */}
+        <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md mb-6 border border-[#004532]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-[#b3efd4]/20 pb-3">
+            <div className="flex items-center gap-3 text-[#b3efd4]">
               <span className="material-symbols-outlined">psychology</span>
-              <h2 className="font-bold text-lg">AI Bond Concentration Intelligence</h2>
+              <h3 className="text-xs font-black uppercase tracking-wider">AI Bonds &amp; Fixed Income Intelligence</h3>
             </div>
-            
-            <div className="bg-[#004532]/5 border border-[#004532]/10 p-4 rounded-xl mb-6">
-              <div className="flex items-start gap-3 text-sm">
-                <span className="material-symbols-outlined text-[#004532]">warning</span>
-                <p className="text-[#181c1a] font-medium">
-                  <span className="text-[#004532] font-bold">
-                    {concentrationAlert.topPct >= 35 ? "High Concentration Alert:" : "Balanced Concentration:"}
-                  </span>{" "}
-                  {concentrationAlert.topPct}% of total debt portfolio is concentrated in {concentrationAlert.topName} holdings.
-                </p>
+            <div className="flex items-center gap-2 bg-[#004532] px-3 py-1 rounded-full border border-[#b3efd4]/30 w-fit">
+              <span className="material-symbols-outlined text-xs text-[#b3efd4]">shield</span>
+              <span className="text-[11px] font-bold text-[#b3efd4] tracking-wide">
+                Avg Yield: {averageYield.toFixed(2)}% p.a. • Capital Preservation
+              </span>
+            </div>
+          </div>
+
+          <ul className="space-y-4">
+            <li className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">analytics</span>
+              <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                <strong>Capital Allocation &amp; Portfolio Valuation:</strong> Total Bond holdings cost basis is <strong>{formatIndianCurrency(totalCost, true)}</strong> across {data.length} active bonds with a current market valuation of <strong>{formatIndianCurrency(totalMarket, true)}</strong> (Unrealized P&amp;L: <strong>{totalGainLoss >= 0 ? '+' : ''}{formatIndianCurrency(totalGainLoss, true)}</strong> [{gainLossPct.toFixed(2)}%]).
+              </p>
+            </li>
+
+            <li className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">payments</span>
+              <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                <strong>Annual Coupon Cashflow &amp; Real Yield:</strong> Weighted average coupon yield is <strong>{averageYield.toFixed(2)}% p.a.</strong> Generating an estimated annual interest payout of <strong>{formatIndianCurrency(Math.round(annualCoupon))} / yr</strong> ({formatIndianCurrency(Math.round(monthlyAverageCoupon))} / month). Real net inflation return (after 6.0% CPI inflation) is {
+                  (averageYield - 6.0) >= 0 ? (
+                    <strong className="text-[#b3efd4]">+{ (averageYield - 6.0).toFixed(2) }% p.a. (Real Yield Gain)</strong>
+                  ) : (
+                    <strong className="text-[#ffb4ab]">{ (averageYield - 6.0).toFixed(2) }% p.a. (Inflation Drag)</strong>
+                  )
+                }.
+              </p>
+            </li>
+
+            <li className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">shield</span>
+              <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
+                <strong>Credit Rating &amp; Type Allocation:</strong> Sovereign/Govt Bonds account for <strong>{govtPct}%</strong>, Corporate Debt accounts for <strong>{corporatePct}%</strong>, and Tax-Free/Other Bonds account for <strong>{Math.max(0, 100 - govtPct - corporatePct)}%</strong> of total fixed-income wealth.
+              </p>
+            </li>
+          </ul>
+
+          {/* Sub-Card Strategy Section */}
+          <div className="mt-6 pt-6 border-t border-[#b3efd4]/20">
+            <div className="flex items-start gap-3 p-4 bg-[#004532]/60 rounded-lg border border-[#b3efd4]/20">
+              <span className="material-symbols-outlined text-[#b3efd4]">lightbulb</span>
+              <div>
+                <h4 className="uppercase tracking-wider mb-1 text-[#b3efd4] text-xs font-black">
+                  Yield-to-Maturity &amp; Bond Laddering Strategy
+                </h4>
+                {averageYield < 7.5 ? (
+                  <p className="opacity-90 text-xs text-[#eff1ee] m-0">
+                    <strong>Yield Optimization:</strong> Your average bond yield ({averageYield.toFixed(2)}%) is below current PSU Corporate / AAA NBFC bond yields (7.80% - 8.25%). Consider reallocating maturing principal into AAA/AA+ rated corporate bonds or tax-free bonds for higher net post-tax returns.
+                  </p>
+                ) : (
+                  <p className="opacity-90 text-xs text-[#eff1ee] m-0">
+                    <strong>Bond Laddering Strategy:</strong> Your debt portfolio is yielding a strong weighted average of <strong>{averageYield.toFixed(2)}% p.a.</strong> Continue staggering maturity dates across 1-year to 5-year brackets to maintain steady liquidity cashflows.
+                  </p>
+                )}
               </div>
             </div>
-
-            <ul className="space-y-3 pl-0 list-none m-0 text-sm">
-              <li className="flex items-start gap-3">
-                <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
-                <p className="text-[#3f4944]">
-                  {concentrationAlert.topPct >= 35 
-                    ? "Diversifying into alternate fixed-income types is recommended to hedge interest rate exposure."
-                    : "Fixed-income type diversification is currently within standard risk-mitigation limits."}
-                </p>
-              </li>
-              {concentrationAlert.sorted[1] && concentrationAlert.sorted[1].value > 0 && (
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-[#004532] text-[20px] mt-0.5">check_circle</span>
-                  <p className="text-[#3f4944]">
-                    {concentrationAlert.sorted[1].name} holdings constitute secondary buffer exposure of {Math.round((concentrationAlert.sorted[1].value / (totalMarket || 1)) * 100)}%.
-                  </p>
-                </li>
-              )}
-            </ul>
           </div>
-        )}
+
+        </div>
 
         {/* Matrix Section */}
         <section className="mb-10">
@@ -1026,37 +1216,90 @@ export default function BondsSection({ owners, showToast }) {
               <h2 className="text-lg font-bold text-[#191c1a]">Active Portfolio Cards</h2>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-4 max-h-[670px] overflow-y-auto pr-2 custom-scrollbar">
               {data.map((bond) => {
                 const ownerNameText = ownerName(bond.owner_id, owners);
+                const todayStr = new Date().toISOString().split('T')[0];
+                const daysLeft = daysUntil(bond.maturityDate);
+
+                let isMatured = false;
+                let isMaturingSoon = false;
+
+                if (bond.maturityDate && bond.maturityDate < todayStr) {
+                  isMatured = true;
+                } else if (daysLeft !== null && daysLeft >= 0 && daysLeft <= 30) {
+                  isMaturingSoon = true;
+                }
+
                 return (
                   <div 
                     key={bond.id} 
                     onClick={() => openEditDrawer(bond)}
-                    className="bg-white border border-[#bec9c2]/50 p-6 rounded-2xl hover:-translate-y-1 hover:shadow-lg transition-all duration-300 cursor-pointer relative"
+                    className={`bg-white border rounded-2xl p-5 hover:-translate-y-1 hover:shadow-lg transition-all duration-300 cursor-pointer relative ${
+                      isMatured ? 'border-red-300' : isMaturingSoon ? 'border-amber-300' : 'border-[#bec9c2]/50'
+                    }`}
                   >
-                    <div className="flex justify-between items-start mb-4">
+                    <div className="flex justify-between items-start mb-3">
                       <div>
-                        <span className="text-[9px] bg-[#004532]/10 text-[#004532] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
-                          {bond.bondType}
-                        </span>
-                        <h3 className="text-lg font-extrabold text-[#002d1f] mt-1">{bond.securityName}</h3>
-                        <p className="text-xs text-[#404944] mt-0.5">{bond.issuer}</p>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[9px] bg-[#004532]/10 text-[#004532] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                            {bond.bondType}
+                          </span>
+                          {isMatured ? (
+                            <span className="px-2 py-0.5 font-black text-[9px] rounded uppercase bg-red-100 text-red-800 border border-red-300">
+                              Matured
+                            </span>
+                          ) : isMaturingSoon ? (
+                            <span className="px-2 py-0.5 font-black text-[9px] rounded uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                              Maturing in {daysLeft}d
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 font-bold text-[9px] rounded uppercase bg-[#b3efd4]/30 text-[#00513b]">
+                              Active ({daysLeft !== null ? `${daysLeft}d` : 'Perpetual'})
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-base font-extrabold text-[#002d1f] mt-1.5">{bond.securityName}</h3>
+                        <p className="text-xs text-[#404944] mt-0.5">{bond.issuer || 'Government / Corporate Issuer'}</p>
                       </div>
+
                       <div className="text-right">
                         <p className="text-[10px] text-[#404944] uppercase font-bold tracking-wider">Market Value</p>
-                        <p className="text-2xl font-black text-[#004532] tracking-tight">{formatIndianCurrency(bond.valueAtMarket)}</p>
+                        <p className="text-xl font-black text-[#004532] tracking-tight">{formatIndianCurrency(bond.valueAtMarket)}</p>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#bec9c2]/20 text-xs font-semibold text-[#191c1a]">
+                    {/* Notification Alert Banners */}
+                    {isMatured && (
+                      <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 mb-3 flex items-start gap-2 text-xs text-red-800 font-bold">
+                        <span className="material-symbols-outlined text-red-600 text-base mt-0.5">report_problem</span>
+                        <div>
+                          <span>Bond Matured: Matured on {new Date(bond.maturityDate).toLocaleDateString('en-IN')}. Collect principal or execute reinvestment.</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {isMaturingSoon && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 mb-3 flex items-start gap-2 text-xs text-amber-800 font-bold">
+                        <span className="material-symbols-outlined text-amber-600 text-base mt-0.5">alarm</span>
+                        <div>
+                          <span>Maturing Soon: Reaches maturity in {daysLeft} days on {new Date(bond.maturityDate).toLocaleDateString('en-IN')}.</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-4 gap-3 pt-3 border-t border-[#bec9c2]/20 text-xs font-semibold text-[#191c1a]">
                       <div>
                         <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Owner</p>
-                        <p>{ownerNameText}</p>
+                        <p className="truncate">{ownerNameText}</p>
                       </div>
                       <div>
                         <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Coupon Rate</p>
-                        <p>{Number(bond.coupon).toFixed(2)}%</p>
+                        <p className="text-[#725c00] font-extrabold">{Number(bond.coupon).toFixed(2)}%</p>
+                      </div>
+                      <div>
+                        <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Face Value</p>
+                        <p>{formatIndianCurrency(bond.valueAtCost, true)}</p>
                       </div>
                       <div>
                         <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Maturity Date</p>
@@ -1074,16 +1317,20 @@ export default function BondsSection({ owners, showToast }) {
             
             {/* Maturity Timeline timeline */}
             <div className="bg-white rounded-xl p-6 shadow-sm border border-[#e1e3e0]">
-              <h3 className="font-label-md text-label-md text-on-surface-variant uppercase mb-6 font-bold text-xs">Maturity Timeline</h3>
-              <div className="space-y-4">
-                {data.filter(b => b.maturityDate).sort((a,b) => new Date(a.maturityDate) - new Date(b.maturityDate)).slice(0, 4).map(bond => (
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-label-md text-label-md text-on-surface-variant uppercase font-bold text-xs m-0">Maturity Timeline</h3>
+                <span className="text-[10px] text-[#404944] font-bold uppercase tracking-wider">{data.filter(b => b.maturityDate).length} Dated Bonds</span>
+              </div>
+              
+              <div className="space-y-4 max-h-[320px] overflow-y-auto pr-2 custom-scrollbar">
+                {data.filter(b => b.maturityDate).sort((a,b) => new Date(a.maturityDate) - new Date(b.maturityDate)).map(bond => (
                   <div key={bond.id} className="flex gap-3 border-l-2 border-[#004532] pl-3 py-1">
                     <div>
                       <p className="text-xs font-bold text-[#191c1a]">{bond.securityName}</p>
-                      <p className="text-[10px] text-[#404944]">{new Date(bond.maturityDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
+                      <p className="text-[10px] text-[#404944]">{new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
                     </div>
                     <div className="ml-auto text-right font-semibold text-xs text-[#004532]">
-                      {formatIndianCurrencyCompact(bond.valueAtMarket)}
+                      {formatIndianCurrencyCompact(bond.valueAtMarket || bond.valueAtCost)}
                     </div>
                   </div>
                 ))}
