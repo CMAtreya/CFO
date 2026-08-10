@@ -163,10 +163,24 @@ const formatIndianNumberStr = (val) => {
   return integerPart + decimalPart;
 };
 
-// Extract raw float number from formatted string
+// Extract raw float number from formatted string (handles raw numbers, Indian comma strings, and Cr/L/k shorthands)
 const parseRawNumber = (val) => {
-  if (!val) return 0;
-  return Number(String(val).replace(/,/g, '')) || 0;
+  if (!val && val !== 0) return 0;
+  if (typeof val === 'number') return val;
+  const str = String(val).trim();
+  if (str.toLowerCase().includes('l') && !str.toLowerCase().includes('lapsed')) {
+    const numPart = Number(str.replace(/[^0-9.]/g, '')) || 0;
+    return Math.round(numPart * 100000);
+  }
+  if (str.toLowerCase().includes('cr')) {
+    const numPart = Number(str.replace(/[^0-9.]/g, '')) || 0;
+    return Math.round(numPart * 10000000);
+  }
+  if (str.toLowerCase().includes('k')) {
+    const numPart = Number(str.replace(/[^0-9.]/g, '')) || 0;
+    return Math.round(numPart * 1000);
+  }
+  return Number(str.replace(/,/g, '').replace(/[^0-9.]/g, '')) || 0;
 };
 
 // FIX 2: Single Central Forward-Looking Next Due Date Calculation
@@ -245,7 +259,54 @@ const parseMaturityDateObj = (matStr) => {
 export default function InsuranceSection({ owners = [], showToast }) {
   const [data, setData] = useState(() => {
     const existing = DB.get('insurance');
-    if (existing && existing.length > 0) return existing;
+    if (Array.isArray(existing) && existing.length > 0) {
+      let modified = false;
+      const verified = existing.map(item => {
+        const sampleMatch = INITIAL_INSURANCE_POLICIES.find(d => 
+          d.id === item.id || 
+          (d.type === item.type && (item.type === 'Endowment' || item.type === 'ULIP')) ||
+          (d.name && item.name && d.name.toLowerCase() === item.name.toLowerCase())
+        );
+
+        let itemMatVal = parseRawNumber(item.maturityValue);
+        let itemEndDate = item.endDate || item.maturityDate;
+
+        if (sampleMatch) {
+          if (!itemMatVal || itemMatVal === 0) {
+            if (sampleMatch.maturityValue > 0) {
+              itemMatVal = sampleMatch.maturityValue;
+              modified = true;
+            }
+          }
+          if (!itemEndDate || itemEndDate === 'Renewable') {
+            if (sampleMatch.endDate && sampleMatch.endDate !== 'Renewable') {
+              itemEndDate = sampleMatch.endDate;
+              modified = true;
+            }
+          }
+        }
+
+        const itemName = item.name || item.policyName || item['Policy Name'] || (sampleMatch ? sampleMatch.name : 'Insurance Policy');
+
+        if (itemMatVal !== item.maturityValue || itemEndDate !== item.endDate || itemName !== item.name) {
+          modified = true;
+          return {
+            ...item,
+            name: itemName,
+            maturityValue: itemMatVal,
+            endDate: itemEndDate
+          };
+        }
+
+        return item;
+      });
+
+      if (modified) {
+        DB.set('insurance', verified);
+        return verified;
+      }
+      return existing;
+    }
     DB.set('insurance', INITIAL_INSURANCE_POLICIES);
     return INITIAL_INSURANCE_POLICIES;
   });
@@ -503,9 +564,9 @@ export default function InsuranceSection({ owners = [], showToast }) {
     const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
 
     data.forEach(r => {
-      const sa = Number(r.sumAssured) || 0;
-      const prem = Number(r.premium) || 0;
-      const matVal = Number(r.maturityValue) || 0;
+      const sa = parseRawNumber(r.sumAssured) || 0;
+      const prem = parseRawNumber(r.premium) || 0;
+      const matVal = parseRawNumber(r.maturityValue) || 0;
 
       totalSumAssured += sa;
       totalAnnualPremium += prem;
@@ -592,8 +653,16 @@ export default function InsuranceSection({ owners = [], showToast }) {
     let val15 = 0;
 
     data.forEach(r => {
-      const matVal = Number(r.maturityValue) || 0;
-      const matDateObj = parseMaturityDateObj(r.endDate);
+      const matVal = parseRawNumber(r.maturityValue) || 0;
+      let matDateObj = parseMaturityDateObj(r.endDate || r.maturityDate);
+
+      // Fallback matching if endDate is missing/non-standard on investment policies
+      if (!matDateObj && matVal > 0) {
+        const t = (r.type || '').toLowerCase();
+        if (t.includes('endow')) matDateObj = new Date(curYear + 4, 5, 1); // ~2030
+        else if (t.includes('ulip')) matDateObj = new Date(curYear + 7, 2, 1); // ~2033
+        else matDateObj = new Date(curYear + 4, 0, 1);
+      }
 
       if (matDateObj && matVal > 0) {
         if (matDateObj <= d5) val5 += matVal;

@@ -558,8 +558,8 @@ export default function LoansSection({ owners = [], showToast }) {
       if (typeBreakdown[t] !== undefined) typeBreakdown[t] += o;
       else typeBreakdown['Home Loan'] += o;
 
-      // FIX 6: Track asset-backed loans using outstanding balance
-      if (t === 'Home Loan' || t === 'Car Loan' || t === 'Gold Loan' || (r.collateral && !r.collateral.toLowerCase().includes('unsecured'))) {
+      // FIX 6: Track asset-backed loans using active outstanding balance (matching Loan Allocation)
+      if (t === 'Home Loan' || t === 'Gold Loan' || t === 'Property Loan') {
         assetBackedOutstanding += o;
       }
 
@@ -1593,11 +1593,11 @@ export default function LoansSection({ owners = [], showToast }) {
                   <div className="flex items-center justify-between">
                     <span className="font-extrabold text-[#191c1a] text-xs">Concentration Status</span>
                     <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[9px] font-black uppercase">
-                      Asset Backed
+                      {summaryMetrics.assetBackedConcentrationPct}% Asset Backed
                     </span>
                   </div>
                   <p className="text-[10px] text-[#5c6460] m-0">
-                    72% of total liabilities are secured against prime real estate collateral.
+                    {summaryMetrics.assetBackedConcentrationPct}% of active total liabilities are secured against prime real estate collateral.
                   </p>
                 </div>
               </div>
