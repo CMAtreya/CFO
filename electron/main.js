@@ -390,6 +390,14 @@ function initializeUserDatabase(userId) {
   try { userDb.prepare("ALTER TABLE property ADD COLUMN occupancyStatus TEXT DEFAULT 'Rented'").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE property ADD COLUMN taxAmount REAL DEFAULT 0").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE savings ADD COLUMN interestRate REAL DEFAULT 3.5").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN name TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN status TEXT DEFAULT 'Active'").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN dueDate INTEGER DEFAULT 5").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN collateral TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN notes TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE insurance ADD COLUMN maturityValue REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE insurance ADD COLUMN status TEXT DEFAULT 'Active'").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE insurance ADD COLUMN notes TEXT").run(); } catch(e){}
 
   return userDb;
 }

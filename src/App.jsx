@@ -21,11 +21,13 @@ import FDSection from './components/FDSection';
 import MFSection from './components/MFSection';
 import SavingsSection from './components/SavingsSection';
 
+import LoansSection from './components/LoansSection';
+import InsuranceSection from './components/InsuranceSection';
+
 // Import remaining sections from MyCFO.jsx
 import {
   StocksSection,
   RetiralsSection,
-  LoansSection, InsuranceSection,
   SnapshotsSection,
   OwnersSection, SettingsSection
 } from './MyCFO';
@@ -194,7 +196,7 @@ export default function App() {
     if (active === 'dashboard') {
       if (topTab === 'finscore') { child = 'Financial Health'; }
       else if (topTab === 'assets') { child = 'Asset Workspace'; }
-      else if (topTab === 'loan') { parent = 'Liabilities'; child = 'Loans'; }
+      else if (topTab === 'loan') { parent = 'Assets'; child = 'Loans & Liabilities'; }
       else if (topTab === 'insurance') { parent = 'Protection'; child = 'Insurance'; }
       else if (topTab === 'retirement') { parent = 'Planning'; child = 'Retirement Intelligence'; }
       else if (topTab === 'report') { parent = 'Workspace'; child = 'Reports & Analytics'; }
@@ -212,7 +214,7 @@ export default function App() {
       else if (active === 'commodities') { parent = 'Assets'; child = 'Commodities'; }
       else if (active === 'pms') { parent = 'Assets'; child = 'PMS'; }
       else if (active === 'property') { parent = 'Assets'; child = 'Real Estate'; }
-      else if (active === 'loans') { parent = 'Liabilities'; child = 'Loans'; }
+      else if (active === 'loans') { parent = 'Assets'; child = 'Loans & Liabilities'; }
       else if (active === 'insurance') { parent = 'Protection'; child = 'Insurance'; }
       else if (active === 'snapshots') { parent = 'Workspace'; child = 'Snapshots'; }
       else if (active === 'reports') { parent = 'Workspace'; child = 'Reports & Analytics'; }
