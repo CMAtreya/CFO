@@ -4,6 +4,8 @@ import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import * as XLSX from 'xlsx';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g. ₹10,21,250 or -₹5,00,000)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -54,6 +56,7 @@ const getOwnerColor = (name) => {
 
 export default function PMSSection({ owners, showToast }) {
   const [data, setData] = useState([]);
+  const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -586,77 +589,27 @@ export default function PMSSection({ owners, showToast }) {
         const workbook = XLSX.read(dataArray, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
-        const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+        const objectRows = extractSheetRows(worksheet);
 
-        if (!json || json.length === 0) {
-          showToast("Import file is empty", "error");
+        const validation = validateImportFile(objectRows, 'pmsAlternatives');
+        if (!validation.valid) {
+          showToast(validation.error, "error");
           return;
         }
-
-        // Dynamically locate the header row (searching top 10 rows)
-        let headerRowIdx = -1;
-        for (let r = 0; r < Math.min(10, json.length); r++) {
-          const rowStr = (json[r] || []).map(cell => String(cell || '').toLowerCase()).join(' ');
-          if (rowStr.includes('asset name') || rowStr.includes('name') || rowStr.includes('category') || rowStr.includes('invested')) {
-            headerRowIdx = r;
-            break;
-          }
+        if (validation.unrecognizedColumns.length > 0) {
+          showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
         }
-        if (headerRowIdx === -1) headerRowIdx = 0;
 
-        const headers = (json[headerRowIdx] || []).map(h => String(h || '').trim().toLowerCase());
-        
-        const colMap = {
-          name: -1,
-          category: -1,
-          owner_id: -1,
-          investedAmount: -1,
-          currentAmount: -1,
-          xirr: -1,
-          status: -1,
-          manager: -1,
-          investedDate: -1
-        };
-
-        headers.forEach((header, idx) => {
-          if (header.includes('asset name') || header === 'name' || header.includes('pms name') || header === 'fund' || header === 'security' || header.includes('holding')) {
-            colMap.name = idx;
-          } else if (header.includes('category') || header.includes('type') || header.includes('investment type')) {
-            colMap.category = idx;
-          } else if (header === 'owner' || header.includes('holder') || header.includes('family') || header.includes('owner id') || header === 'member') {
-            colMap.owner_id = idx;
-          } else if (header.includes('invested') || header.includes('cost') || header.includes('purchase value') || header.includes('principal') || header.includes('capital')) {
-            colMap.investedAmount = idx;
-          } else if (header.includes('current') || header.includes('market') || header.includes('present') || header.includes('current value') || header.includes('valuation')) {
-            colMap.currentAmount = idx;
-          } else if (header.includes('xirr') || header.includes('return') || header.includes('cagr') || header.includes('yield') || header.includes('rate')) {
-            colMap.xirr = idx;
-          } else if (header.includes('status') || header.includes('state')) {
-            colMap.status = idx;
-          } else if (header.includes('manager') || header.includes('broker') || header.includes('company') || header.includes('provider')) {
-            colMap.manager = idx;
-          } else if (header.includes('date') || header.includes('invested date')) {
-            colMap.investedDate = idx;
-          }
-        });
-
-        const importedItems = [];
-        for (let r = headerRowIdx + 1; r < json.length; r++) {
-          const row = json[r];
-          if (!row || row.length === 0) continue;
-
-          // Extract fields using colMap if found, or position defaults
-          const rawName = colMap.name !== -1 ? row[colMap.name] : row[1] || row[0];
-          if (!rawName || String(rawName).trim() === '' || String(rawName).toLowerCase().includes('total')) continue;
-
-          const rawCategory = colMap.category !== -1 ? row[colMap.category] : row[2] || "PMS";
-          const rawOwner = colMap.owner_id !== -1 ? row[colMap.owner_id] : row[3];
-          const rawInvested = colMap.investedAmount !== -1 ? row[colMap.investedAmount] : row[4];
-          const rawCurrent = colMap.currentAmount !== -1 ? row[colMap.currentAmount] : row[5];
-          const rawXirr = colMap.xirr !== -1 ? row[colMap.xirr] : row[7] || row[6];
-          const rawStatus = colMap.status !== -1 ? row[colMap.status] : row[8];
-          const rawManager = colMap.manager !== -1 ? row[colMap.manager] : "";
-          const rawDate = colMap.investedDate !== -1 ? row[colMap.investedDate] : "";
+        const importedItems = objectRows.map((row, index) => {
+          const rawName = getImportRowVal(row, 'Investment Name', 'pmsAlternatives') || `PMS Holding #${index + 1}`;
+          const rawCategory = getImportRowVal(row, 'Category', 'pmsAlternatives');
+          const rawOwner = getImportRowVal(row, 'Owner', 'pmsAlternatives');
+          const rawInvested = getImportRowVal(row, 'Invested Amount', 'pmsAlternatives');
+          const rawCurrent = getImportRowVal(row, 'Current Value', 'pmsAlternatives');
+          const rawXirr = getImportRowVal(row, 'XIRR', 'pmsAlternatives');
+          const rawStatus = getImportRowVal(row, 'Status', 'pmsAlternatives');
+          const rawManager = getImportRowVal(row, 'Fund Manager', 'pmsAlternatives');
+          const rawDate = getImportRowVal(row, 'Investment Date', 'pmsAlternatives');
 
           const cost = Number(String(rawInvested || 0).replace(/[^0-9.-]/g, '')) || 0;
           const currentVal = Number(String(rawCurrent || cost).replace(/[^0-9.-]/g, '')) || cost;
@@ -685,7 +638,7 @@ export default function PMSSection({ owners, showToast }) {
             else if (statUpper.includes("CLOSE") || statUpper.includes("EXIT")) stat = "CLOSED";
           }
 
-          importedItems.push({
+          return {
             id: genId(),
             name: String(rawName).trim(),
             investmentType: cat,
@@ -695,54 +648,49 @@ export default function PMSSection({ owners, showToast }) {
             currentAmount: currentVal,
             xirr: Number(xirrNum.toFixed(2)),
             status: stat,
-            investedDate: String(rawDate || '').trim(),
+            investedDate: parseExcelDate(rawDate, today()),
             company: String(rawManager || '').trim(),
             pmsName: String(rawName).trim()
-          });
-        }
+          };
+        }).filter(item => item.name && !item.name.toLowerCase().includes('total'));
 
         if (importedItems.length === 0) {
           showToast("No valid PMS records found in file", "error");
           return;
         }
 
-        // Smart merge / replacement: update matching holdings by name or replace if starting fresh
-        let updated;
-        if (data.length === 0 || (data.length === 1 && data[0].name === "Alpha Growth PMS")) {
-          updated = importedItems;
-        } else {
-          const importedMap = {};
-          importedItems.forEach(item => {
-            importedMap[item.name.toLowerCase()] = item;
-          });
-
-          updated = data.map(item => {
-            const normName = (item.name || item.pmsName || "").toLowerCase();
-            if (importedMap[normName]) {
-              const imp = importedMap[normName];
-              delete importedMap[normName];
-              return {
-                ...item,
-                ...imp,
-                id: item.id
-              };
-            }
-            return item;
-          });
-
-          updated = [...updated, ...Object.values(importedMap)];
-        }
-
-        await DB.set("pms", updated);
-        setData(updated);
-        showToast(`Successfully imported ${importedItems.length} PMS holdings!`, "success");
+        setPendingImport({
+          fileName: file.name,
+          importedItems: importedItems,
+          existingCount: data.length
+        });
       } catch (err) {
         console.error("Import error:", err);
         showToast("Error parsing file: " + err.message, "error");
       }
     };
+
     reader.readAsArrayBuffer(file);
     e.target.value = "";
+  };
+
+  const handleConfirmImportAllocation = async (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
+    await DB.set("pms", finalData);
+    setData(finalData);
+    setPendingImport(null);
+    const totalCurrentVal = allocatedItems.reduce((sum, item) => sum + (Number(item.currentAmount) || Number(item.investedAmount) || 0), 0);
+    showToast(`Allocated ${allocatedItems.length} PMS holdings (₹${Math.round(totalCurrentVal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
   };
 
   const handleExecuteRebalance = async () => {
@@ -951,6 +899,7 @@ export default function PMSSection({ owners, showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
             </button>
+
             <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import
@@ -1914,6 +1863,20 @@ export default function PMSSection({ owners, showToast }) {
           onClose={() => setConfirmDeleteId(null)}
         />
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="PMS / Alternatives"
+        assetLabel="PMS & Alternatives"
+        assetType="pmsAlternatives"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

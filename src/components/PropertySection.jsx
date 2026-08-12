@@ -3,6 +3,8 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -36,6 +38,7 @@ const fmtCurr = (val, compact = false, decimals = 0) => {
 
 export default function PropertySection({ owners = [], showToast }) {
   const [properties, setProperties] = useState(() => DB.get('property') || []);
+  const [pendingImport, setPendingImport] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -144,41 +147,37 @@ export default function PropertySection({ owners = [], showToast }) {
         const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
-        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        const rows = extractSheetRows(ws);
 
-        if (!rows.length) {
-          if (showToast) showToast('No records found in uploaded file', 'error');
+        const validation = validateImportFile(rows, 'property');
+        if (!validation.valid) {
+          if (showToast) showToast(validation.error, 'error');
           return;
+        }
+        if (validation.unrecognizedColumns.length > 0) {
+          if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
         const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
 
         const importedProperties = rows.map((r, index) => {
-          const name = r['Property Name'] || r['propertyName'] || r['Name'] || `Property #${index + 1}`;
-          const type = r['Property Type'] || r['type'] || r['Type'] || 'Residential';
-          const location = r['Location'] || r['location'] || r['City'] || 'Bengaluru, Karnataka';
-          const areaRaw = String(r['Area'] || r['area'] || '');
+          const name = getImportRowVal(r, 'Property Name', 'property') || `Property #${index + 1}`;
+          const type = getImportRowVal(r, 'Property Type', 'property') || 'Residential';
+          const location = getImportRowVal(r, 'City', 'property') || 'Bengaluru, Karnataka';
+          const areaRaw = String(getImportRowVal(r, 'Area', 'property') || '');
           const areaVal = areaRaw.replace(/[^0-9.]/g, '');
           const areaUnit = areaRaw.includes('acre') ? 'acres' : 'sqft';
 
-          const purchaseValue = Number(String(r['Purchase Value (₹)'] || r['Purchase Value'] || r['purchaseValue'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const marketValue = Number(String(r['Current Value (₹)'] || r['Current Value'] || r['marketValue'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const rentalIncome = Number(String(r['Rental Income (₹/mo)'] || r['Rental Income'] || r['rentalIncome'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const taxAmount = Number(String(r['Tax Amount (₹)'] || r['Tax Amount'] || r['taxAmount'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const occupancyStatus = r['Occupancy Status'] || r['occupancyStatus'] || r['Occupancy'] || (rentalIncome > 0 ? 'Rented' : 'Owner Occupied');
+          const purchaseValue = Number(String(getImportRowVal(r, 'Purchase Value', 'property') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const marketValue = Number(String(getImportRowVal(r, 'Current Value', 'property') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const rentalIncome = Number(String(getImportRowVal(r, 'Rental Income', 'property') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const taxAmount = Number(String(getImportRowVal(r, 'Tax Amount', 'property') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const occupancyStatus = getImportRowVal(r, 'Occupancy Status', 'property') || (rentalIncome > 0 ? 'Rented' : 'Owner Occupied');
           
-          let purchaseDate = today();
-          const rawDate = r['Purchase Date'] || r['purchaseDate'];
-          if (rawDate) {
-            if (rawDate instanceof Date) {
-              purchaseDate = rawDate.toISOString().split('T')[0];
-            } else {
-              const dStr = String(rawDate).split(' ')[0];
-              if (dStr.includes('-') || dStr.includes('/')) purchaseDate = dStr;
-            }
-          }
+          const rawDate = getImportRowVal(r, 'Purchase Date', 'property');
+          const purchaseDate = parseExcelDate(rawDate, today());
 
-          const ownerCode = r['Owner'] || r['owner'];
+          const ownerCode = getImportRowVal(r, 'Owner', 'property');
           let matchedOwnerId = primaryOwner.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
@@ -207,10 +206,16 @@ export default function PropertySection({ owners = [], showToast }) {
           };
         });
 
-        const merged = [...importedProperties, ...properties.filter(p => !importedProperties.some(ip => ip.propertyName.toLowerCase() === p.propertyName.toLowerCase()))];
-        DB.set('property', merged);
-        setProperties(merged);
-        if (showToast) showToast(`Successfully imported ${importedProperties.length} property records from Excel!`, 'success');
+        if (importedProperties.length === 0) {
+          if (showToast) showToast("No valid records found in file", "error");
+          return;
+        }
+
+        setPendingImport({
+          fileName: file.name,
+          importedItems: importedProperties,
+          existingCount: properties.length
+        });
       } catch (err) {
         console.error('Import error:', err);
         if (showToast) showToast('Error parsing Excel file. Please check format.', 'error');
@@ -218,6 +223,25 @@ export default function PropertySection({ owners = [], showToast }) {
     };
     reader.readAsBinaryString(file);
     e.target.value = '';
+  };
+
+  const handleConfirmImportAllocation = (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (properties.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...properties, ...allocatedItems];
+    DB.set('property', finalData);
+    setProperties(finalData);
+    setPendingImport(null);
+    const totalMkt = allocatedItems.reduce((sum, item) => sum + (Number(item.marketValue) || Number(item.purchaseValue) || 0), 0);
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Real Estate Properties (₹${Math.round(totalMkt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export CSV
@@ -501,7 +525,7 @@ export default function PropertySection({ owners = [], showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
             </button>
-            
+
             <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import
@@ -1521,6 +1545,20 @@ export default function PropertySection({ owners = [], showToast }) {
           </div>
         </div>
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Real Estate Property"
+        assetLabel="Real Estate & Property"
+        assetType="property"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

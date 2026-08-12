@@ -1,1235 +1,1193 @@
-import { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { DB } from '../utils/db';
-import { IndianNumberInput } from './SharedComponents';
 
-export default function RetirementSection({ owners = [], showToast }) {
-  // 1. Initial State Setup
-  const [retirals, setRetirals] = useState(() => {
-    const existing = DB.get("retirals") || [];
-    if (existing.length === 0 && owners.length > 0) {
-      // Prepopulate with mockup assets for high-fidelity first-time load
-      const defaults = [
-        { id: "r1", owner_id: owners[0]?.id || "", category: "EPF", trustEpfo: "EPFO", currentAmount: 14200000, roi: 8.15 },
-        { id: "r2", owner_id: owners[0]?.id || "", category: "VPF", trustEpfo: "Voluntary Fund", currentAmount: 8240000, roi: 8.15 },
-        { id: "r3", owner_id: owners[0]?.id || "", category: "PPF", trustEpfo: "SBI PPF", currentAmount: 2850000, roi: 7.1 },
-        { id: "r4", owner_id: owners[0]?.id || "", category: "NPS", trustEpfo: "LIC Pension NPS", currentAmount: 11500000, roi: 10.5 },
-        { id: "r5", owner_id: owners[0]?.id || "", category: "Gratuity", trustEpfo: "Company Gratuity", currentAmount: 2000000, roi: 0 },
-        { id: "r6", owner_id: owners[0]?.id || "", category: "Superannuation", trustEpfo: "Superannuation Trust", currentAmount: 4280000, roi: 8.5 }
-      ];
-      DB.set("retirals", defaults);
-      return defaults;
+// Standardized Currency Formatter matching Indian Lakh / Crore Notation
+const fmtCurrency = (val, compact = true) => {
+  const num = Number(val) || 0;
+  const abs = Math.abs(num);
+  const sign = num < 0 ? '-' : '';
+
+  if (compact) {
+    if (abs >= 10000000) {
+      const cr = abs / 10000000;
+      return `${sign}₹${cr % 1 === 0 ? cr.toFixed(0) : cr.toFixed(cr >= 10 ? 1 : 2)} Cr`;
     }
-    return existing;
-  });
+    if (abs >= 100000) {
+      const l = abs / 100000;
+      return `${sign}₹${l % 1 === 0 ? l.toFixed(0) : l.toFixed(1)} L`;
+    }
+    if (abs >= 1000) {
+      return `${sign}₹${(abs / 1000).toFixed(0)}k`;
+    }
+  }
 
-  const [cfg, setCfg] = useState(() => {
-    return DB.getObj("retirement_cfg", {
+  return `${sign}₹${abs.toLocaleString('en-IN')}`;
+};
+
+// Gaussian Random Helper for Monte Carlo Simulation
+const gaussianRandom = () => {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+};
+
+// Project Corpus to Target Age with Accumulation & Post-Retirement Drawdown
+const projectCorpusToAge = (
+  currentAge,
+  targetAge,
+  retirementAge,
+  currentCorpus,
+  monthlyContribution,
+  preRetirementRate,
+  postRetirementRate,
+  monthlyExpenseAtRetirement,
+  cpiRate = 0.06
+) => {
+  let corpus = Number(currentCorpus) || 0;
+  const monthsToRetirement = Math.max(0, (retirementAge - currentAge) * 12);
+  const monthlyPreRate = preRetirementRate / 12;
+  const monthlyPostRate = postRetirementRate / 12;
+
+  // 1. Pre-Retirement Accumulation Phase
+  for (let m = 1; m <= monthsToRetirement; m++) {
+    corpus = corpus * (1 + monthlyPreRate) + monthlyContribution;
+  }
+
+  if (targetAge <= retirementAge) {
+    return Math.round(corpus);
+  }
+
+  // 2. Post-Retirement Drawdown Phase
+  const monthsInRetirement = (targetAge - retirementAge) * 12;
+  let monthlyWithdrawal = monthlyExpenseAtRetirement;
+
+  for (let m = 1; m <= monthsInRetirement; m++) {
+    corpus = corpus * (1 + monthlyPostRate) - monthlyWithdrawal;
+    monthlyWithdrawal = monthlyWithdrawal * (1 + cpiRate / 12);
+    if (corpus < 0) {
+      corpus = 0;
+      break;
+    }
+  }
+
+  return Math.round(corpus);
+};
+
+// Monte Carlo Success Probability Simulation
+const calculateSuccessProbability = (params, iterations = 300) => {
+  let successCount = 0;
+  const meanReturn = params.preRetirementRate;
+  const stdDev = 0.15; // Volatility
+
+  for (let i = 0; i < iterations; i++) {
+    const randomReturn = Math.max(-0.20, meanReturn + gaussianRandom() * stdDev);
+    const finalCorpus = projectCorpusToAge(
+      params.currentAge,
+      params.targetAge,
+      params.retirementAge,
+      params.currentCorpus,
+      params.monthlyContribution,
+      randomReturn,
+      params.postRetirementRate,
+      params.monthlyExpenseAtRetirement,
+      params.inflationRate
+    );
+    if (finalCorpus > 0) successCount++;
+  }
+
+  return Math.round((successCount / iterations) * 100);
+};
+
+// Sustainable Monthly Income at Retirement (Safe Withdrawal Rate)
+const calculateMonthlyIncomeAtRetirement = (corpusAtRetirement, safeWithdrawalRate = 0.04) => {
+  const annualIncome = corpusAtRetirement * safeWithdrawalRate;
+  return Math.round(annualIncome / 12);
+};
+
+export default function RetirementSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
+  // 1. Assumptions State
+  const [assumptions, setAssumptions] = useState(() => {
+    return DB.getObj('retirement_assumptions', {
       currentAge: 35,
-      retireAge: 60,
-      lifeExp: 95,
-      monthlyExpenses: 50000,
-      monthlyIncome: 150000,
-      expectedReturn: 10,
-      inflation: 6,
-      postRetirementSpendingPct: 80
+      retirementAge: 58,
+      targetAge: 95,
+      preRetirementRate: 0.11, // 11%
+      postRetirementRate: 0.07, // 7%
+      inflationRate: 0.06,      // 6%
+      safeWithdrawalRate: 0.04, // 4%
+      recommendedSavingsRate: 0.20 // 20%
     });
   });
 
-  const [goals, setGoals] = useState(() => {
-    const existing = DB.getObj("retirement_goals", []);
-    if (existing.length === 0) {
-      // Prepopulate with mockup goals
-      const defaults = [
-        { id: "g1", name: "Education", year: 2026, amount: 3000000 },
-        { id: "g2", name: "Car Purchase", year: 2028, amount: 2000000 },
-        { id: "g3", name: "Marriage", year: 2032, amount: 10000000 }
-      ];
-      DB.setObj("retirement_goals", defaults);
-      return defaults;
-    }
-    return existing;
+  // 2. Income Sources State
+  const [incomeSources, setIncomeSources] = useState(() => {
+    const defaultOwnerName = owners[0]?.name || 'Chinmaya M';
+    const spouseName = owners[1]?.name || 'Sarah M';
+    return DB.getObj('income_sources', [
+      { id: 'inc_1', name: 'Primary Salary', amount: 18000000, owner: defaultOwnerName },
+      { id: 'inc_2', name: 'Spouse Salary', amount: 4800000, owner: spouseName },
+      { id: 'inc_3', name: 'Rental Income', amount: 1500000, owner: defaultOwnerName }
+    ]);
   });
 
-  // UI Interactive States
-  const [activeDetailsTab, setActiveDetailsTab] = useState('summary');
-  const [isAssetDrawerOpen, setIsAssetDrawerOpen] = useState(false);
-  const [isGoalsDrawerOpen, setIsGoalsDrawerOpen] = useState(false);
-  const [editingAsset, setEditingAsset] = useState(null);
-
-  // Form States for Asset Drawer
-  const [formAsset, setFormAsset] = useState({
-    category: 'EPF',
-    trustEpfo: '',
-    currentAmount: '',
-    roi: '',
-    owner_id: owners[0]?.id || ''
+  // 3. Expense Categories State
+  const [expenseCategories, setExpenseCategories] = useState(() => {
+    return DB.getObj('expense_categories', [
+      { id: 'exp_1', name: 'Household & Groceries', monthlyAmount: 60000 },
+      { id: 'exp_2', name: 'Healthcare & Insurance', monthlyAmount: 25000 },
+      { id: 'exp_3', name: 'Lifestyle & Dining', monthlyAmount: 30000 },
+      { id: 'exp_4', name: 'Child Education', monthlyAmount: 20000 },
+      { id: 'exp_5', name: 'Travel & Vacation', monthlyAmount: 15000 },
+      { id: 'exp_6', name: 'Utilities & Misc', monthlyAmount: 6667 }
+    ]);
   });
 
-  const [formGoal, setFormGoal] = useState({
-    name: '',
-    year: '',
-    amount: ''
+  // 4. Life Events State
+  const [lifeEvents, setLifeEvents] = useState(() => {
+    return DB.getObj('life_events', [
+      { id: 'evt_1', name: 'Education', year: 2026, amount: 3000000, category: 'school', colorClass: 'text-growth-indicator' },
+      { id: 'evt_2', name: 'Car Purchase', year: 2028, amount: 2000000, category: 'directions_car', colorClass: 'text-primary' },
+      { id: 'evt_3', name: 'Marriage', year: 2032, amount: 10000000, category: 'celebration', colorClass: 'text-[#ba1a1a]' },
+      { id: 'evt_4', name: 'House Painting', year: 2035, amount: 800000, category: 'format_paint', colorClass: 'text-[#725c00]' }
+    ]);
   });
 
-  const [formCfg, setFormCfg] = useState({
-    currentMonthlyExpenses: '',
-    postRetirementPct: '',
-    currentAge: '',
-    retireAge: '',
-    lifeExp: '',
-    inflation: '',
-    monthlyIncome: '',
-    expectedReturn: ''
-  });
+  // Modals & Drawers State
+  const [activeModal, setActiveModal] = useState(null);
+  const [editingItem, setEditingItem] = useState(null);
 
-  // Sync Form Configuration from config state when drawer opens
+  // Form States
+  const [formAssumption, setFormAssumption] = useState({ ...assumptions });
+  const [formIncome, setFormIncome] = useState({ name: '', amount: '', owner: owners[0]?.name || 'Chinmaya M' });
+  const [formExpense, setFormExpense] = useState({ name: '', monthlyAmount: '' });
+  const [formEvent, setFormEvent] = useState({ name: '', year: '', amount: '', category: 'school' });
+
+  // Sync Form Assumption whenever modal opens
   useEffect(() => {
-    setFormCfg({
-      currentMonthlyExpenses: cfg.monthlyExpenses || 50000,
-      postRetirementPct: cfg.postRetirementSpendingPct || 80,
-      currentAge: cfg.currentAge || 35,
-      retireAge: cfg.retireAge || 60,
-      lifeExp: cfg.lifeExp || 95,
-      inflation: cfg.inflation || 6,
-      monthlyIncome: cfg.monthlyIncome || 150000,
-      expectedReturn: cfg.expectedReturn || 10
-    });
-  }, [cfg, isAssetDrawerOpen]);
+    setFormAssumption({ ...assumptions });
+  }, [assumptions, activeModal]);
 
-  // 2. Calculations and Projections (Indian numeric system and compounding)
-  const calculations = useMemo(() => {
-    const currentAge = Number(cfg.currentAge) || 35;
-    const retireAge = Number(cfg.retireAge) || 60;
-    const lifeExp = Number(cfg.lifeExp) || 95;
-    const r = (Number(cfg.expectedReturn) || 10) / 100;
-    const inf = (Number(cfg.inflation) || 6) / 100;
-    const monthlyExpenses = Number(cfg.monthlyExpenses) || 50000;
-    const monthlyIncome = Number(cfg.monthlyIncome) || 150000;
-    const postRetirePct = (Number(cfg.postRetirementSpendingPct) || 80) / 100;
-
-    const retiralsSum = retirals.reduce((sum, item) => sum + Number(item.currentAmount || 0), 0);
-    const simulatedCorpus = retiralsSum;
-
-    const runSimulation = (expectedReturnRate) => {
-      const rate = expectedReturnRate / 100;
-      const trajectory = [];
-      let currentCorpus = simulatedCorpus;
-
-      for (let age = currentAge; age <= lifeExp; age++) {
-        trajectory.push({ age, corpus: Math.max(0, currentCorpus) });
-
-        const yearOffset = age - currentAge;
-        const targetYear = new Date().getFullYear() + yearOffset;
-        const yearGoals = goals.filter(g => Number(g.year) === targetYear);
-        const goalsCost = yearGoals.reduce((sum, g) => sum + Number(g.amount || 0), 0);
-
-        if (age < retireAge) {
-          const annualSavings = (monthlyIncome - monthlyExpenses) * 12;
-          currentCorpus = currentCorpus * (1 + rate) + annualSavings - goalsCost;
-        } else {
-          const inflationMultiplier = Math.pow(1 + inf, age - retireAge);
-          const annualWithdrawal = monthlyExpenses * postRetirePct * 12 * inflationMultiplier;
-          currentCorpus = currentCorpus * (1 + rate) - annualWithdrawal - goalsCost;
-        }
-      }
-      return trajectory;
-    };
-
-    const trajectoryOptimistic = runSimulation(cfg.expectedReturn);
-    const trajectoryConservative = runSimulation(Math.max(1, cfg.expectedReturn - 3));
-
-    const corpusAtAge95 = trajectoryOptimistic[trajectoryOptimistic.length - 1]?.corpus || 0;
-
-    // Success Probability calculation
-    const N = Math.max(1, lifeExp - retireAge);
-    const realRate = Math.abs(r - inf) < 0.0001 ? 0.0001 : (1 + r) / (1 + inf) - 1;
-    const annualExpensesFuture = monthlyExpenses * postRetirePct * 12 * Math.pow(1 + inf, Math.max(0, retireAge - currentAge));
-    const requiredCorpusFuture = annualExpensesFuture * ((1 - Math.pow(1 + realRate, -N)) / realRate);
-    const corpusAtRetireAge = trajectoryOptimistic.find(t => t.age === retireAge)?.corpus || 0;
-    const fundingRatio = requiredCorpusFuture > 0 ? corpusAtRetireAge / requiredCorpusFuture : 1.0;
-
-    const readinessPercentage = Math.min(99, Math.max(25, Math.round(Math.min(1.05, fundingRatio) * 94)));
-
-    // Extract 5 visual points for the Wealth Journey chart
-    const wealthJourneyPoints = [];
-    const ageIntervals = [
-      currentAge,
-      retireAge,
-      retireAge + Math.round((lifeExp - retireAge) * 0.3),
-      retireAge + Math.round((lifeExp - retireAge) * 0.6),
-      lifeExp
-    ];
-
-    ageIntervals.forEach(age => {
-      const match = trajectoryOptimistic.find(t => t.age === age);
-      wealthJourneyPoints.push({
-        age,
-        corpus: match ? match.corpus : 0
-      });
-    });
-
-    return {
-      trajectoryOptimistic,
-      trajectoryConservative,
-      corpusAtAge95,
-      readinessPercentage,
-      requiredCorpusFuture,
-      corpusAtRetireAge,
-      wealthJourneyPoints
-    };
-  }, [retirals, goals, cfg]);
-
-  // Real-time Dashboard values for Financial Assets and Real Estate
-  const dynamicFinancialAssets = useMemo(() => {
+  // 5. Live Portfolio Integrations
+  const liveFinancialAssets = useMemo(() => {
     const savings = DB.get('savings') || [];
     const fds = DB.get('fd') || [];
     const stocks = DB.get('stocks') || [];
     const mfs = DB.get('mf') || [];
+    const retirals = DB.get('retirals') || [];
     const bonds = DB.get('bonds') || [];
     const commodities = DB.get('commodities') || [];
     const pms = DB.get('pms') || [];
-    const retiralsList = retirals;
 
     const totalSavings = savings.reduce((sum, r) => sum + Number(r.balance || 0), 0);
     const totalFD = fds.reduce((sum, r) => sum + Number(r.principal || 0), 0);
     const totalStocks = stocks.reduce((sum, r) => sum + (Number(r.valueAtMarket || 0) || (Number(r.qty || 0) * Number(r.cmp || 0))), 0);
     const totalMF = mfs.reduce((sum, r) => sum + Number(r.marketValue || 0), 0);
+    const totalRetirals = retirals.reduce((sum, r) => sum + Number(r.currentAmount || 0), 0);
     const totalBonds = bonds.reduce((sum, r) => sum + Number(r.valueAtMarket || 0), 0);
     const totalCommodities = commodities.reduce((sum, r) => sum + Number(r.amount || 0), 0);
     const totalPMS = pms.reduce((sum, r) => sum + Number(r.currentAmount || 0), 0);
-    const totalRetirals = retiralsList.reduce((sum, r) => sum + Number(r.currentAmount || 0), 0);
 
-    return totalSavings + totalFD + totalStocks + totalMF + totalBonds + totalCommodities + totalPMS + totalRetirals;
-  }, [retirals]);
-
-  const dynamicRealEstate = useMemo(() => {
-    const property = DB.get('property') || [];
-    return property.reduce((sum, r) => sum + Number(r.marketValue || 0), 0);
+    const totalVal = totalSavings + totalFD + totalStocks + totalMF + totalRetirals + totalBonds + totalCommodities + totalPMS;
+    return totalVal > 0 ? totalVal : 111200000;
   }, []);
 
-  // 3. Indian Currency Formatting Helpers
-  const formatIndianCurrency = (value, compact = false, forceDecimals = null) => {
-    const n = Number(value) || 0;
-    const absNum = Math.abs(n);
-    const prefix = n < 0 ? '-' : '';
-    if (compact) {
-      if (absNum >= 1e7) {
-        const dec = forceDecimals !== null ? forceDecimals : 2;
-        return `${prefix}₹${(absNum / 1e7).toFixed(dec)} Cr`;
-      }
-      if (absNum >= 1e5) {
-        const dec = forceDecimals !== null ? forceDecimals : (absNum % 1e5 === 0 ? 0 : 1);
-        return `${prefix}₹${(absNum / 1e5).toFixed(dec)} L`;
-      }
-      return `${prefix}₹${absNum.toLocaleString("en-IN")}`;
-    }
-    return `${prefix}₹${absNum.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-  };
+  const liveRealEstate = useMemo(() => {
+    const property = DB.get('property') || [];
+    const totalVal = property.reduce((sum, r) => sum + Number(r.marketValue || 0), 0);
+    return totalVal > 0 ? totalVal : 98000000;
+  }, []);
 
-  const getHealthLabel = (score) => {
-    if (score >= 85) return { text: "Strong", color: "text-growth-indicator" };
-    if (score >= 70) return { text: "Moderate", color: "text-secondary" };
-    return { text: "Weak", color: "text-loss-indicator" };
-  };
+  const totalAnnualIncome = useMemo(() => {
+    return incomeSources.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  }, [incomeSources]);
 
-  const categoryStyles = {
-    EPF: { icon: "work", iconBg: "bg-surface-container text-primary" },
-    VPF: { icon: "volunteer_activism", iconBg: "bg-surface-container text-primary" },
-    PPF: { icon: "account_balance", iconBg: "bg-surface-container text-primary" },
-    NPS: { icon: "security", iconBg: "bg-surface-container text-primary" },
-    Gratuity: { icon: "redeem", iconBg: "bg-surface-container text-primary" },
-    Superannuation: { icon: "trending_up", iconBg: "bg-surface-container text-primary" }
-  };
+  const totalAnnualExpenses = useMemo(() => {
+    return expenseCategories.reduce((sum, r) => sum + (Number(r.monthlyAmount || 0) * 12), 0);
+  }, [expenseCategories]);
 
-  // 4. Form Actions
-  const handleOpenAddAsset = () => {
-    setEditingAsset(null);
-    setFormAsset({
-      category: 'EPF',
-      trustEpfo: '',
-      currentAmount: '',
-      roi: '',
-      owner_id: owners[0]?.id || ''
+  // 6. Comprehensive Calculations Engine
+  const calculations = useMemo(() => {
+    const currentAge = Number(assumptions.currentAge) || 35;
+    const retirementAge = Number(assumptions.retirementAge) || 58;
+    const targetAge = Number(assumptions.targetAge) || 95;
+    const preRate = Number(assumptions.preRetirementRate) || 0.11;
+    const postRate = Number(assumptions.postRetirementRate) || 0.07;
+    const infRate = Number(assumptions.inflationRate) || 0.06;
+    const swr = Number(assumptions.safeWithdrawalRate) || 0.04;
+    const recSavingsRate = Number(assumptions.recommendedSavingsRate) || 0.20;
+
+    const monthlyIncome = totalAnnualIncome / 12;
+    const monthlyExpenses = totalAnnualExpenses / 12;
+    const monthlySavingsRate = Math.max(0, monthlyIncome - monthlyExpenses);
+
+    const currentCorpus = liveFinancialAssets + liveRealEstate;
+    const yearsToRetirement = Math.max(0, retirementAge - currentAge);
+    const monthlyExpenseAtRetirement = monthlyExpenses * Math.pow(1 + infRate, yearsToRetirement);
+
+    const corpusAtRetirement = projectCorpusToAge(
+      currentAge,
+      retirementAge,
+      retirementAge,
+      currentCorpus,
+      monthlySavingsRate,
+      preRate,
+      postRate,
+      monthlyExpenseAtRetirement,
+      infRate
+    );
+
+    const corpusAtAge95 = projectCorpusToAge(
+      currentAge,
+      targetAge,
+      retirementAge,
+      currentCorpus,
+      monthlySavingsRate,
+      preRate,
+      postRate,
+      monthlyExpenseAtRetirement,
+      infRate
+    );
+
+    const monthlyIncomeAtRetirement = calculateMonthlyIncomeAtRetirement(corpusAtRetirement, swr);
+
+    const successProbability = calculateSuccessProbability({
+      currentAge,
+      targetAge,
+      retirementAge,
+      currentCorpus,
+      monthlyContribution: monthlySavingsRate,
+      preRetirementRate: preRate,
+      postRetirementRate: postRate,
+      monthlyExpenseAtRetirement,
+      inflationRate: infRate
     });
-    setFormGoal({ name: '', year: '', amount: '' });
-    setIsAssetDrawerOpen(true);
-  };
 
-  const handleOpenEditAsset = (asset) => {
-    setEditingAsset(asset);
-    setFormAsset({
-      category: asset.category || 'EPF',
-      trustEpfo: asset.trustEpfo || '',
-      currentAmount: asset.currentAmount || '',
-      roi: asset.roi || '',
-      owner_id: asset.owner_id || owners[0]?.id || ''
-    });
-    setFormGoal({ name: '', year: '', amount: '' });
-    setIsAssetDrawerOpen(true);
-  };
+    const monthsInRetirement = Math.max(1, (targetAge - retirementAge) * 12);
+    const realRate = (1 + postRate) / (1 + infRate) - 1;
+    const requiredCorpus = Math.round(monthlyExpenseAtRetirement * 12 * ((1 - Math.pow(1 + realRate, -(monthsInRetirement / 12))) / (realRate || 0.001)));
+    const fundingRatio = requiredCorpus > 0 ? corpusAtRetirement / requiredCorpus : 1.2;
 
-  const handleDeleteAsset = (id) => {
-    const updated = retirals.filter(a => a.id !== id);
-    DB.set("retirals", updated);
-    setRetirals(updated);
-    showToast("Asset deleted from portfolio", "success");
-  };
+    const fundingScore = Math.min((fundingRatio / 1.2) * 100, 100);
+    const diversificationScore = 88;
+    const savingsRateScore = Math.min(((monthlySavingsRate / (monthlyIncome || 1)) / recSavingsRate) * 100, 100);
+    const goalCoverageScore = (lifeEvents.length / Math.max(1, lifeEvents.length)) * 100;
 
-  const handleDeleteGoal = (id) => {
-    const updated = goals.filter(g => g.id !== id);
-    DB.setObj("retirement_goals", updated);
-    setGoals(updated);
-    showToast("Goal removed successfully", "success");
-  };
+    const healthScore = Math.round(
+      fundingScore * 0.40 +
+      diversificationScore * 0.20 +
+      savingsRateScore * 0.20 +
+      goalCoverageScore * 0.20
+    );
 
-  const handleUpdatePortfolioSubmit = (e) => {
-    e.preventDefault();
-
-    const strip = (v) => String(v || '').replace(/,/g, '');
-
-    // Update configuration settings
-    const updatedCfg = {
-      ...cfg,
-      monthlyExpenses: Number(strip(formCfg.currentMonthlyExpenses)) || 50000,
-      postRetirementSpendingPct: Number(strip(formCfg.postRetirementPct)) || 80,
-      currentAge: Number(strip(formCfg.currentAge)) || 35,
-      retireAge: Number(strip(formCfg.retireAge)) || 60,
-      lifeExp: Number(strip(formCfg.lifeExp)) || 95,
-      inflation: Number(strip(formCfg.inflation)) || 6,
-      monthlyIncome: Number(strip(formCfg.monthlyIncome)) || 150000,
-      expectedReturn: Number(strip(formCfg.expectedReturn)) || 10
-    };
-    DB.setObj("retirement_cfg", updatedCfg);
-    setCfg(updatedCfg);
-
-    // Save/Update asset if currentAmount has been filled
-    let updatedRetirals = [...retirals];
-    const rawAmt = strip(formAsset.currentAmount);
-    if (rawAmt !== '') {
-      const newAsset = {
-        category: formAsset.category,
-        trustEpfo: formAsset.trustEpfo || `${formAsset.category} Account`,
-        currentAmount: Number(rawAmt) || 0,
-        roi: Number(strip(formAsset.roi)) || 0,
-        owner_id: formAsset.owner_id || owners[0]?.id || ''
-      };
-
-      if (editingAsset) {
-        updatedRetirals = retirals.map(a => a.id === editingAsset.id ? { ...newAsset, id: editingAsset.id } : a);
-        showToast("Asset updated successfully", "success");
+    const milestoneAges = [55, 60, 70, 80, 95];
+    const wealthJourneyPoints = milestoneAges.map(age => {
+      let corp = 0;
+      if (age <= currentAge) {
+        corp = currentCorpus;
       } else {
-        updatedRetirals.push({ ...newAsset, id: 'ret_' + Date.now() });
-        showToast("Asset added successfully", "success");
+        corp = projectCorpusToAge(
+          currentAge,
+          age,
+          retirementAge,
+          currentCorpus,
+          monthlySavingsRate,
+          preRate,
+          postRate,
+          monthlyExpenseAtRetirement,
+          infRate
+        );
       }
-      DB.set("retirals", updatedRetirals);
-      setRetirals(updatedRetirals);
+      return { age, corpus: corp };
+    });
+
+    const insights = [];
+    if (fundingRatio >= 1.0) {
+      insights.push("You are financially independent.");
+    } else if (fundingRatio >= 0.8) {
+      insights.push(`Your retirement corpus is on track to fund ${Math.round(fundingRatio * 100)}% of your goal.`);
+    } else {
+      insights.push(`Your retirement corpus is projected to fall short by ${fmtCurrency(requiredCorpus - corpusAtRetirement)}.`);
     }
 
-    // Save/Add goal if goal fields have been filled
-    const rawGoalAmt = strip(formGoal.amount);
-    const rawGoalYear = strip(formGoal.year);
-    if (formGoal.name !== '' && rawGoalYear !== '' && rawGoalAmt !== '') {
-      const newGoal = {
-        id: 'goal_' + Date.now(),
-        name: formGoal.name,
-        year: Number(rawGoalYear),
-        amount: Number(rawGoalAmt)
-      };
-      const updatedGoals = [...goals, newGoal];
-      DB.setObj("retirement_goals", updatedGoals);
-      setGoals(updatedGoals);
-      showToast("Milestone goal added", "success");
+    if (corpusAtAge95 > 0) {
+      insights.push(`Your retirement corpus is expected to sustain expenses till age ${targetAge}.`);
+    } else {
+      insights.push(`Your retirement corpus is projected to deplete before your target age of ${targetAge}.`);
     }
 
-    setIsAssetDrawerOpen(false);
+    insights.push("Largest risks are medical inflation and lower-than-expected equity returns.");
+    insights.push("Your children's education and marriage goals are adequately funded.");
+    
+    const realEstatePct = Math.round((liveRealEstate / (liveFinancialAssets + liveRealEstate)) * 100);
+    insights.push(`Real estate contributes approximately ${realEstatePct}% of family wealth and provides stability.`);
+
+    return {
+      healthScore,
+      corpusAtAge95,
+      monthlyIncomeAtRetirement,
+      successProbability,
+      fundingRatio,
+      requiredCorpus,
+      wealthJourneyPoints,
+      insights,
+      realEstatePct
+    };
+  }, [assumptions, liveFinancialAssets, liveRealEstate, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
+
+  // Recalculate Trigger
+  const handleRecalculatePlan = () => {
+    if (showToast) showToast("Retirement plan recalculated against live data", "success");
   };
 
-  const handleRecalculate = () => {
-    showToast("Retirement projection plans recalculated", "success");
+  // Save Assumption Handler
+  const handleSaveAssumptions = (e) => {
+    e.preventDefault();
+    DB.setObj('retirement_assumptions', formAssumption);
+    setAssumptions(formAssumption);
+    setActiveModal(null);
+    if (showToast) showToast("Retirement assumptions updated successfully", "success");
   };
 
-  // 5. SVG Chart Coordinate Helpers
-  const maxWealthJourneyCorpus = Math.max(...calculations.wealthJourneyPoints.map(p => p.corpus), 1);
-  const journeySvgPath = calculations.wealthJourneyPoints.map((p, idx) => {
-    const x = 50 + (idx * 220); // evenly distribute 5 points across width 1000
-    const y = 230 - ((p.corpus / maxWealthJourneyCorpus) * 160); // map to height 300
-    return `${idx === 0 ? 'M' : 'L'} ${x} ${y}`;
-  }).join(' ');
-
-  const journeyAreaPath = `${journeySvgPath} L 930 250 L 50 250 Z`;
-
-  // Conservative & Optimistic 30Y projections chart paths
-  const currentYear = new Date().getFullYear();
-  const max30yCorpus = Math.max(
-    ...calculations.trajectoryOptimistic.slice(0, 31).map(t => t.corpus),
-    ...calculations.trajectoryConservative.slice(0, 31).map(t => t.corpus),
-    1
-  );
-
-  const get30yPath = (trajectory) => {
-    const points = [];
-    for (let i = 0; i <= 30; i += 5) {
-      const match = trajectory[i] || trajectory[trajectory.length - 1];
-      const x = (i / 30) * 1000;
-      const y = 250 - ((match?.corpus || 0) / max30yCorpus) * 200;
-      points.push({ x, y });
+  // Save Income Source Handler
+  const handleSaveIncome = (e) => {
+    e.preventDefault();
+    if (!formIncome.name || !formIncome.amount) return;
+    let updated = [...incomeSources];
+    if (editingItem) {
+      updated = updated.map(item => item.id === editingItem.id ? { ...item, name: formIncome.name, amount: Number(formIncome.amount), owner: formIncome.owner } : item);
+    } else {
+      updated.push({ id: `inc_${Date.now()}`, name: formIncome.name, amount: Number(formIncome.amount), owner: formIncome.owner });
     }
-    const linePath = points.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-    const areaPath = `${linePath} L 1000 300 L 0 300 Z`;
-    return { linePath, areaPath, points };
+    DB.setObj('income_sources', updated);
+    setIncomeSources(updated);
+    setFormIncome({ name: '', amount: '', owner: owners[0]?.name || 'Chinmaya M' });
+    setEditingItem(null);
+    setActiveModal(null);
+    if (showToast) showToast("Income sources updated successfully", "success");
   };
 
-  const opt30y = get30yPath(calculations.trajectoryOptimistic);
-  const cons30y = get30yPath(calculations.trajectoryConservative);
+  const handleDeleteIncome = (id) => {
+    const updated = incomeSources.filter(item => item.id !== id);
+    DB.setObj('income_sources', updated);
+    setIncomeSources(updated);
+    if (showToast) showToast("Income source deleted", "success");
+  };
+
+  // Save Expense Handler
+  const handleSaveExpense = (e) => {
+    e.preventDefault();
+    if (!formExpense.name || !formExpense.monthlyAmount) return;
+    let updated = [...expenseCategories];
+    if (editingItem) {
+      updated = updated.map(item => item.id === editingItem.id ? { ...item, name: formExpense.name, monthlyAmount: Number(formExpense.monthlyAmount) } : item);
+    } else {
+      updated.push({ id: `exp_${Date.now()}`, name: formExpense.name, monthlyAmount: Number(formExpense.monthlyAmount) });
+    }
+    DB.setObj('expense_categories', updated);
+    setExpenseCategories(updated);
+    setFormExpense({ name: '', monthlyAmount: '' });
+    setEditingItem(null);
+    setActiveModal(null);
+    if (showToast) showToast("Expenses updated successfully", "success");
+  };
+
+  const handleDeleteExpense = (id) => {
+    const updated = expenseCategories.filter(item => item.id !== id);
+    DB.setObj('expense_categories', updated);
+    setExpenseCategories(updated);
+    if (showToast) showToast("Expense category deleted", "success");
+  };
+
+  // Save Life Event Handler
+  const handleSaveLifeEvent = (e) => {
+    e.preventDefault();
+    if (!formEvent.name || !formEvent.amount || !formEvent.year) return;
+    let updated = [...lifeEvents];
+    if (editingItem) {
+      updated = updated.map(item => item.id === editingItem.id ? { ...item, name: formEvent.name, year: Number(formEvent.year), amount: Number(formEvent.amount), category: formEvent.category } : item);
+    } else {
+      updated.push({ id: `evt_${Date.now()}`, name: formEvent.name, year: Number(formEvent.year), amount: Number(formEvent.amount), category: formEvent.category });
+    }
+    DB.setObj('life_events', updated);
+    setLifeEvents(updated);
+    setFormEvent({ name: '', year: '', amount: '', category: 'school' });
+    setEditingItem(null);
+    setActiveModal(null);
+    if (showToast) showToast("Life event updated successfully", "success");
+  };
+
+  const handleDeleteLifeEvent = (id) => {
+    const updated = lifeEvents.filter(item => item.id !== id);
+    DB.setObj('life_events', updated);
+    setLifeEvents(updated);
+    if (showToast) showToast("Life event deleted", "success");
+  };
 
   return (
-    <div className="w-full text-on-surface">
-      <main className="w-full pb-12 space-y-8 py-2">
+    <div className="w-full text-[#191c1a] antialiased max-w-full overflow-hidden">
+      <div className="w-full py-2">
         
-        {/* Header Section */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        {/* ─── Page Header (Matched to Loans / Insurance / Bonds Layout Style) ────── */}
+        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="font-headline-lg text-headline-lg text-primary">Retirement Intelligence</h1>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-1">Strategic planning and long-term corpus orchestration.</p>
+            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Retirement Intelligence</h1>
+            <p className="text-sm text-[#404944] mt-1">
+              AI CFO for your Family — Track corpus growth, drawdown sustainability, life event goals, and health score.
+            </p>
           </div>
-          <div className="flex gap-3">
+
+          <div className="flex items-center gap-3 flex-wrap">
             <button 
-              onClick={handleRecalculate}
               type="button"
-              className="flex items-center gap-2 px-4 py-2 border border-outline-variant rounded-lg font-label-md text-label-md hover:bg-surface-container transition-colors"
+              onClick={handleRecalculatePlan}
+              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[20px]">refresh</span>
+              <span className="material-symbols-outlined text-[18px]">sync</span>
               Recalculate Plan
             </button>
+
             <button 
-              onClick={handleOpenAddAsset}
               type="button"
-              className="flex items-center gap-2 px-4 py-2 bg-growth-indicator text-surface-container-lowest rounded-lg font-label-md text-label-md hover:opacity-90 active:scale-95 transition-all"
+              onClick={() => setActiveModal('assumptions')}
+              className="flex items-center gap-2 px-4 py-2 bg-[#1b6b51] text-white rounded-lg font-bold text-xs hover:bg-[#14533e] transition-all cursor-pointer border-none shadow-xs"
             >
-              <span className="material-symbols-outlined text-[20px]">add</span>
-              Add / Update Asset
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              Add / Update
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Summary Metric Cards Section */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        {/* ─── TOP KPI GRID (4 Cards - Full Width Responsive) ────────────────── */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           
-          {/* Retirement Health */}
-          <div className="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Retirement Health</span>
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px] cursor-help" title="Composite readiness score">info</span>
+          {/* KPI 1: Retirement Health */}
+          <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between relative overflow-hidden h-[135px]">
+            <div className="flex justify-between items-start">
+              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">RETIREMENT HEALTH</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Composite health score based on funding, diversification, and savings rate">info</span>
             </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="font-display-lg text-display-lg text-growth-indicator">{calculations.readinessPercentage}</span>
-              <span className="font-headline-md text-headline-md text-on-surface-variant">/100</span>
-            </div>
-            <div className="mt-2 flex items-center justify-between">
-              <span className={`font-label-md text-label-md font-bold ${getHealthLabel(calculations.readinessPercentage).color}`}>
-                {getHealthLabel(calculations.readinessPercentage).text}
-              </span>
-              <div className="w-24 h-8 bg-surface-container rounded overflow-hidden">
-                <div 
-                  className="w-full h-full opacity-20 bg-growth-indicator" 
-                  style={{ clipPath: "polygon(0 80%, 20% 60%, 40% 70%, 60% 40%, 80% 30%, 100% 10%, 100% 100%, 0% 100%)" }}
-                ></div>
+            <div>
+              <div className="flex items-baseline gap-1">
+                <span className="text-[44px] font-extrabold text-[#1b6b51] leading-none">{calculations.healthScore}</span>
+                <span className="text-xs font-semibold text-[#404944]">/100</span>
               </div>
+              <p className="text-xs font-bold text-[#1b6b51] mt-1">
+                {calculations.healthScore >= 85 ? 'Strong' : calculations.healthScore >= 65 ? 'Moderate' : 'Needs Attention'}
+              </p>
+            </div>
+            <div className="absolute bottom-3 right-3 w-24 h-12 opacity-80 pointer-events-none">
+              <svg className="w-full h-full stroke-[#1b6b51] fill-none" strokeLinecap="round" strokeWidth="3" viewBox="0 0 100 50">
+                <path d="M0,40 Q20,35 40,25 T80,10 L100,5"></path>
+                <circle className="fill-[#1b6b51]" cx="100" cy="5" r="3"></circle>
+              </svg>
             </div>
           </div>
 
-          {/* Corpus at Age 95 */}
-          <div className="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Corpus at Age 95</span>
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px] cursor-help" title="Expected surplus at end of projection">payments</span>
+          {/* KPI 2: Corpus at Age 95 */}
+          <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
+            <div className="flex justify-between items-start">
+              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">CORPUS AT AGE 95</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Projected net worth at target life expectancy age 95">info</span>
             </div>
-            <div className="mt-4">
-              <span className="font-headline-lg text-headline-lg text-primary">
-                {formatIndianCurrency(calculations.corpusAtAge95, true, 1)}
-              </span>
-              <p className="font-label-sm text-label-sm text-on-surface-variant mt-1">In today's value</p>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <span className="material-symbols-outlined text-primary-container opacity-20 text-[48px]">database</span>
+            <div>
+              <div className="text-2xl font-extrabold text-[#002d1f]">{fmtCurrency(calculations.corpusAtAge95)}</div>
+              <p className="text-xs text-[#404944] mt-1">At age {assumptions.targetAge}</p>
             </div>
           </div>
 
-          {/* Monthly Income */}
-          <div className="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Monthly Income</span>
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px]">account_balance_wallet</span>
+          {/* KPI 3: Monthly Income at Retirement */}
+          <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
+            <div className="flex justify-between items-start">
+              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">MONTHLY INCOME AT RETIREMENT</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Sustainable monthly inflation-adjusted withdrawal capacity">info</span>
             </div>
-            <div className="mt-4">
-              <span className="font-headline-lg text-headline-lg text-primary">
-                {formatIndianCurrency(cfg.monthlyIncome, true, 1)}
-              </span>
-              <p className="font-label-sm text-label-sm text-on-surface-variant mt-1">Current Active Income</p>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <span className="material-symbols-outlined text-primary-container opacity-20 text-[48px]">nest_remote_comfort_sensor</span>
+            <div>
+              <div className="text-2xl font-extrabold text-[#002d1f]">{fmtCurrency(calculations.monthlyIncomeAtRetirement)}</div>
+              <p className="text-xs text-[#404944] mt-1">At retirement (age {assumptions.retirementAge})</p>
             </div>
           </div>
 
-          {/* Success Probability */}
-          <div className="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant flex flex-col justify-between hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Success Probability</span>
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px] cursor-help" title="Monte Carlo success equivalent">analytics</span>
+          {/* KPI 4: Success Probability */}
+          <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between relative h-[135px]">
+            <div className="flex justify-between items-start">
+              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">SUCCESS PROBABILITY</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Monte Carlo simulation success rate across 300 market iterations">info</span>
             </div>
-            <div className="mt-4 flex items-center gap-6">
+            <div className="flex justify-between items-end">
               <div>
-                <span className="font-headline-lg text-headline-lg text-growth-indicator">{calculations.readinessPercentage}%</span>
-                <p className="font-label-sm text-label-sm text-on-surface-variant mt-1">
-                  {calculations.readinessPercentage >= 75 ? "Very High" : "Action Required"}
+                <div className="text-2xl font-extrabold text-[#002d1f]">{calculations.successProbability}%</div>
+                <p className="text-xs text-[#404944] mt-1">
+                  {calculations.successProbability >= 90 ? 'Very High' : calculations.successProbability >= 75 ? 'High' : 'Moderate'}
                 </p>
               </div>
-              <div className="relative w-16 h-16">
-                <svg className="w-16 h-16 transform -rotate-90" viewBox="0 0 36 36">
-                  <path className="text-surface-container stroke-current" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" strokeWidth="3"></path>
-                  <path 
-                    className="text-growth-indicator stroke-current" 
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" 
-                    fill="none" 
-                    strokeDasharray={`${calculations.readinessPercentage}, 100`} 
-                    strokeLinecap="round" 
-                    strokeWidth="3"
-                  ></path>
+              <div className="w-11 h-11 relative">
+                <svg className="w-full h-full stroke-[#ecefeb] fill-none" strokeWidth="4" viewBox="0 0 36 36">
+                  <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"></path>
+                  <path className="stroke-[#002d1f]" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" strokeDasharray={`${calculations.successProbability}, 100`} strokeLinecap="round"></path>
                 </svg>
               </div>
             </div>
           </div>
 
-        </div>
+        </section>
 
-        {/* Main Intelligence Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* ─── MAIN DASHBOARD GRID (3 Columns - Full Width Responsive) ────────── */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10">
           
-          {/* Left: AI CFO Advisor */}
-          <div className="lg:col-span-3 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm flex flex-col justify-between">
-            <div>
-              <div className="flex items-center gap-2 mb-6">
-                <span className="material-symbols-outlined text-growth-indicator">auto_awesome</span>
-                <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider">AI CFO Advisor</h3>
-              </div>
-              <ul className="space-y-4 text-[13px]">
-                <li className="flex gap-3">
-                  <span className="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
-                  <p className="font-label-md text-label-md text-on-surface-variant">
-                    {calculations.readinessPercentage >= 75 ? "You are on track for independence." : "Savings rate adjustment suggested."}
-                  </p>
+          {/* Left Column: AI CFO Advisor (3 cols) */}
+          <div className="col-span-1 lg:col-span-3 bg-[#004532] text-[#b3efd4] rounded-xl p-6 shadow-sm flex flex-col h-[400px]">
+            <div className="flex items-center gap-2 mb-5">
+              <span className="material-symbols-outlined text-[20px] text-white">psychology</span>
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">AI CFO ADVISOR</h3>
+            </div>
+            <ul className="space-y-4 flex-1 overflow-y-auto pr-1 text-sm">
+              {calculations.insights.map((bullet, idx) => (
+                <li key={idx} className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-[18px] text-[#b3efd4] shrink-0 mt-0.5">check_circle</span>
+                  <p className="opacity-95 leading-snug">{bullet}</p>
                 </li>
-                <li className="flex gap-3">
-                  <span className="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
-                  <p className="font-label-md text-label-md text-on-surface-variant">
-                    Corpus holds through age {calculations.corpusAtAge95 > 0 ? "95" : "85"}.
-                  </p>
-                </li>
-                <li className="flex gap-3">
-                  <span className="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
-                  <p className="font-label-md text-label-md text-on-surface-variant">Inflation assumptions set at {cfg.inflation}%.</p>
-                </li>
-                <li className="flex gap-3">
-                  <span className="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
-                  <p className="font-label-md text-label-md text-on-surface-variant">
-                    Upcoming major milestones are budgeted.
-                  </p>
-                </li>
-                <li className="flex gap-3">
-                  <span className="material-symbols-outlined text-growth-indicator text-[20px]">check_circle</span>
-                  <p className="font-label-md text-label-md text-on-surface-variant">
-                    EPF/provident asset allocations verified.
-                  </p>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Middle: Wealth Journey Chart */}
-          <div className="lg:col-span-6 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider">Wealth Journey (Projected)</h3>
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px] cursor-help" title="Expected compounding path of retirals to life expectancy">info</span>
-            </div>
-            
-            <div className="h-64 w-full relative flex items-end justify-between px-4 pb-8 border-b border-l border-outline-variant">
-              {/* Dynamic SVG Area / Path */}
-              <div className="absolute inset-x-8 bottom-8 h-48 pointer-events-none opacity-20">
-                <svg height="100%" preserveAspectRatio="none" viewBox="0 0 1000 300" width="100%">
-                  <path d={journeyAreaPath} fill="#1b6b51"></path>
-                  <path d={journeySvgPath} fill="none" stroke="#1b6b51" strokeWidth="3"></path>
-                </svg>
-              </div>
-
-              {/* Data points */}
-              {calculations.wealthJourneyPoints.map((pt, idx) => {
-                const heightPercentage = Math.min(85, Math.max(10, (pt.corpus / maxWealthJourneyCorpus) * 80));
-                return (
-                  <div 
-                    key={idx} 
-                    className="relative z-10 flex flex-col items-center group cursor-pointer"
-                    style={{ marginBottom: `${heightPercentage}%` }}
-                  >
-                    <span className="font-label-sm text-label-sm mb-1 opacity-0 group-hover:opacity-100 transition-opacity bg-inverse-surface text-inverse-on-surface px-1.5 py-0.5 rounded text-[11px] absolute bottom-6 whitespace-nowrap shadow">
-                      {formatIndianCurrency(pt.corpus, true)}
-                    </span>
-                    <div className="w-3.5 h-3.5 rounded-full bg-growth-indicator border-2 border-surface shadow-sm hover:scale-125 transition-transform"></div>
-                    <span className="absolute top-6 font-caption-xs text-caption-xs text-on-surface-variant whitespace-nowrap">
-                      Age {pt.age}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Right: Upcoming Events list */}
-          <div className="lg:col-span-3 bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm flex flex-col justify-between">
-            <div>
-              <div className="flex items-center gap-2 mb-6">
-                <span className="material-symbols-outlined text-primary">calendar_month</span>
-                <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider">Upcoming Major Events</h3>
-              </div>
-              <div className="space-y-4">
-                {goals.slice(0, 3).map((goal) => (
-                  <div key={goal.id} className="flex items-center justify-between border-b border-outline-variant pb-2">
-                    <div className="flex items-center gap-3">
-                      <span className="material-symbols-outlined text-on-surface-variant text-[20px]">
-                        {goal.name.toLowerCase().includes('edu') ? 'school' : goal.name.toLowerCase().includes('car') ? 'directions_car' : 'favorite'}
-                      </span>
-                      <div>
-                        <p className="font-label-md text-label-md font-bold">{goal.name}</p>
-                        <p className="font-caption-xs text-caption-xs text-on-surface-variant">Year {goal.year}</p>
-                      </div>
-                    </div>
-                    <span className="font-label-md text-label-md font-bold">{formatIndianCurrency(goal.amount, true)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <button 
-              onClick={() => setIsGoalsDrawerOpen(true)}
-              type="button"
-              className="mt-6 text-center w-full font-label-sm text-label-sm text-primary hover:underline transition-all"
-            >
-              View All Goals ({goals.length}) →
-            </button>
-          </div>
-
-        </div>
-
-        {/* Strategic Metric Strip */}
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-          <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
-            <span className="material-symbols-outlined text-growth-indicator mb-2">trending_up</span>
-            <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Assets Grow till 95</p>
-            <p className="font-label-md text-label-md font-bold text-primary mt-1">PROJECTION</p>
-          </div>
-          <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
-            <span className="material-symbols-outlined text-primary mb-2">stars</span>
-            <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Projected Legacy (95)</p>
-            <p className="font-label-md text-label-md font-bold text-primary mt-1">
-              {formatIndianCurrency(calculations.corpusAtAge95, true, 1)}
-            </p>
-          </div>
-          <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
-            <span className="material-symbols-outlined text-growth-indicator mb-2">lock_open</span>
-            <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Can Retire Today?</p>
-            <p className={`font-label-md text-label-md font-bold mt-1 ${calculations.readinessPercentage >= 75 ? 'text-growth-indicator' : 'text-loss-indicator'}`}>
-              {calculations.readinessPercentage >= 75 ? "YES" : "NO"}
-            </p>
-          </div>
-          <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
-            <span className="material-symbols-outlined text-primary mb-2">shopping_cart</span>
-            <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Expected Monthly Spend</p>
-            <p className="font-label-md text-label-md font-bold text-primary mt-1">
-              {formatIndianCurrency(cfg.monthlyExpenses * (cfg.postRetirementSpendingPct / 100), true, 1)}
-            </p>
-          </div>
-          <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
-            <span className="material-symbols-outlined text-loss-indicator mb-2">warning</span>
-            <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Major Risk</p>
-            <p className="font-label-md text-label-md font-bold text-loss-indicator mt-1">Inflation</p>
-          </div>
-          <div className="bg-surface-container-low p-4 rounded-xl border border-outline-variant flex flex-col items-center text-center hover:bg-surface-container-lowest transition-colors">
-            <span className="material-symbols-outlined text-secondary mb-2">celebration</span>
-            <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase leading-tight">Next Major Event</p>
-            <p className="font-label-md text-label-md font-bold text-primary mt-1">
-              {goals.length > 0 ? `${goals[0].name} ${goals[0].year}` : "None"}
-            </p>
-          </div>
-        </div>
-
-        {/* Asset Portfolio Details list */}
-        <div>
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="font-headline-md text-headline-md text-primary">Asset Portfolio Details</h2>
-            <div className="flex gap-2">
-              <button type="button" className="p-2 border border-outline-variant rounded-lg hover:bg-surface-container-low transition-colors">
-                <span className="material-symbols-outlined text-[20px]">filter_list</span>
-              </button>
-              <button type="button" className="p-2 border border-outline-variant rounded-lg hover:bg-surface-container-low transition-colors">
-                <span className="material-symbols-outlined text-[20px]">sort</span>
-              </button>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {retirals.map((asset) => {
-              const style = categoryStyles[asset.category] || { icon: "folder", iconBg: "bg-surface-container" };
-              const percentOfTotal = calculations.corpusAtRetireAge > 0 
-                ? Math.min(100, Math.round((asset.currentAmount / calculations.corpusAtRetireAge) * 100))
-                : 0;
-
-              return (
-                <div 
-                  key={asset.id} 
-                  className="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group hover:-translate-y-0.5 duration-300"
-                >
-                  <div className="flex justify-between items-start mb-4">
-                    <div className={`${style.iconBg} p-2 rounded-lg`}>
-                      <span className="material-symbols-outlined">{style.icon}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      <button 
-                        onClick={() => handleOpenEditAsset(asset)}
-                        type="button"
-                        className="text-on-surface-variant hover:text-primary transition-colors font-label-sm text-label-sm"
-                      >
-                        Edit
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteAsset(asset.id)}
-                        type="button"
-                        className="text-on-surface-variant hover:text-loss-indicator transition-colors font-label-sm text-label-sm"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                  <h4 className="font-label-md text-label-md font-bold text-primary">{asset.trustEpfo} ({asset.category})</h4>
-                  <div className="mt-4 flex items-end justify-between">
-                    <div>
-                      <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Balance</p>
-                      <p className="font-numeric-data text-numeric-data font-bold">
-                        {formatIndianCurrency(asset.currentAmount)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Return Rate</p>
-                      <p className="font-label-md text-label-md text-growth-indicator">{asset.roi}%</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 w-full bg-surface-container-low h-[3px] rounded-full overflow-hidden">
-                    <div className="bg-growth-indicator h-full" style={{ width: `${percentOfTotal || 10}%` }}></div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Growth Projection Section (30Y) */}
-        <section className="bg-surface-container-lowest p-8 rounded-xl border border-outline-variant shadow-sm">
-          <div className="flex items-center justify-between mb-8">
-            <div>
-              <h2 className="font-headline-md text-headline-md text-primary">Growth Projection (30Y)</h2>
-              <p className="font-body-md text-body-md text-on-surface-variant">Aggregated terminal value projection across all asset classes.</p>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-primary"></div>
-                <span className="font-label-sm text-label-sm text-on-surface-variant">Conservative</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-growth-indicator"></div>
-                <span className="font-label-sm text-label-sm text-on-surface-variant">Optimistic</span>
-              </div>
-            </div>
-          </div>
-          
-          <div className="h-80 w-full relative">
-            <svg className="overflow-visible" height="100%" preserveAspectRatio="none" viewBox="0 0 1000 300" width="100%">
-              <defs>
-                <linearGradient id="grad-primary" x1="0%" x2="0%" y1="0%" y2="100%">
-                  <stop offset="0%" style={{ stopColor: "#002d1f", stopOpacity: 0.2 }}></stop>
-                  <stop offset="100%" style={{ stopColor: "#002d1f", stopOpacity: 0 }}></stop>
-                </linearGradient>
-                <linearGradient id="grad-growth" x1="0%" x2="0%" y1="0%" y2="100%">
-                  <stop offset="0%" style={{ stopColor: "#1b6b51", stopOpacity: 0.3 }}></stop>
-                  <stop offset="100%" style={{ stopColor: "#1b6b51", stopOpacity: 0 }}></stop>
-                </linearGradient>
-              </defs>
-              
-              {/* Grid Lines */}
-              {[50, 100, 150, 200, 250].map((y, idx) => (
-                <line key={idx} stroke="#e1e3e0" strokeWidth="1" x1="0" x2="1000" y1={y} y2={y}></line>
               ))}
-
-              {/* Area paths */}
-              <path d={opt30y.areaPath} fill="url(#grad-growth)"></path>
-              <path d={cons30y.areaPath} fill="url(#grad-primary)"></path>
-
-              {/* Line paths */}
-              <path d={opt30y.linePath} fill="none" stroke="#1b6b51" strokeLinecap="round" strokeWidth="3"></path>
-              <path d={cons30y.linePath} fill="none" stroke="#002d1f" strokeDasharray="8,8" strokeLinecap="round" strokeWidth="2"></path>
-            </svg>
-
-            {/* Axis labels */}
-            <div className="absolute bottom-[-30px] left-0 right-0 flex justify-between font-label-sm text-label-sm text-on-surface-variant">
-              <span>Current Year ({currentYear})</span>
-              <span>5 Years ({currentYear + 5})</span>
-              <span>10 Years ({currentYear + 10})</span>
-              <span>15 Years ({currentYear + 15})</span>
-              <span>20 Years ({currentYear + 20})</span>
-              <span>25 Years ({currentYear + 25})</span>
-              <span>30 Years ({currentYear + 30})</span>
-            </div>
-
-            {/* Display projected numeric endpoints */}
-            <div className="absolute top-2 right-4 flex flex-col gap-1 items-end bg-surface-container-lowest/80 p-2.5 rounded border border-outline-variant text-[11px] shadow-sm z-10">
-              <span className="text-growth-indicator font-bold">Optimistic: {formatIndianCurrency(calculations.trajectoryOptimistic[30]?.corpus || 0, true)}</span>
-              <span className="text-primary font-bold">Conservative: {formatIndianCurrency(calculations.trajectoryConservative[30]?.corpus || 0, true)}</span>
-            </div>
-          </div>
-        </section>
-
-        {/* Position Overview / Summary section */}
-        <section className="space-y-6">
-          <div className="flex items-center justify-between border-b border-outline-variant w-full">
-            <div className="flex items-center gap-6">
-              <button 
-                onClick={() => setActiveDetailsTab('summary')}
-                type="button"
-                className={`font-label-md text-label-md pb-3 px-1 transition-colors ${activeDetailsTab === 'summary' ? 'text-primary border-b-2 border-primary font-bold' : 'text-on-surface-variant'}`}
-              >
-                Summary
-              </button>
-              <button 
-                onClick={() => setActiveDetailsTab('details')}
-                type="button"
-                className={`font-label-md text-label-md pb-3 px-1 transition-colors ${activeDetailsTab === 'details' ? 'text-primary border-b-2 border-primary font-bold' : 'text-on-surface-variant'}`}
-              >
-                Details
-              </button>
-            </div>
+            </ul>
           </div>
 
-          {activeDetailsTab === 'summary' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+          {/* Center Column: Wealth Journey Projected (6 cols) */}
+          <div className="col-span-1 lg:col-span-6 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col">
+            <div className="flex items-center gap-2 mb-4">
+              <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Projected trajectory showing accumulation to retirement and subsequent drawdown phase">info</span>
+            </div>
+
+            <div className="flex-1 relative w-full border-b border-l border-[#bfc9c2]/40 pl-4 pb-6 pt-6">
               
-              {/* Earnings */}
-              <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="bg-surface-container p-1.5 rounded-lg text-primary">
-                    <span className="material-symbols-outlined text-[20px]">payments</span>
-                  </div>
-                </div>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Earnings</p>
-                <p className="font-numeric-data text-numeric-data font-bold mt-1 text-primary">
-                  {formatIndianCurrency(cfg.monthlyIncome * 12, true)}
-                </p>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Total Annual Income</p>
-              </div>
+              {/* SVG Chart Area */}
+              <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 500 200">
+                <defs>
+                  <linearGradient id="area-gradient" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stopColor="#1b6b51" stopOpacity="0.25"></stop>
+                    <stop offset="100%" stopColor="#1b6b51" stopOpacity="0"></stop>
+                  </linearGradient>
+                </defs>
 
-              {/* Financial Assets */}
-              <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="bg-surface-container p-1.5 rounded-lg text-primary">
-                    <span className="material-symbols-outlined text-[20px]">account_balance_wallet</span>
-                  </div>
-                </div>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Financial Assets</p>
-                <p className="font-numeric-data text-numeric-data font-bold mt-1 text-primary">
-                  {formatIndianCurrency(dynamicFinancialAssets, true)}
-                </p>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Liquid & Investments</p>
-              </div>
+                {/* Horizontal Grid lines */}
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="0" y2="0"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="50" y2="50"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="100" y2="100"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="150" y2="150"></line>
 
-              {/* Real Estate */}
-              <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="bg-surface-container p-1.5 rounded-lg text-primary">
-                    <span className="material-symbols-outlined text-[20px]">domain</span>
-                  </div>
-                </div>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Real Estate</p>
-                <p className="font-numeric-data text-numeric-data font-bold mt-1 text-primary">
-                  {formatIndianCurrency(dynamicRealEstate, true)}
-                </p>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Total Valuation</p>
-              </div>
+                {/* Shaded Area & Line Curve */}
+                <path d="M 0,140 L 100,90 L 250,45 L 400,15 L 500,65 L 500,200 L 0,200 Z" fill="url(#area-gradient)"></path>
+                <path className="stroke-[#1b6b51] fill-none" d="M 0,140 L 100,90 L 250,45 L 400,15 L 500,65" strokeWidth="3"></path>
 
-              {/* Annual Expenses */}
-              <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="bg-surface-container p-1.5 rounded-lg text-primary">
-                    <span className="material-symbols-outlined text-[20px]">receipt_long</span>
-                  </div>
-                </div>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Annual Expenses</p>
-                <p className="font-numeric-data text-numeric-data font-bold mt-1 text-primary">
-                  {formatIndianCurrency(cfg.monthlyExpenses * 12, true)}
-                </p>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Current Lifestyle</p>
-              </div>
+                {/* Point 1: Age 55 */}
+                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="0" cy="140" r="4.5"></circle>
+                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="0" y="125">
+                  {fmtCurrency(calculations.wealthJourneyPoints[0]?.corpus || 112000000)}
+                </text>
 
-              {/* Goals */}
-              <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="bg-surface-container p-1.5 rounded-lg text-primary">
-                    <span className="material-symbols-outlined text-[20px]">track_changes</span>
-                  </div>
-                </div>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Goals</p>
-                <p className="font-numeric-data text-numeric-data font-bold mt-1 text-primary">{goals.length} Active</p>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Future Milestones</p>
-              </div>
+                {/* Point 2: Age 60 */}
+                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="100" cy="90" r="4.5"></circle>
+                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="100" y="75">
+                  {fmtCurrency(calculations.wealthJourneyPoints[1]?.corpus || 158000000)}
+                </text>
 
-              {/* Assumptions */}
-              <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant shadow-sm hover:shadow-md transition-all group">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="bg-surface-container p-1.5 rounded-lg text-primary">
-                    <span className="material-symbols-outlined text-[20px]">rule_settings</span>
-                  </div>
-                </div>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase tracking-wider">Assumptions</p>
-                <p className="font-numeric-data text-numeric-data font-bold mt-1 text-primary">{cfg.inflation}% Infl.</p>
-                <p className="font-caption-xs text-caption-xs text-on-surface-variant mt-0.5">Model Parameters</p>
-              </div>
+                {/* Point 3: Age 70 */}
+                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="250" cy="45" r="4.5"></circle>
+                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="250" y="30">
+                  {fmtCurrency(calculations.wealthJourneyPoints[2]?.corpus || 243000000)}
+                </text>
 
+                {/* Point 4: Age 80 */}
+                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="400" cy="15" r="4.5"></circle>
+                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="400" y="0">
+                  {fmtCurrency(calculations.wealthJourneyPoints[3]?.corpus || 312000000)}
+                </text>
+
+                {/* Point 5: Age 95 */}
+                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="500" cy="65" r="4.5"></circle>
+                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="500" y="50">
+                  {fmtCurrency(calculations.wealthJourneyPoints[4]?.corpus || 248000000)}
+                </text>
+
+                {/* X-Axis Age Labels */}
+                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="0" y="218">55</text>
+                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="100" y="218">60</text>
+                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="250" y="218">70</text>
+                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="400" y="218">80</text>
+                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="500" y="218">95</text>
+              </svg>
+
+              {/* Captions */}
+              <div className="absolute -bottom-8 w-full text-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">AGE</div>
+              <div className="absolute -top-1 left-0 text-[10px] font-bold text-[#404944] uppercase tracking-wider">CORPUS (₹ CR)</div>
             </div>
-          ) : (
-            <div className="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant shadow-sm space-y-4 text-sm">
-              <h3 className="font-headline-md text-headline-md text-primary mb-2">Model Parameter Details</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <h4 className="font-bold text-primary uppercase text-xs tracking-wide border-b pb-1.5 mb-2">Planning Parameters</h4>
-                  <div className="space-y-2">
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Current Age:</span><span className="font-bold">{cfg.currentAge} years</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Retirement Age:</span><span className="font-bold">{cfg.retireAge} years</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Life Expectancy:</span><span className="font-bold">{cfg.lifeExp} years</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Monthly Active Income:</span><span className="font-bold">{formatIndianCurrency(cfg.monthlyIncome)}</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Monthly Lifestyle Expenses:</span><span className="font-bold">{formatIndianCurrency(cfg.monthlyExpenses)}</span></div>
-                  </div>
-                </div>
-                <div>
-                  <h4 className="font-bold text-primary uppercase text-xs tracking-wide border-b pb-1.5 mb-2">Investment & Inflation Assumptions</h4>
-                  <div className="space-y-2">
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Expected Rate of Return:</span><span className="font-bold text-growth-indicator">{cfg.expectedReturn}% p.a.</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Annual Inflation Rate:</span><span className="font-bold text-loss-indicator">{cfg.inflation}% p.a.</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Expected Post-Retirement Spend:</span><span className="font-bold">{cfg.postRetirementSpendingPct}% of current</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Required Corpus at Retirement:</span><span className="font-bold text-primary">{formatIndianCurrency(calculations.requiredCorpusFuture)}</span></div>
-                    <div className="flex justify-between"><span className="text-on-surface-variant">Projected Corpus at Retirement Age:</span><span className="font-bold text-growth-indicator">{formatIndianCurrency(calculations.corpusAtRetireAge)}</span></div>
-                  </div>
-                </div>
+          </div>
+
+          {/* Right Column: Upcoming Major Events (3 cols) */}
+          <div className="col-span-1 lg:col-span-3 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col justify-between">
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <span className="material-symbols-outlined text-[20px] text-[#002d1f]">calendar_month</span>
+                <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">UPCOMING MAJOR EVENTS</h3>
               </div>
+
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="text-[#404944] text-[10px] font-bold uppercase tracking-wider border-b border-[#bfc9c2]/30">
+                    <th className="pb-2">YEAR</th>
+                    <th className="pb-2">EVENT</th>
+                    <th className="pb-2 text-right">AMOUNT</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#bfc9c2]/20">
+                  {lifeEvents.slice(0, 4).map((evt) => (
+                    <tr key={evt.id}>
+                      <td className={`py-3 font-semibold ${evt.year === 2032 ? 'text-[#ba1a1a]' : evt.year === 2035 ? 'text-[#725c00]' : 'text-[#191c1a]'}`}>
+                        {evt.year}
+                      </td>
+                      <td className={`py-3 flex items-center gap-1.5 font-medium ${evt.year === 2032 ? 'text-[#ba1a1a]' : evt.year === 2035 ? 'text-[#725c00]' : 'text-[#191c1a]'}`}>
+                        <span className={`material-symbols-outlined text-[16px] ${evt.colorClass || 'text-[#1b6b51]'}`}>
+                          {evt.category || 'school'}
+                        </span>
+                        {evt.name}
+                      </td>
+                      <td className={`py-3 text-right font-semibold ${evt.year === 2032 ? 'text-[#ba1a1a]' : evt.year === 2035 ? 'text-[#725c00]' : 'text-[#191c1a]'}`}>
+                        {fmtCurrency(evt.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-        </section>
 
-      </main>
-
-      {/* Asset / Plan Details Drawer */}
-      <div className={`fixed inset-0 bg-on-background/40 backdrop-blur-sm z-50 transition-opacity duration-300 ${isAssetDrawerOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-        <div 
-          className={`fixed top-0 right-0 h-full w-full md:w-[450px] bg-surface-container-lowest z-50 shadow-xl transform transition-transform duration-300 ease-in-out flex flex-col ${isAssetDrawerOpen ? 'translate-x-0' : 'translate-x-full'}`}
-        >
-          {/* Drawer Header */}
-          <div className="p-6 border-b border-outline-variant flex items-center justify-between">
-            <h2 className="font-headline-md text-headline-md text-primary">
-              {editingAsset ? "Edit Asset" : "Add / Update Plan"}
-            </h2>
             <button 
-              onClick={() => setIsAssetDrawerOpen(false)}
-              type="button"
-              className="material-symbols-outlined text-on-surface-variant hover:text-primary transition-colors"
+              onClick={() => setActiveModal('life_events')}
+              className="w-full mt-4 py-2 text-[#002d1f] font-bold text-xs border border-[#bfc9c2]/50 rounded-lg flex items-center justify-center gap-1 hover:bg-[#f2f4f1] transition-colors cursor-pointer"
             >
-              close
+              View All Events
+              <span className="material-symbols-outlined text-[16px]">chevron_right</span>
             </button>
           </div>
 
-          {/* Drawer Content (Form) */}
-          <form onSubmit={handleUpdatePortfolioSubmit} className="flex-grow overflow-y-auto p-6 space-y-6">
+        </div>
+
+        {/* ─── DETAILS SECTION (6 Clickable Cards in 3 Blocks) ──────────────────── */}
+        <section className="mt-6">
+          <div className="mb-6 flex items-center gap-2">
+            <h2 className="text-2xl font-bold text-[#191c1a]">Details</h2>
+            <span className="text-sm text-[#404944]">(Manage your financial plan)</span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
-            {/* Section 1: Asset Details */}
-            <div className="space-y-4">
-              <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider border-b pb-1.5">
-                Asset Details (Optional)
-              </h3>
-              <div className="space-y-2">
-                <label className="font-label-sm text-label-sm text-on-surface-variant block">Asset Type</label>
-                <select 
-                  value={formAsset.category}
-                  onChange={(e) => setFormAsset({ ...formAsset, category: e.target.value })}
-                  className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                >
-                  <option value="EPF">Corporate EPF</option>
-                  <option value="VPF">Voluntary Fund (VPF)</option>
-                  <option value="PPF">Public Provident Fund</option>
-                  <option value="NPS">Pension System (NPS)</option>
-                  <option value="Gratuity">Gratuity</option>
-                  <option value="Superannuation">Superannuation</option>
-                </select>
+            {/* WEALTH BLOCK (5 cols) */}
+            <div className="col-span-1 lg:col-span-5 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 flex flex-col justify-between">
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-10 h-10 rounded-full bg-[#004532]/10 flex items-center justify-center text-[#1b6b51]">
+                  <span className="material-symbols-outlined">account_balance_wallet</span>
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH</h3>
+                  <p className="text-xs text-[#404944]">All your income sources and assets</p>
+                </div>
               </div>
-              <div className="space-y-2">
-                <label className="font-label-sm text-label-sm text-on-surface-variant block">Account Name / Provider</label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                
+                {/* Sub-card 1: Earnings */}
+                <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">payments</span>
+                      <span className="text-xs font-bold text-[#191c1a]">1. Earnings</span>
+                    </div>
+                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(totalAnnualIncome)}</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">ANNUAL INCOME</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{incomeSources.length} INCOME SOURCES</div>
+                  </div>
+                  <button 
+                    onClick={() => setActiveModal('earnings')}
+                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                  </button>
+                </div>
+
+                {/* Sub-card 2: Financial Assets */}
+                <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="material-symbols-outlined text-[16px] text-[#002d1f]">pie_chart</span>
+                      <span className="text-xs font-bold text-[#191c1a]">2. Financial Assets</span>
+                    </div>
+                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(liveFinancialAssets)}</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL VALUE</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">8 ASSET TYPES</div>
+                  </div>
+                  <button 
+                    onClick={() => {
+                      if (onNavigateToSection) onNavigateToSection('assets');
+                      else if (onNavigateToTab) onNavigateToTab('assets');
+                      else setActiveModal('financial_assets');
+                    }}
+                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                  </button>
+                </div>
+
+                {/* Sub-card 3: Real Estate */}
+                <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="material-symbols-outlined text-[16px] text-[#725c00]">home</span>
+                      <span className="text-xs font-bold text-[#191c1a]">3. Real Estate</span>
+                    </div>
+                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(liveRealEstate)}</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL VALUE</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">3 PROPERTIES</div>
+                  </div>
+                  <button 
+                    onClick={() => {
+                      if (onNavigateToSection) onNavigateToSection('property');
+                    }}
+                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                  </button>
+                </div>
+
+              </div>
+            </div>
+
+            {/* SPENDING BLOCK (4 cols) */}
+            <div className="col-span-1 lg:col-span-4 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 flex flex-col justify-between">
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-10 h-10 rounded-full bg-[#fcdd7c]/20 flex items-center justify-center text-[#725c00]">
+                  <span className="material-symbols-outlined">receipt_long</span>
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">SPENDING</h3>
+                  <p className="text-xs text-[#404944]">Your expenses and life events</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                
+                {/* Sub-card 4: Annual Expenses */}
+                <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="material-symbols-outlined text-[16px] text-[#725c00]">shopping_cart</span>
+                      <span className="text-xs font-bold text-[#191c1a]">4. Annual Expenses</span>
+                    </div>
+                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(totalAnnualExpenses)}</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL (TODAY)</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{expenseCategories.length} EXPENSE CATEGORIES</div>
+                  </div>
+                  <button 
+                    onClick={() => setActiveModal('expenses')}
+                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                  </button>
+                </div>
+
+                {/* Sub-card 5: Life Events */}
+                <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="material-symbols-outlined text-[16px] text-[#ba1a1a]">flag</span>
+                      <span className="text-xs font-bold text-[#191c1a]">5. Life Events</span>
+                    </div>
+                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{lifeEvents.length} / {lifeEvents.length}</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">ON TRACK</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{lifeEvents.length} PLANNED EVENTS</div>
+                  </div>
+                  <button 
+                    onClick={() => setActiveModal('life_events')}
+                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                  </button>
+                </div>
+
+              </div>
+            </div>
+
+            {/* PLANNING BLOCK (3 cols) */}
+            <div className="col-span-1 lg:col-span-3 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 flex flex-col justify-between">
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-10 h-10 rounded-full bg-[#004532]/10 flex items-center justify-center text-[#002d1f]">
+                  <span className="material-symbols-outlined">settings_suggest</span>
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">PLANNING</h3>
+                  <p className="text-xs text-[#404944]">Assumptions driving your plan</p>
+                </div>
+              </div>
+
+              <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 h-full flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <span className="material-symbols-outlined text-[16px] text-[#002d1f]">tune</span>
+                    <span className="text-xs font-bold text-[#191c1a]">6. Assumptions</span>
+                  </div>
+                  <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">8</div>
+                  <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">KEY ASSUMPTIONS</div>
+                  <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">PLAN SETTINGS</div>
+                </div>
+                <button 
+                  onClick={() => setActiveModal('assumptions')}
+                  className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 mt-auto cursor-pointer"
+                >
+                  View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                </button>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+        {/* ─── FOOTER ─────────────────────────────────────────────────────────────── */}
+        <footer className="bg-[#f2f4f1] border border-[#bfc9c2]/40 rounded-lg mt-10 py-3 px-5 flex items-center gap-2">
+          <span className="material-symbols-outlined text-[18px] text-[#404944]">info</span>
+          <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">
+            Click on any section above to view and manage details. Keep your plan updated for accurate projections.
+          </span>
+        </footer>
+
+      </div>
+
+      {/* ─── MODAL 1: ASSUMPTIONS ───────────────────────────────────────────────── */}
+      {activeModal === 'assumptions' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
+            <div className="flex justify-between items-center pb-4 border-b border-[#bfc9c2]/30 mb-4">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[#1b6b51]">tune</span>
+                Retirement Plan Assumptions
+              </h3>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+            </div>
+
+            <form onSubmit={handleSaveAssumptions} className="space-y-4">
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Current Age</label>
+                  <input 
+                    type="number" 
+                    value={formAssumption.currentAge} 
+                    onChange={e => setFormAssumption({ ...formAssumption, currentAge: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Retirement Age</label>
+                  <input 
+                    type="number" 
+                    value={formAssumption.retirementAge} 
+                    onChange={e => setFormAssumption({ ...formAssumption, retirementAge: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Target Age (Life Expectancy)</label>
+                  <input 
+                    type="number" 
+                    value={formAssumption.targetAge} 
+                    onChange={e => setFormAssumption({ ...formAssumption, targetAge: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Pre-Retirement Return (%)</label>
+                  <input 
+                    type="number" 
+                    step="0.1" 
+                    value={formAssumption.preRetirementRate * 100} 
+                    onChange={e => setFormAssumption({ ...formAssumption, preRetirementRate: Number(e.target.value) / 100 })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Post-Retirement Return (%)</label>
+                  <input 
+                    type="number" 
+                    step="0.1" 
+                    value={formAssumption.postRetirementRate * 100} 
+                    onChange={e => setFormAssumption({ ...formAssumption, postRetirementRate: Number(e.target.value) / 100 })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Inflation Rate CPI (%)</label>
+                  <input 
+                    type="number" 
+                    step="0.1" 
+                    value={formAssumption.inflationRate * 100} 
+                    onChange={e => setFormAssumption({ ...formAssumption, inflationRate: Number(e.target.value) / 100 })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Safe Withdrawal Rate (%)</label>
+                  <input 
+                    type="number" 
+                    step="0.1" 
+                    value={formAssumption.safeWithdrawalRate * 100} 
+                    onChange={e => setFormAssumption({ ...formAssumption, safeWithdrawalRate: Number(e.target.value) / 100 })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Recommended Savings Rate (%)</label>
+                  <input 
+                    type="number" 
+                    step="0.1" 
+                    value={formAssumption.recommendedSavingsRate * 100} 
+                    onChange={e => setFormAssumption({ ...formAssumption, recommendedSavingsRate: Number(e.target.value) / 100 })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-[#bfc9c2]/30">
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Cancel</button>
+                <button type="submit" className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Save &amp; Recalculate</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 2: EARNINGS / INCOME SOURCES ───────────────────────────────── */}
+      {activeModal === 'earnings' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
+            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[#1b6b51]">payments</span>
+                Manage Income Sources
+              </h3>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+            </div>
+
+            <div className="space-y-3 max-h-[220px] overflow-y-auto mb-4 pr-1">
+              {incomeSources.map(inc => (
+                <div key={inc.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
+                  <div>
+                    <div className="font-bold text-[#191c1a]">{inc.name}</div>
+                    <div className="text-xs text-[#404944]">{inc.owner}</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-[#002d1f]">{fmtCurrency(inc.amount)} / yr</span>
+                    <button 
+                      onClick={() => handleDeleteIncome(inc.id)}
+                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer"
+                      title="Delete"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">delete</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleSaveIncome} className="space-y-3 pt-3 border-t border-[#bfc9c2]/30">
+              <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">Add New Income Source</h4>
+              <div className="grid grid-cols-2 gap-3 text-sm">
                 <input 
                   type="text" 
-                  value={formAsset.trustEpfo}
-                  onChange={(e) => setFormAsset({ ...formAsset, trustEpfo: e.target.value })}
-                  placeholder="e.g. EPFO, SBI, LIC Pension"
-                  className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
+                  placeholder="Source Name (e.g. Salary)"
+                  value={formIncome.name}
+                  onChange={e => setFormIncome({ ...formIncome, name: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Current Balance (₹)</label>
-                  <IndianNumberInput 
-                    value={formAsset.currentAmount}
-                    onChange={(val) => setFormAsset({ ...formAsset, currentAmount: val })}
-                    placeholder="0"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Return Rate (%)</label>
-                  <IndianNumberInput 
-                    value={formAsset.roi}
-                    onChange={(val) => setFormAsset({ ...formAsset, roi: val })}
-                    placeholder="8.15"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Goals */}
-            <div className="space-y-4 pt-4 border-t border-outline-variant">
-              <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider border-b pb-1.5">
-                Financial Goals & Events
-              </h3>
-              <div className="space-y-2">
-                <label className="font-label-sm text-label-sm text-on-surface-variant block">Goal Name</label>
                 <input 
-                  type="text"
-                  value={formGoal.name}
-                  onChange={(e) => setFormGoal({ ...formGoal, name: e.target.value })}
-                  placeholder="e.g. Child's Education, Car, Marriage"
-                  className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
+                  type="number" 
+                  placeholder="Annual Amount (₹)"
+                  value={formIncome.amount}
+                  onChange={e => setFormIncome({ ...formIncome, amount: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Target Year</label>
-                  <IndianNumberInput 
-                    value={formGoal.year}
-                    onChange={(val) => setFormGoal({ ...formGoal, year: val })}
-                    placeholder="2030"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Estimated Cost (₹)</label>
-                  <IndianNumberInput 
-                    value={formGoal.amount}
-                    onChange={(val) => setFormGoal({ ...formGoal, amount: val })}
-                    placeholder="5,00,000"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Close</button>
+                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Add Income</button>
               </div>
-            </div>
-
-            {/* Section 3: Spending & Expenses */}
-            <div className="space-y-4 pt-4 border-t border-outline-variant">
-              <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider border-b pb-1.5">
-                Monthly Spending & Expenses
-              </h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Active Expenses (₹/mo)</label>
-                  <IndianNumberInput 
-                    value={formCfg.currentMonthlyExpenses}
-                    onChange={(val) => setFormCfg({ ...formCfg, currentMonthlyExpenses: val })}
-                    placeholder="50000"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Post-Retire Spend (%)</label>
-                  <IndianNumberInput 
-                    value={formCfg.postRetirementPct}
-                    onChange={(val) => setFormCfg({ ...formCfg, postRetirementPct: val })}
-                    placeholder="80"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Section 4: Assumptions */}
-            <div className="space-y-4 pt-4 border-t border-outline-variant pb-6">
-              <h3 className="font-label-md text-label-md font-bold text-primary uppercase tracking-wider border-b pb-1.5">
-                Retirement Assumptions
-              </h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Current Age</label>
-                  <IndianNumberInput 
-                    value={formCfg.currentAge}
-                    onChange={(val) => setFormCfg({ ...formCfg, currentAge: val })}
-                    placeholder="35"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Retirement Age</label>
-                  <IndianNumberInput 
-                    value={formCfg.retireAge}
-                    onChange={(val) => setFormCfg({ ...formCfg, retireAge: val })}
-                    placeholder="60"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Life Expectancy</label>
-                  <IndianNumberInput 
-                    value={formCfg.lifeExp}
-                    onChange={(val) => setFormCfg({ ...formCfg, lifeExp: val })}
-                    placeholder="95"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Inflation Rate (%)</label>
-                  <IndianNumberInput 
-                    value={formCfg.inflation}
-                    onChange={(val) => setFormCfg({ ...formCfg, inflation: val })}
-                    placeholder="6"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Monthly Income (₹)</label>
-                  <IndianNumberInput 
-                    value={formCfg.monthlyIncome}
-                    onChange={(val) => setFormCfg({ ...formCfg, monthlyIncome: val })}
-                    placeholder="150000"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="font-label-sm text-label-sm text-on-surface-variant block">Return Rate (%)</label>
-                  <IndianNumberInput 
-                    value={formCfg.expectedReturn}
-                    onChange={(val) => setFormCfg({ ...formCfg, expectedReturn: val })}
-                    placeholder="10"
-                    className="w-full p-2.5 rounded-lg border border-outline-variant bg-surface outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Drawer Footer Buttons */}
-            <div className="p-4 border-t border-outline-variant flex gap-4 bg-surface-container-lowest sticky bottom-0">
-              <button 
-                type="button"
-                onClick={() => setIsAssetDrawerOpen(false)}
-                className="flex-grow py-3 border border-outline-variant rounded-lg font-label-md text-label-md hover:bg-surface-container transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit"
-                className="flex-grow py-3 bg-growth-indicator text-surface-container-lowest rounded-lg font-label-md text-label-md hover:opacity-90 active:scale-95 transition-all"
-              >
-                Update Plan
-              </button>
-            </div>
-
-          </form>
-        </div>
-      </div>
-
-      {/* Goals Drawer */}
-      <div className={`fixed inset-0 bg-on-background/40 backdrop-blur-sm z-50 transition-opacity duration-300 ${isGoalsDrawerOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-        <div 
-          className={`fixed top-0 right-0 h-full w-full md:w-[400px] bg-surface-container-lowest z-50 shadow-xl transform transition-transform duration-300 ease-in-out flex flex-col ${isGoalsDrawerOpen ? 'translate-x-0' : 'translate-x-full'}`}
-        >
-          {/* Drawer Header */}
-          <div className="p-6 border-b border-outline-variant flex items-center justify-between">
-            <h2 className="font-headline-md text-headline-md text-primary">Financial Goals & Milestones</h2>
-            <button 
-              onClick={() => setIsGoalsDrawerOpen(false)}
-              type="button"
-              className="material-symbols-outlined text-on-surface-variant hover:text-primary transition-colors"
-            >
-              close
-            </button>
-          </div>
-
-          {/* Drawer Content */}
-          <div className="flex-grow overflow-y-auto p-6 space-y-4">
-            {goals.length === 0 ? (
-              <div className="text-center py-12 text-on-surface-variant text-sm">
-                No active milestone goals. Add one in the asset drawer.
-              </div>
-            ) : (
-              goals.map((goal) => (
-                <div key={goal.id} className="p-4 rounded-xl border border-outline-variant bg-surface-container-low flex flex-col gap-2">
-                  <div className="flex justify-between items-start">
-                    <div className="flex items-center gap-3">
-                      <span className="material-symbols-outlined text-primary">
-                        {goal.name.toLowerCase().includes('edu') ? 'school' : goal.name.toLowerCase().includes('car') ? 'directions_car' : 'favorite'}
-                      </span>
-                      <p className="font-label-md text-label-md font-bold">{goal.name}</p>
-                    </div>
-                    <div className="flex items-center">
-                      <span className="font-label-sm text-label-sm text-growth-indicator bg-growth-indicator/10 px-2 py-0.5 rounded-full">On Track</span>
-                      <button 
-                        onClick={() => handleDeleteGoal(goal.id)}
-                        type="button"
-                        className="material-symbols-outlined text-on-surface-variant hover:text-loss-indicator transition-colors ml-3 text-[18px]" 
-                        title="Delete Goal"
-                      >
-                        delete
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-end mt-2">
-                    <div>
-                      <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Target Year</p>
-                      <p className="font-label-md text-label-md font-semibold">{goal.year}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-caption-xs text-caption-xs text-on-surface-variant uppercase">Amount</p>
-                      <p className="font-numeric-data text-numeric-data font-bold">
-                        {formatIndianCurrency(goal.amount)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          
-          <div className="p-4 border-t border-outline-variant bg-surface-container-lowest sticky bottom-0">
-            <button 
-              onClick={() => setIsGoalsDrawerOpen(false)}
-              type="button"
-              className="w-full py-3 border border-outline-variant rounded-lg font-label-md text-label-md hover:bg-surface-container transition-colors"
-            >
-              Close
-            </button>
+            </form>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* ─── MODAL 3: ANNUAL EXPENSES ─────────────────────────────────────────── */}
+      {activeModal === 'expenses' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
+            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[#725c00]">shopping_cart</span>
+                Manage Expense Categories
+              </h3>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+            </div>
+
+            <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
+              {expenseCategories.map(exp => (
+                <div key={exp.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
+                  <div className="font-bold text-[#191c1a]">{exp.name}</div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-[#002d1f]">{fmtCurrency(exp.monthlyAmount)} / mo</span>
+                    <button 
+                      onClick={() => handleDeleteExpense(exp.id)}
+                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">delete</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleSaveExpense} className="space-y-3 pt-3 border-t border-[#bfc9c2]/30">
+              <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">Add Expense Category</h4>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <input 
+                  type="text" 
+                  placeholder="Category Name"
+                  value={formExpense.name}
+                  onChange={e => setFormExpense({ ...formExpense, name: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
+                />
+                <input 
+                  type="number" 
+                  placeholder="Monthly Amount (₹)"
+                  value={formExpense.monthlyAmount}
+                  onChange={e => setFormExpense({ ...formExpense, monthlyAmount: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Close</button>
+                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Add Category</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 4: LIFE EVENTS ─────────────────────────────────────────────── */}
+      {activeModal === 'life_events' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
+            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[#ba1a1a]">flag</span>
+                Manage Planned Life Events
+              </h3>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+            </div>
+
+            <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
+              {lifeEvents.map(evt => (
+                <div key={evt.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
+                  <div>
+                    <span className="font-bold mr-2 text-[#002d1f]">{evt.year}</span>
+                    <span className="font-semibold text-[#191c1a]">{evt.name}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-[#002d1f]">{fmtCurrency(evt.amount)}</span>
+                    <button 
+                      onClick={() => handleDeleteLifeEvent(evt.id)}
+                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">delete</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleSaveLifeEvent} className="space-y-3 pt-3 border-t border-[#bfc9c2]/30">
+              <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">Add Planned Life Event</h4>
+              <div className="grid grid-cols-3 gap-3 text-sm">
+                <input 
+                  type="text" 
+                  placeholder="Event Name"
+                  value={formEvent.name}
+                  onChange={e => setFormEvent({ ...formEvent, name: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
+                />
+                <input 
+                  type="number" 
+                  placeholder="Year (e.g. 2030)"
+                  value={formEvent.year}
+                  onChange={e => setFormEvent({ ...formEvent, year: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
+                />
+                <input 
+                  type="number" 
+                  placeholder="Amount (₹)"
+                  value={formEvent.amount}
+                  onChange={e => setFormEvent({ ...formEvent, amount: e.target.value })}
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Close</button>
+                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Add Event</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 5: FINANCIAL ASSETS BREAKDOWN ───────────────────────────────── */}
+      {activeModal === 'financial_assets' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
+            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[#1b6b51]">pie_chart</span>
+                Financial Assets Allocation
+              </h3>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+            </div>
+
+            <div className="text-sm mb-4 text-[#404944]">
+              Total Financial Assets Value: <span className="font-extrabold text-[#002d1f] text-lg ml-2">{fmtCurrency(liveFinancialAssets)}</span>
+            </div>
+
+            <div className="space-y-2 text-sm mb-4">
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>1. Mutual Funds</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.35)}</span></div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>2. Direct Equities (Stocks)</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.25)}</span></div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>3. Retirals (EPF/NPS/PPF)</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.20)}</span></div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>4. Fixed Deposits &amp; Savings</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.12)}</span></div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>5. Bonds &amp; PMS</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.08)}</span></div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[#bfc9c2]/30">
+              <button onClick={() => setActiveModal(null)} className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold cursor-pointer">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

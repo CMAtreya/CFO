@@ -3,6 +3,8 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -214,6 +216,7 @@ export default function LoansSection({ owners = [], showToast }) {
     DB.set('loans', INITIAL_LOANS_DATA);
     return INITIAL_LOANS_DATA;
   });
+  const [pendingImport, setPendingImport] = useState(null);
 
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -239,6 +242,9 @@ export default function LoansSection({ owners = [], showToast }) {
   const popoverTimeoutRef = useRef(null);
 
   const { goBack: backFn } = useContext(SectionNavigationContext) || {};
+
+  const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
+  const primaryOwnerObj = primaryOwner;
 
   const defaultForm = {
     name: '',
@@ -397,23 +403,27 @@ export default function LoansSection({ owners = [], showToast }) {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary', cellDates: true, raw: false });
+        const data = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(data, { type: 'array', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
-        const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+        const rows = extractSheetRows(ws);
 
-        if (!rows.length) {
-          if (showToast) showToast('No records found in import file', 'error');
+        const validation = validateImportFile(rows, 'loans');
+        if (!validation.valid) {
+          if (showToast) showToast(validation.error, 'error');
           return;
+        }
+        if (validation.unrecognizedColumns.length > 0) {
+          if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
         const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
 
         const imported = rows.map((r, index) => {
-          const name = r['Loan Name'] || r['Loan'] || r['name'] || `Loan Account #${index + 1}`;
-          const lender = r['Lender'] || r['lender'] || r['Bank'] || 'HDFC Bank';
-          const typeRaw = String(r['Type'] || r['Loan Type'] || r['type'] || 'Home Loan');
+          const name = getImportRowVal(r, 'Loan Name', 'loans') || `Loan Account #${index + 1}`;
+          const lender = getImportRowVal(r, 'Lender', 'loans') || 'HDFC Bank';
+          const typeRaw = String(getImportRowVal(r, 'Loan Type', 'loans') || 'Home Loan');
           
           let loanType = 'Home Loan';
           const tLower = typeRaw.toLowerCase();
@@ -424,18 +434,19 @@ export default function LoansSection({ owners = [], showToast }) {
           else if (tLower.includes('business')) loanType = 'Business Loan';
           else if (tLower.includes('draft') || tLower.includes('over')) loanType = 'Overdraft';
 
-          const principal = parseRawNumber(r['Principal (₹)'] || r['Principal Amount'] || r['principal'] || 0);
-          const outstanding = parseRawNumber(r['Outstanding (₹)'] || r['Outstanding Amount'] || r['outstanding'] || principal);
+          const principal = parseRawNumber(getImportRowVal(r, 'Principal Amount', 'loans') || 0);
+          const outstanding = parseRawNumber(getImportRowVal(r, 'Outstanding Amount', 'loans') || principal);
           
-          let rawRate = Number(String(r['Rate'] || r['Interest Rate (%)'] || r['rate'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          let rawRate = Number(String(getImportRowVal(r, 'Interest Rate', 'loans') || 0).replace(/[^0-9.]/g, '')) || 0;
           if (rawRate > 0 && rawRate < 1) rawRate = Number((rawRate * 100).toFixed(2));
 
-          const emi = parseRawNumber(r['EMI (₹)'] || r['EMI'] || r['emi'] || 0);
-          const dueDate = Number(String(r['EMI Date'] || r['Due Date'] || r['dueDate'] || 5).replace(/[^0-9]/g, '')) || 5;
+          const emi = parseRawNumber(getImportRowVal(r, 'EMI Amount', 'loans') || 0);
+          const dueDate = Number(String(getImportRowVal(r, 'EMI Due Date', 'loans') || getImportRowVal(r, 'EMI Date', 'loans') || 5).replace(/[^0-9]/g, '')) || 5;
 
-          const endDateStr = formatExcelMaturityStr(r['Maturity'] || r['Maturity Date'] || r['endDate']);
+          const rawMaturity = getImportRowVal(r, 'Maturity Date', 'loans');
+          const endDateStr = parseExcelDate(rawMaturity, "");
 
-          const ownerCode = r['Owner'] || r['owner'] || r['Member'];
+          const ownerCode = getImportRowVal(r, 'Owner', 'loans');
           let matchedOwnerId = primaryOwner.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
@@ -453,24 +464,49 @@ export default function LoansSection({ owners = [], showToast }) {
             rate: rawRate,
             emi,
             dueDate,
-            startDate: r['Start Date'] || today(),
+            startDate: getImportRowVal(r, 'Start Date', 'loans') || today(),
             endDate: endDateStr,
-            status: r['Status'] || 'Active',
-            collateral: r['Collateral'] || '',
-            notes: r['Notes'] || ''
+            status: getImportRowVal(r, 'Status', 'loans') || 'Active',
+            collateral: getImportRowVal(r, 'Collateral', 'loans') || '',
+            notes: getImportRowVal(r, 'Notes', 'loans') || ''
           };
         });
 
-        const merged = [...imported, ...data.filter(d => !imported.some(iloan => iloan.name.toLowerCase() === d.name.toLowerCase()))];
-        saveToDb(merged);
-        if (showToast) showToast(`Successfully imported ${imported.length} Loan accounts!`, 'success');
+        if (imported.length === 0) {
+          if (showToast) showToast("No valid records found in file", "error");
+          return;
+        }
+
+        setPendingImport({
+          fileName: file.name,
+          importedItems: imported,
+          existingCount: data.length
+        });
       } catch (err) {
         console.error('Loan Import error:', err);
         if (showToast) showToast('Error parsing file. Please check format.', 'error');
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
     e.target.value = '';
+  };
+
+  const handleConfirmImportAllocation = (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
+    saveToDb(finalData);
+    setPendingImport(null);
+    const totalDebt = allocatedItems.reduce((sum, item) => sum + (Number(item.outstanding) || Number(item.principal) || 0), 0);
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Loans (₹${Math.round(totalDebt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export CSV
@@ -909,7 +945,7 @@ export default function LoansSection({ owners = [], showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export Report
             </button>
-            
+
             <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Holdings
@@ -2333,6 +2369,20 @@ export default function LoansSection({ owners = [], showToast }) {
           </div>
         </div>
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Liabilities & Loans"
+        assetLabel="Liabilities & Loans"
+        assetType="loans"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

@@ -3,6 +3,8 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -42,6 +44,7 @@ const getRate = (r) => {
 
 export default function SavingsSection({ owners = [], showToast }) {
   const [data, setData] = useState(() => DB.get('savings') || []);
+  const [pendingImport, setPendingImport] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -126,25 +129,29 @@ export default function SavingsSection({ owners = [], showToast }) {
         const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
-        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        const rows = extractSheetRows(ws);
 
-        if (!rows.length) {
-          if (showToast) showToast('No records found in import file', 'error');
+        const validation = validateImportFile(rows, 'savings');
+        if (!validation.valid) {
+          if (showToast) showToast(validation.error, 'error');
           return;
+        }
+        if (validation.unrecognizedColumns.length > 0) {
+          if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
         const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
 
         const importedAccounts = rows.map((r, index) => {
-          const bankName = r['Bank Name'] || r['bankName'] || r['Bank'] || `Bank Account #${index + 1}`;
-          const branch = r['Branch Name'] || r['Branch'] || r['branch'] || 'Main Branch';
-          const accountNo = String(r['Account Number'] || r['accountNo'] || r['Account No'] || `ACC-${1000 + index}`);
-          const nominee = r['Nominee'] || r['nominee'] || 'Spouse';
-          const balance = Number(String(r['Current Balance (₹)'] || r['Current Balance'] || r['Balance'] || r['balance'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          const bankName = getImportRowVal(r, 'Bank Name', 'savings') || `Bank Account #${index + 1}`;
+          const branch = getImportRowVal(r, 'Branch Name', 'savings') || 'Main Branch';
+          const accountNo = String(getImportRowVal(r, 'Account Number', 'savings') || `ACC-${1000 + index}`);
+          const nominee = getImportRowVal(r, 'Nominee', 'savings') || 'Spouse';
+          const balance = Number(String(getImportRowVal(r, 'Current Balance', 'savings') || 0).replace(/[^0-9.]/g, '')) || 0;
 
           // Parse Interest Rate with Precision
           let rawRate = 0;
-          const rateVal = r['Interest Rate'] || r['interestRate'] || r['Interest'] || r['Rate'] || r['ROI'] || r['interest_rate'] || r['Interest Rate (%)'];
+          const rateVal = getImportRowVal(r, 'Interest Rate', 'savings');
           if (typeof rateVal === 'number') {
             rawRate = (rateVal < 1 && rateVal > 0) ? rateVal * 100 : rateVal;
           } else if (rateVal !== undefined && rateVal !== null && String(rateVal).trim() !== '') {
@@ -156,7 +163,7 @@ export default function SavingsSection({ owners = [], showToast }) {
           }
           const interestRate = Number(rawRate.toFixed(2));
 
-          const ownerCode = r['Account Owner'] || r['Owner'] || r['owner'];
+          const ownerCode = getImportRowVal(r, 'Account Owner', 'savings');
           let matchedOwnerId = primaryOwner.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
@@ -175,10 +182,16 @@ export default function SavingsSection({ owners = [], showToast }) {
           };
         });
 
-        const merged = [...importedAccounts, ...data.filter(d => !importedAccounts.some(iacc => iacc.accountNo === d.accountNo))];
-        DB.set('savings', merged);
-        setData(merged);
-        if (showToast) showToast(`Successfully imported ${importedAccounts.length} Savings accounts!`, 'success');
+        if (importedAccounts.length === 0) {
+          if (showToast) showToast("No valid records found in file", "error");
+          return;
+        }
+
+        setPendingImport({
+          fileName: file.name,
+          importedItems: importedAccounts,
+          existingCount: data.length
+        });
       } catch (err) {
         console.error('Savings Import error:', err);
         if (showToast) showToast('Error parsing file. Please check format.', 'error');
@@ -186,6 +199,25 @@ export default function SavingsSection({ owners = [], showToast }) {
     };
     reader.readAsBinaryString(file);
     e.target.value = '';
+  };
+
+  const handleConfirmImportAllocation = (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
+    DB.set('savings', finalData);
+    setData(finalData);
+    setPendingImport(null);
+    const totalBal = allocatedItems.reduce((sum, item) => sum + (Number(item.balance) || 0), 0);
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Savings accounts (₹${Math.round(totalBal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export CSV
@@ -349,7 +381,7 @@ export default function SavingsSection({ owners = [], showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
             </button>
-            
+
             <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Excel
@@ -864,6 +896,20 @@ export default function SavingsSection({ owners = [], showToast }) {
           </div>
         </div>
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Savings Accounts"
+        assetLabel="Savings Accounts"
+        assetType="savings"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

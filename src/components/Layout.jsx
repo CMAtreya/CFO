@@ -1,5 +1,7 @@
+import React, { useState } from 'react';
 import { Icon } from './SharedComponents';
 import { theme } from '../utils/constants';
+import { NotificationPopover } from './NotificationPopover';
 
 export const SECTIONS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -164,7 +166,17 @@ export const Sidebar = ({ active, setActive, collapsed = false, setCollapsed }) 
   </aside>
 );
 
-export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTopTab = 'portfolio', onTopTabChange, onLogout }) => {
+export const Header = ({ 
+  sidebarWidth = 0, 
+  onProfileClick, 
+  onLogoClick, 
+  activeTopTab = 'portfolio', 
+  onTopTabChange, 
+  onNavigateToSection,
+  onLogout 
+}) => {
+  const [showNotifications, setShowNotifications] = useState(false);
+
   const topTabs = [
     { key: 'portfolio', label: 'Portfolio' },
     { key: 'finscore', label: 'FinScore' },
@@ -234,9 +246,77 @@ export const Header = ({ sidebarWidth = 0, onProfileClick, onLogoClick, activeTo
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-        <button type="button" style={{ background: 'none', border: 'none', color: '#6f7973', fontSize: '20px', cursor: 'pointer', transition: 'color 0.2s' }} onMouseEnter={(e) => (e.currentTarget.style.color = '#181c1a')} onMouseLeave={(e) => (e.currentTarget.style.color = '#6f7973')}>
-          🔔
-        </button>
+        {/* Notification Bell with Popover */}
+        <div style={{ position: 'relative' }}>
+          <button 
+            type="button" 
+            onClick={() => setShowNotifications(prev => !prev)}
+            style={{ 
+              position: 'relative',
+              background: showNotifications ? 'rgba(0, 69, 50, 0.08)' : 'transparent', 
+              border: 'none', 
+              color: showNotifications ? theme.accent : '#6f7973', 
+              cursor: 'pointer', 
+              transition: 'all 0.2s ease',
+              width: '36px',
+              height: '36px',
+              borderRadius: '50%',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }} 
+            onMouseEnter={(e) => {
+              if (!showNotifications) e.currentTarget.style.background = 'rgba(0, 69, 50, 0.06)';
+              e.currentTarget.style.color = '#181c1a';
+            }} 
+            onMouseLeave={(e) => {
+              if (!showNotifications) e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.color = showNotifications ? theme.accent : '#6f7973';
+            }}
+            title="Notifications & Monthly Data Refresh Reminder"
+            aria-label="Notifications"
+            aria-expanded={showNotifications}
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: '22px', lineHeight: 1 }}>
+              notifications
+            </span>
+
+            {/* Glowing Pulsing Notification Dot */}
+            <span style={{
+              position: 'absolute',
+              top: '5px',
+              right: '5px',
+              display: 'flex',
+              height: '9px',
+              width: '9px'
+            }}>
+              <span className="animate-ping" style={{
+                position: 'absolute',
+                display: 'inline-flex',
+                height: '100%',
+                width: '100%',
+                borderRadius: '50%',
+                backgroundColor: '#10b981',
+                opacity: 0.75
+              }} />
+              <span style={{
+                position: 'relative',
+                display: 'inline-flex',
+                borderRadius: '50%',
+                height: '9px',
+                width: '9px',
+                backgroundColor: '#004532'
+              }} />
+            </span>
+          </button>
+
+          <NotificationPopover
+            isOpen={showNotifications}
+            onClose={() => setShowNotifications(false)}
+            onNavigateToSection={onNavigateToSection}
+            onNavigateToTab={onTopTabChange}
+          />
+        </div>
 
         {onLogout && (
           <button

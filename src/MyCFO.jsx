@@ -8,6 +8,9 @@ import * as XLSX from 'xlsx';
 import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from './utils/formatters';
 import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
+import { validateImportFile, detectBrokerFormat, remapBrokerRows, checkStockMergeOrInsert, BROKER_COLUMN_MAPS, extractSheetRows, getImportRowVal, parseExcelDate } from './utils/importSchemas';
+import { ImportConfirmModal } from './components/ImportConfirmModal';
+import { StockMergeModal } from './components/StockMergeModal';
 import { categorizeScheme } from './utils/casparser';
 import { Dashboard } from './components/Dashboard';
 import DashboardNew from './components/DashboardNew';
@@ -2391,10 +2394,19 @@ const SECTOR_MAP = {
   'HEROMOTOCO': 'Automobile',
 };
 
-function getSector(tickerSymbol) {
-  if (!tickerSymbol) return 'Others';
-  const baseTicker = tickerSymbol.split('.')[0].toUpperCase();
-  return SECTOR_MAP[baseTicker] || 'Others';
+function getSector(stockOrSymbol, category) {
+  let symbol = stockOrSymbol;
+  let cat = category;
+  if (typeof stockOrSymbol === 'object' && stockOrSymbol !== null) {
+    cat = stockOrSymbol.category || stockOrSymbol.sector || category;
+    symbol = stockOrSymbol.symbol;
+  }
+  if (cat && !['Large Cap', 'Mid Cap', 'Small Cap', 'Multi Cap'].includes(cat)) {
+    return cat;
+  }
+  if (!symbol) return 'Others';
+  const baseTicker = String(symbol).split('.')[0].replace(/[^A-Z0-9-]/gi, '').toUpperCase();
+  return SECTOR_MAP[baseTicker] || (cat || 'Others');
 }
 
 function formatIndianInput(value) {
@@ -2510,7 +2522,7 @@ export const StocksSection = ({
         purchaseDate: today(),
         category: "Large Cap",
         ...It
-    }))), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
+    }))), [pendingImport, setPendingImport] = useState(null), [stockMergeData, setStockMergeData] = useState(null), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
         owner_id: ((wt = e[0]) == null ? void 0 : wt.id) || "",
         symbol: "",
         companyName: "",
@@ -2525,7 +2537,7 @@ export const StocksSection = ({
     }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => localStorage.getItem("mycfo_stocks_feed_paused") !== "false"), [ct, pt] = useState({
         current: 0,
         total: 0
-    }), [xt, Nt] = useState(!1), {
+    }), [xt, Nt] = useState(!1), [stockFilterTab, setStockFilterTab] = useState("all"), [stockSearchQuery, setStockSearchQuery] = useState(""), [showSearchInput, setShowSearchInput] = useState(!1), {
         goBack: Ft
     } = useContext(SectionNavigationContext) || {}, _t = useRef(i), [ft, Tt] = useState([{
         name: "Nifty 50",
@@ -2541,48 +2553,6 @@ export const StocksSection = ({
     useEffect(() => {
         _t.current = i
     }, [i]), useEffect(() => {
-        let isCancelled = false;
-        const updatePrices = async () => {
-            if (dt || (isElectron && !window.navigator.onLine)) return;
-            
-            const currentStocks = await DB.get("stocks");
-            if (currentStocks.length === 0 || isCancelled) return;
-            
-            const validStocks = currentStocks.filter(stock => 
-                stock.avgCost && Number(stock.qty) > 0
-            );
-            if (validStocks.length === 0) return;
-            
-            const result = await batchUpdateStockPrices(validStocks);
-            if (isCancelled || !result.updated || result.updated.length === 0) return;
-            
-            const latestStocks = await DB.get("stocks");
-            let hasChanges = false;
-            const updatedStocks = latestStocks.map(stock => {
-                const updated = result.updated.find(item => item.id === stock.id);
-                if (updated && Number(updated.cmp) !== Number(stock.cmp)) {
-                    hasChanges = true;
-                    return {
-                        ...stock,
-                        cmp: updated.cmp,
-                        companyName: updated.companyName
-                    };
-                }
-                return stock;
-            });
-            
-            if (hasChanges && !isCancelled) {
-                await DB.set("stocks", updatedStocks);
-                a(updatedStocks);
-            }
-        };
-        updatePrices();
-        const intervalId = setInterval(updatePrices, 15000);
-        return () => {
-            isCancelled = true;
-            clearInterval(intervalId);
-        };
-    }, [dt]), useEffect(() => {
         if (!tt || tt.trim().length < 2) {
             nt([]);
             return
@@ -2646,7 +2616,7 @@ export const StocksSection = ({
     i.length > 0;
     const Gt = {};
     i.forEach(vt => {
-        const It = getSector(vt.symbol),
+        const It = getSector(vt),
             Jt = (Number(vt.qty) || 0) * (Number(vt.cmp) || 0);
         Gt[It] = (Gt[It] || 0) + Jt
     });
@@ -2671,7 +2641,7 @@ export const StocksSection = ({
         }), ar && Rt > 0 && (ur = vt / Rt * 100)
     }
     const Zt = ur,
-        gr = itPct > 30 || finPct > 20,
+        gr = (Ht.length > 0 && Ht[0].pct > 25) || itPct > 30 || finPct > 20,
         cr = i.map(vt => {
             const It = Number(vt.qty) || 0,
                 Jt = Number(vt.avgCost) || 0,
@@ -2690,11 +2660,30 @@ export const StocksSection = ({
                 current: $t,
                 cagr: br,
                 years: Ir,
+                unrealizedPL: $t - Vt,
+                unrealizedPLPct: Vt > 0 ? (($t - Vt) / Vt) * 100 : 0,
                 simpleGainPct: Jt > 0 ? ((sr - Jt) / Jt) * 100 : 0
             }
         }).sort((vt, It) => It.cagr - vt.cagr),
         rr = cr.length > 0 ? [...cr].sort((vt, It) => It.simpleGainPct - vt.simpleGainPct)[0] : null,
         ir = cr.length > 0 ? [...cr].sort((vt, It) => vt.simpleGainPct - It.simpleGainPct)[0] : null,
+        lowPerformingStocks = cr.filter(vt => vt.unrealizedPL < 0 || vt.unrealizedPLPct < 0).sort((vt, It) => vt.unrealizedPLPct - It.unrealizedPLPct),
+        gainersStocks = cr.filter(vt => vt.unrealizedPL >= 0),
+        lowestCagrStocks = [...cr].sort((vt, It) => vt.cagr - It.cagr).slice(0, 3),
+        totalLossDrag = lowPerformingStocks.reduce((sum, s) => sum + s.unrealizedPL, 0),
+        totalCapitalAtLoss = lowPerformingStocks.reduce((sum, s) => sum + s.invested, 0),
+        avgLossDrop = totalCapitalAtLoss > 0 ? (totalLossDrag / totalCapitalAtLoss) * 100 : 0,
+        displayedStocks = i.filter(vt => {
+            const Jt = Ct(vt);
+            if (stockSearchQuery && stockSearchQuery.trim()) {
+                const q = stockSearchQuery.trim().toLowerCase();
+                const matches = (vt.symbol || "").toLowerCase().includes(q) || (vt.companyName || "").toLowerCase().includes(q);
+                if (!matches) return false;
+            }
+            if (stockFilterTab === "gainers") return Jt.unrealizedPL >= 0;
+            if (stockFilterTab === "low_performing") return Jt.unrealizedPL < 0;
+            return true;
+        }),
         pr = () => {
             c(!1), h(null), et(j), rt([]), ot(""), nt([])
         },
@@ -2786,165 +2775,185 @@ export const StocksSection = ({
         handleImport = (event) => {
             const file = event.target.files[0];
             if (!file) return;
-            const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+
             const reader = new FileReader();
             reader.onload = (ev) => {
                 try {
-                    const importedItems = [];
-                    if (isExcel) {
-                        const data = new Uint8Array(ev.target.result);
-                        const workbook = XLSX.read(data, { type: 'array' });
-                        const firstSheetName = workbook.SheetNames[0];
-                        const worksheet = workbook.Sheets[firstSheetName];
-                        const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
-                        if (json.length <= 1) {
-                            s("Excel sheet is empty", "error");
-                            return
-                        }
-                        const headers = json[0].map(h => String(h || '').trim().toLowerCase());
-                        const getColIdx = (queries, fallback) => {
-                            const idx = headers.findIndex(h => queries.some(q => h.includes(q)));
-                            return idx !== -1 ? idx : fallback
-                        };
-                        const colMap = {
-                            symbol: getColIdx(["ticker symbol", "ticker", "symbol"], 2),
-                            companyName: getColIdx(["company name", "company", "name"], 4),
-                            exchange: getColIdx(["exchange"], 3),
-                            qty: getColIdx(["quantity", "qty", "units"], 5),
-                            avgCost: getColIdx(["avg purchase price", "purchase price", "average cost", "avg cost", "cost"], 6),
-                            cmp: getColIdx(["current market price", "cmp", "current price"], 7),
-                            purchaseDate: getColIdx(["date of purchase", "purchase date", "date"], 8),
-                            category: getColIdx(["portfolio category", "category", "sector"], 9),
-                            owner_id: getColIdx(["account owner", "owner"], 1)
-                        };
-                        const findOwnerId = (raw) => {
-                            if (!raw) return e[0]?.id || "";
-                            const cleanRaw = String(raw).trim().toLowerCase();
-                            const found = e.find(o => {
-                                const name = o.name.toLowerCase();
-                                const initials = name.split(/\s+/).map(w => w[0]).join("");
-                                return name.includes(cleanRaw) || initials === cleanRaw || cleanRaw === o.id.toLowerCase();
-                            });
-                            return found ? found.id : (e[0]?.id || "")
-                        };
-                        const parseExcelDate = (val) => {
-                            if (!val) return today();
-                            const num = Number(val);
-                            if (!isNaN(num) && num > 25569) {
-                                const dateObj = new Date((num - 25569) * 86400 * 1000);
-                                const tzOffset = dateObj.getTimezoneOffset() * 60 * 1000;
-                                const localDate = new Date(dateObj.getTime() + tzOffset);
-                                const year = localDate.getFullYear();
-                                const month = String(localDate.getMonth() + 1).padStart(2, '0');
-                                const day = String(localDate.getDate()).padStart(2, '0');
-                                return `${year}-${month}-${day}`
-                            }
-                            const str = String(val).trim();
-                            const parsed = Date.parse(str);
-                            if (!isNaN(parsed)) {
-                                const d = new Date(parsed);
-                                const year = d.getFullYear();
-                                const month = String(d.getMonth() + 1).padStart(2, '0');
-                                const day = String(d.getDate()).padStart(2, '0');
-                                return `${year}-${month}-${day}`
-                            }
-                            return str || today()
-                        };
-                        for (let idx = 1; idx < json.length; idx++) {
-                            const row = json[idx];
-                            if (!row || row.length === 0) continue;
-                            const getVal = (field) => {
-                                const colIdx = colMap[field];
-                                return row[colIdx] !== undefined ? row[colIdx] : ''
-                            };
-                            const symbol = String(getVal('symbol')).trim();
-                            if (!symbol) continue;
-                            importedItems.push({
-                                id: genId(),
-                                symbol: symbol,
-                                companyName: String(getVal('companyName')).trim() || symbol,
-                                isin: `US${genId().toUpperCase().slice(0, 10)}`,
-                                qty: Number(String(getVal('qty')).replace(/[^0-9.]/g, '')) || 0,
-                                avgCost: Number(String(getVal('avgCost')).replace(/[^0-9.]/g, '')) || 0,
-                                cmp: Number(String(getVal('cmp')).replace(/[^0-9.]/g, '')) || 0,
-                                exchange: String(getVal('exchange')).trim() || "NSE",
-                                purchaseDate: parseExcelDate(getVal('purchaseDate')),
-                                category: String(getVal('category')).trim() || "Large Cap",
-                                owner_id: findOwnerId(getVal('owner_id'))
-                            })
-                        }
-                    } else {
-                        const text = ev.target.result;
-                        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
-                        if (lines.length <= 1) {
-                            s("CSV file is empty", "error");
-                            return
-                        }
-                        for (let idx = 1; idx < lines.length; idx++) {
-                            const parts = parseCSVLine(lines[idx]);
-                            if (parts.length < 4) continue;
-                            const [symbol, companyName, isin, qty, avgCost, cmp, exchange, purchaseDate, category, owner_id] = parts;
-                            importedItems.push({
-                                id: genId(),
-                                symbol: symbol || "",
-                                companyName: companyName || "",
-                                isin: isin || "",
-                                qty: Number(qty) || 0,
-                                avgCost: Number(avgCost) || 0,
-                                cmp: Number(cmp) || 0,
-                                exchange: exchange || "NASDAQ",
-                                purchaseDate: purchaseDate || today(),
-                                category: category || "Large Cap",
-                                owner_id: owner_id || (e[0]?.id || "")
-                            })
-                        }
+                    const data = new Uint8Array(ev.target.result);
+                    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const parsedRows = extractSheetRows(worksheet);
+
+                    if (!parsedRows || parsedRows.length === 0) {
+                        s("The file is empty or could not be read.", "error");
+                        return;
                     }
+
+                    const fileColumns = Object.keys(parsedRows[0]).map(c => String(c).trim());
+                    const brokerFormat = detectBrokerFormat(fileColumns);
+
+                    let normalizedRows = parsedRows;
+                    let formatLabel = '';
+
+                    if (brokerFormat) {
+                        const formatConfig = BROKER_COLUMN_MAPS[brokerFormat];
+                        formatLabel = formatConfig.label || brokerFormat;
+                        const primaryOwnerName = e[0]?.name || 'Primary';
+                        normalizedRows = remapBrokerRows(parsedRows, brokerFormat, primaryOwnerName);
+
+                        const msg = formatConfig.isPreAggregated
+                            ? `${formatLabel} format detected.`
+                            : `${formatLabel} format detected. Multiple transactions per stock will be consolidated into weighted-average positions.`;
+                        s(msg, "info");
+                    }
+
+                    const validation = validateImportFile(normalizedRows, 'stocks');
+                    if (!validation.valid) {
+                        s(validation.error, "error");
+                        return;
+                    }
+                    if (validation.unrecognizedColumns.length > 0) {
+                        s(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
+                    }
+
+                    const findOwnerId = (raw) => {
+                        if (!raw) return e[0]?.id || "";
+                        const cleanRaw = String(raw).trim().toLowerCase();
+                        const found = e.find(o => {
+                            const name = o.name.toLowerCase();
+                            const initials = name.split(/\s+/).map(w => w[0]).join("");
+                            return name.includes(cleanRaw) || initials === cleanRaw || cleanRaw === o.id.toLowerCase();
+                        });
+                        return found ? found.id : (e[0]?.id || "");
+                    };
+
+                    const importedItems = normalizedRows.map((r, index) => {
+                        const symbol = String(getImportRowVal(r, 'Ticker Symbol', 'stocks') || getImportRowVal(r, 'Company Name', 'stocks') || `STOCK_${index + 1}`).trim();
+                        const companyName = String(getImportRowVal(r, 'Company Name', 'stocks') || symbol).trim();
+                        const qty = Number(String(getImportRowVal(r, 'Quantity', 'stocks') || 0).replace(/[^0-9.]/g, '')) || 0;
+                        const avgCost = Number(String(getImportRowVal(r, 'Avg Purchase Price', 'stocks') || 0).replace(/[^0-9.]/g, '')) || 0;
+                        const cmp = Number(String(getImportRowVal(r, 'Current Market Price', 'stocks') || avgCost).replace(/[^0-9.]/g, '')) || avgCost;
+                        const exchange = String(getImportRowVal(r, 'Exchange', 'stocks') || 'NSE').trim();
+                        const purchaseDate = parseExcelDate(getImportRowVal(r, 'Date of Purchase', 'stocks'), today());
+                        const owner_id = findOwnerId(getImportRowVal(r, 'Owner', 'stocks'));
+
+                        return {
+                            id: genId(),
+                            symbol: symbol,
+                            companyName: companyName,
+                            isin: `US${genId().toUpperCase().slice(0, 10)}`,
+                            qty: qty,
+                            avgCost: avgCost,
+                            cmp: cmp,
+                            exchange: exchange,
+                            purchaseDate: purchaseDate,
+                            category: String(getImportRowVal(r, 'Portfolio Category', 'stocks') || 'Large Cap').trim(),
+                            owner_id: owner_id
+                        };
+                    }).filter(item => item.symbol && item.qty > 0);
+
                     if (importedItems.length === 0) {
                         s("No valid records found in file", "error");
-                        return
+                        return;
                     }
 
-                    // Merge duplicates using weighted average pricing
-                    const updated = [...i];
-                    for (const item of importedItems) {
-                        const existingIdx = updated.findIndex(
-                            stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase() && 
-                                     stock.owner_id === item.owner_id
-                        );
-                        if (existingIdx !== -1) {
-                            const existing = updated[existingIdx];
-                            const newQty = existing.qty + item.qty;
-                            const newAvgCost = newQty > 0 
-                                ? (existing.qty * existing.avgCost + item.qty * item.avgCost) / newQty 
-                                : 0;
-                            
-                            updated[existingIdx] = {
-                                ...existing,
-                                qty: newQty,
-                                avgCost: Number(newAvgCost.toFixed(4)),
-                                cmp: item.cmp || existing.cmp,
-                                purchaseDate: existing.purchaseDate && existing.purchaseDate < item.purchaseDate 
-                                    ? existing.purchaseDate 
-                                    : item.purchaseDate
-                            };
-                        } else {
-                            updated.push(item);
-                        }
-                    }
-
-                    DB.set("stocks", updated);
-                    a(updated);
-                    s(`Successfully imported ${importedItems.length} stock positions!`, "success")
+                    // Open rich allocation modal
+                    setPendingImport({
+                        fileName: file.name,
+                        importedItems: importedItems,
+                        existingCount: i.length,
+                        formatLabel: formatLabel
+                    });
                 } catch (err) {
-                    s("Error parsing file: " + err.message, "error")
+                    console.error("Stock import error:", err);
+                    s("Error parsing file: " + err.message, "error");
                 }
             };
-            if (isExcel) {
-                reader.readAsArrayBuffer(file)
+
+            reader.readAsArrayBuffer(file);
+            event.target.value = "";
+        },
+        handleConfirmImportAllocation = (result) => {
+            if (!pendingImport) return;
+            const targetOwnerId = result?.selectedOwnerId || e[0]?.id || "";
+            const importMode = result?.importMode || (i.length > 0 ? 'append' : 'replace');
+            const targetOwnerName = result?.selectedOwner?.name || e[0]?.name || "Family Member";
+
+            const allocatedItems = pendingImport.importedItems.map(item => ({
+                ...item,
+                owner_id: targetOwnerId
+            }));
+
+            if (importMode === 'replace') {
+                DB.set("stocks", allocatedItems);
+                a(allocatedItems);
+                setPendingImport(null);
+                const totalVal = allocatedItems.reduce((sum, item) => sum + (Number(item.qty || 0) * Number(item.cmp || item.avgCost || 0)), 0);
+                s(`Allocated ${allocatedItems.length} Stock positions (${fmtCurr(totalVal)}) to ${targetOwnerName}!`, "success");
             } else {
-                reader.readAsText(file)
+                // Merge/append mode
+                const mergesNeeded = [];
+                const itemsToInsert = [];
+
+                allocatedItems.forEach(item => {
+                    const mergeCheck = checkStockMergeOrInsert(item, i);
+                    if (mergeCheck.action === 'merge') {
+                        mergesNeeded.push(mergeCheck);
+                    } else {
+                        itemsToInsert.push(item);
+                    }
+                });
+
+                setPendingImport(null);
+
+                if (mergesNeeded.length > 0) {
+                    setStockMergeData({
+                        mergesNeeded,
+                        itemsToInsert,
+                        brokerFormatLabel: pendingImport.formatLabel || ''
+                    });
+                } else {
+                    const updatedList = [...i, ...itemsToInsert];
+                    DB.set("stocks", updatedList);
+                    a(updatedList);
+                    const totalVal = itemsToInsert.reduce((sum, item) => sum + (Number(item.qty || 0) * Number(item.cmp || item.avgCost || 0)), 0);
+                    s(`Allocated ${itemsToInsert.length} new Stock positions (${fmtCurr(totalVal)}) to ${targetOwnerName}!`, "success");
+                }
             }
-            event.target.value = ""
+        },
+        handleConfirmStockMerge = (approvedMerges, newInserts) => {
+            let currentList = [...i];
+
+            approvedMerges.forEach(m => {
+                const targetId = m.existingItem.id;
+                currentList = currentList.map(item => {
+                    if (item.id === targetId) {
+                        return {
+                            ...item,
+                            qty: m.updatedQuantity,
+                            avgCost: m.updatedAvgPrice
+                        };
+                    }
+                    return item;
+                });
+            });
+
+            const newList = [...currentList, ...newInserts];
+            DB.set("stocks", newList);
+            a(newList);
+
+            const formatInfo = stockMergeData?.brokerFormatLabel ? ` Detected format: ${stockMergeData.brokerFormatLabel}.` : '';
+            s(`Imported ${newInserts.length} new holdings, merged ${approvedMerges.length} existing positions.${formatInfo}`, "success");
+            setStockMergeData(null);
+        },
+        handleConfirmImportReplace = () => {
+            if (!pendingImport) return;
+            const { importedItems } = pendingImport;
+            DB.set("stocks", importedItems);
+            a(importedItems);
+            s(`Replaced existing entries and imported ${importedItems.length} stocks!`, "success");
+            setPendingImport(null);
         };
     return jsxRuntimeExports.jsxs("div", {
         className: "w-full py-2",
@@ -2971,7 +2980,7 @@ export const StocksSection = ({
                     children: "Stocks"
                 }), jsxRuntimeExports.jsx("p", {
                     className: "text-on-surface-variant font-body-md m-0",
-                    children: "Real-time stock portfolio analytics and tactical insights"
+                    children: "Stock portfolio analytics and tactical insights"
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "flex flex-wrap items-center gap-3",
@@ -3028,31 +3037,13 @@ export const StocksSection = ({
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
-                className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2 justify-between",
-                children: [jsxRuntimeExports.jsxs("div", {
-                    className: "flex flex-col gap-2",
-                    children: [jsxRuntimeExports.jsx("span", {
-                        className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
-                        children: "PORTFOLIO VALUE"
-                    }), jsxRuntimeExports.jsx("span", {
-                        className: "font-display-lg text-headline-lg text-primary m-0",
-                        children: fmtCurr(Rt)
-                    })]
-                }), jsxRuntimeExports.jsx("button", {
-                    type: "button",
-                    className: `mt-2 w-full py-1.5 px-3 rounded-lg font-bold text-caption-xs uppercase border border-solid transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${!dt?"bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100":"bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100"}`,
-                    onClick: () => {
-                        const newPaused = !dt;
-                        lt(newPaused);
-                        localStorage.setItem("mycfo_stocks_feed_paused", String(newPaused));
-                        s(`Live feed ${newPaused ? "paused" : "activated"}.`);
-                    },
-                    children: [
-                        jsxRuntimeExports.jsx("span", {
-                            className: `w-2 h-2 rounded-full ${!dt?"bg-emerald-500":"bg-amber-500 animate-pulse"}`
-                        }),
-                        !dt ? "Feed: Running" : "Feed: Paused"
-                    ]
+                className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2",
+                children: [jsxRuntimeExports.jsx("span", {
+                    className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
+                    children: "PORTFOLIO VALUE"
+                }), jsxRuntimeExports.jsx("span", {
+                    className: "font-display-lg text-headline-lg text-primary m-0",
+                    children: fmtCurr(Rt)
                 })]
             }), jsxRuntimeExports.jsxs("div", {
                 className: "bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-solid border-outline-variant/30 flex flex-col gap-2",
@@ -3088,53 +3079,129 @@ export const StocksSection = ({
             })]
         }), jsxRuntimeExports.jsxs("div", {
             className: "grid grid-cols-1 lg:grid-cols-2 gap-gutter items-start mb-8",
-            children: [jsxRuntimeExports.jsx("div", {
+            children: [jsxRuntimeExports.jsxs("div", {
                 className: "space-y-8",
-                children: jsxRuntimeExports.jsxs("section", {
+                children: [jsxRuntimeExports.jsxs("section", {
                     className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 overflow-hidden",
                     children: [jsxRuntimeExports.jsxs("div", {
-                        className: "p-6 flex justify-between items-center border-b border-solid border-outline-variant/20",
-                        children: [jsxRuntimeExports.jsx("h2", {
-                            className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
-                            children: "ACTIVE EQUITY PORTFOLIO"
+                        className: "p-6 flex flex-col gap-4 border-b border-solid border-outline-variant/20",
+                        children: [jsxRuntimeExports.jsxs("div", {
+                            className: "flex justify-between items-center",
+                            children: [jsxRuntimeExports.jsx("h2", {
+                                className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
+                                children: "ACTIVE EQUITY PORTFOLIO"
+                            }), jsxRuntimeExports.jsxs("div", {
+                                className: "flex gap-2",
+                                children: [jsxRuntimeExports.jsx("button", {
+                                    type: "button",
+                                    className: `p-2 rounded-full transition-all border-none cursor-pointer flex items-center ${stockFilterTab !== "all" ? "bg-primary/10 text-primary" : "hover:bg-surface-container-low bg-transparent text-on-surface-variant"}`,
+                                    title: "Toggle Filter View",
+                                    onClick: () => setStockFilterTab(stockFilterTab === "low_performing" ? "all" : "low_performing"),
+                                    children: jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined",
+                                        children: "filter_list"
+                                    })
+                                }), jsxRuntimeExports.jsx("button", {
+                                    type: "button",
+                                    className: `p-2 rounded-full transition-all border-none cursor-pointer flex items-center ${stockSearchQuery ? "bg-primary/10 text-primary" : "hover:bg-surface-container-low bg-transparent text-on-surface-variant"}`,
+                                    title: "Search Holdings",
+                                    onClick: () => {
+                                        const el = document.getElementById("stock-portfolio-search-input");
+                                        if (el) el.focus();
+                                    },
+                                    children: jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined",
+                                        children: "search"
+                                    })
+                                })]
+                            })]
                         }), jsxRuntimeExports.jsxs("div", {
-                            className: "flex gap-2",
-                            children: [jsxRuntimeExports.jsx("button", {
-                                type: "button",
-                                className: "p-2 hover:bg-surface-container-low rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center",
-                                children: jsxRuntimeExports.jsx("span", {
-                                    className: "material-symbols-outlined text-on-surface-variant",
-                                    children: "filter_list"
-                                })
-                            }), jsxRuntimeExports.jsx("button", {
-                                type: "button",
-                                className: "p-2 hover:bg-surface-container-low rounded-full transition-all border-none bg-transparent cursor-pointer flex items-center",
-                                children: jsxRuntimeExports.jsx("span", {
-                                    className: "material-symbols-outlined text-on-surface-variant",
+                            className: "flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-solid border-outline-variant/10",
+                            children: [jsxRuntimeExports.jsxs("div", {
+                                className: "flex items-center gap-1.5 p-1 bg-surface-container rounded-lg",
+                                children: [jsxRuntimeExports.jsxs("button", {
+                                    type: "button",
+                                    className: `px-3 py-1 text-label-sm font-semibold rounded-md transition-all border-none cursor-pointer ${stockFilterTab === "all" ? "bg-surface-container-lowest text-primary shadow-xs" : "bg-transparent text-on-surface-variant hover:text-primary"}`,
+                                    onClick: () => setStockFilterTab("all"),
+                                    children: ["All (", i.length, ")"]
+                                }), jsxRuntimeExports.jsxs("button", {
+                                    type: "button",
+                                    className: `px-3 py-1 text-label-sm font-semibold rounded-md transition-all border-none cursor-pointer ${stockFilterTab === "gainers" ? "bg-surface-container-lowest text-growth-indicator shadow-xs" : "bg-transparent text-on-surface-variant hover:text-growth-indicator"}`,
+                                    onClick: () => setStockFilterTab("gainers"),
+                                    children: ["Gainers (", gainersStocks.length, ")"]
+                                }), jsxRuntimeExports.jsxs("button", {
+                                    type: "button",
+                                    className: `px-3 py-1 text-label-sm font-semibold rounded-md transition-all border-none cursor-pointer flex items-center gap-1 ${stockFilterTab === "low_performing" ? "bg-loss-indicator/15 text-loss-indicator font-bold shadow-xs border border-solid border-loss-indicator/30" : "bg-transparent text-on-surface-variant hover:text-loss-indicator"}`,
+                                    onClick: () => setStockFilterTab("low_performing"),
+                                    children: [jsxRuntimeExports.jsx("span", {
+                                        className: "w-2 h-2 rounded-full bg-loss-indicator inline-block"
+                                    }), "Low Performing (", lowPerformingStocks.length, ")"]
+                                })]
+                            }), jsxRuntimeExports.jsxs("div", {
+                                className: "relative flex-1 min-w-[160px] max-w-[240px]",
+                                children: [jsxRuntimeExports.jsx("input", {
+                                    id: "stock-portfolio-search-input",
+                                    type: "text",
+                                    placeholder: "Search symbol or company...",
+                                    value: stockSearchQuery,
+                                    onChange: (e) => setStockSearchQuery(e.target.value),
+                                    className: "w-full pl-8 pr-7 py-1.5 text-label-sm bg-surface-container-low border border-solid border-outline-variant/30 rounded-lg text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
+                                }), jsxRuntimeExports.jsx("span", {
+                                    className: "material-symbols-outlined text-[16px] text-outline absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none",
                                     children: "search"
-                                })
+                                }), stockSearchQuery && jsxRuntimeExports.jsx("button", {
+                                    type: "button",
+                                    onClick: () => setStockSearchQuery(""),
+                                    className: "absolute right-2 top-1/2 -translate-y-1/2 p-0.5 bg-transparent border-none text-outline hover:text-on-surface cursor-pointer flex items-center",
+                                    children: jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined text-[14px]",
+                                        children: "close"
+                                    })
+                                })]
                             })]
                         })]
                     }), jsxRuntimeExports.jsx("div", {
                         className: "p-4 max-h-[540px] overflow-y-auto overflow-x-auto custom-scrollbar",
-                        children: jsxRuntimeExports.jsx("div", {
+                        children: displayedStocks.length === 0 ? jsxRuntimeExports.jsxs("div", {
+                            className: "p-8 text-center text-on-surface-variant flex flex-col items-center justify-center gap-2",
+                            children: [jsxRuntimeExports.jsx("span", {
+                                className: "material-symbols-outlined text-[36px] text-outline",
+                                children: stockFilterTab === "low_performing" ? "verified" : "search_off"
+                            }), jsxRuntimeExports.jsx("p", {
+                                className: "font-label-md m-0 font-medium",
+                                children: stockFilterTab === "low_performing"
+                                    ? "Great news! You have 0 low-performing / loss-making stocks in your portfolio."
+                                    : "No matching stocks found for current filter or search criteria."
+                            }), stockFilterTab !== "all" && jsxRuntimeExports.jsx("button", {
+                                type: "button",
+                                onClick: () => { setStockFilterTab("all"); setStockSearchQuery(""); },
+                                className: "text-label-sm text-primary hover:underline bg-transparent border-none cursor-pointer mt-1 font-bold",
+                                children: "Clear Filters & View All Stocks"
+                            })]
+                        }) : jsxRuntimeExports.jsx("div", {
                             className: "space-y-4 min-w-[620px] pr-2",
-                            children: i.map((vt, It) => {
+                            children: displayedStocks.map((vt, It) => {
                                 const Jt = Ct(vt),
                                     sr = Jt.unrealizedPL >= 0,
                                     Vt = ["bg-primary-container/20 text-primary", "bg-secondary-container/20 text-secondary", "bg-tertiary-container/20 text-tertiary"];
                                 return jsxRuntimeExports.jsxs("div", {
-                                    className: "ledger-row flex flex-col md:flex-row md:items-center justify-between p-5 rounded-xl bg-surface border border-solid border-outline-variant/20 hover:border-primary/40 hover:bg-surface-container-low transition-all gap-4 group",
+                                    className: `ledger-row flex flex-col md:flex-row md:items-center justify-between p-5 rounded-xl bg-surface border border-solid ${!sr ? "border-loss-indicator/30 bg-loss-indicator/[0.02]" : "border-outline-variant/20"} hover:border-primary/40 hover:bg-surface-container-low transition-all gap-4 group`,
                                     children: [jsxRuntimeExports.jsxs("div", {
                                         className: "flex items-center gap-4 w-full md:w-[240px] md:min-w-[240px] flex-shrink-0",
                                         children: [jsxRuntimeExports.jsx("div", {
-                                            className: `w-12 h-12 rounded-lg flex items-center justify-center font-bold text-lg ${Vt[It%Vt.length]}`,
+                                            className: `w-12 h-12 rounded-lg flex items-center justify-center font-bold text-lg ${!sr ? "bg-loss-indicator/10 text-loss-indicator" : Vt[It%Vt.length]}`,
                                             children: vt.symbol.slice(0, 2).toUpperCase()
                                         }), jsxRuntimeExports.jsxs("div", {
                                             className: "overflow-hidden w-full",
-                                            children: [jsxRuntimeExports.jsx("div", {
-                                                className: "font-bold text-label-md text-primary",
-                                                children: vt.symbol
+                                            children: [jsxRuntimeExports.jsxs("div", {
+                                                className: "flex items-center gap-2",
+                                                children: [jsxRuntimeExports.jsx("span", {
+                                                    className: "font-bold text-label-md text-primary",
+                                                    children: vt.symbol
+                                                }), !sr && jsxRuntimeExports.jsx("span", {
+                                                    className: "px-1.5 py-0.5 text-[10px] font-bold rounded bg-loss-indicator/15 text-loss-indicator uppercase tracking-wider",
+                                                    children: "Loss"
+                                                })]
                                             }), jsxRuntimeExports.jsx("div", {
                                                 className: "text-caption-xs text-outline uppercase tracking-wider truncate max-w-[150px]",
                                                 children: vt.companyName
@@ -3157,7 +3224,7 @@ export const StocksSection = ({
                                             }), jsxRuntimeExports.jsxs("div", {
                                                 className: "font-numeric-data text-label-md font-medium",
                                                 children: [fmtCurr(vt.avgCost, !0), " / ", jsxRuntimeExports.jsx("span", {
-                                                    className: "text-growth-indicator font-bold",
+                                                    className: `${sr ? "text-growth-indicator font-bold" : "text-loss-indicator font-bold"}`,
                                                     children: fmtCurr(vt.cmp, !0)
                                                 })]
                                             })]
@@ -3196,14 +3263,326 @@ export const StocksSection = ({
                             })
                         })
                     }), jsxRuntimeExports.jsx("div", {
-                        className: "p-4 bg-surface-container-low text-center border-t border-solid border-outline-variant/20",
-                        children: jsxRuntimeExports.jsxs("button", {
+                        className: "p-4 bg-surface-container-low text-center border-t border-solid border-outline-variant/20 flex items-center justify-between px-6",
+                        children: [jsxRuntimeExports.jsxs("span", {
+                            className: "text-caption-xs text-outline font-medium",
+                            children: ["Showing ", displayedStocks.length, " of ", i.length, " positions"]
+                        }), stockFilterTab !== "all" && jsxRuntimeExports.jsx("button", {
                             type: "button",
+                            onClick: () => setStockFilterTab("all"),
                             className: "font-label-md text-label-md text-primary font-bold hover:underline border-none bg-transparent cursor-pointer",
-                            children: ["View All ", i.length, " Positions"]
-                        })
+                            children: "View All Positions"
+                        })]
                     })]
-            })
+                }),
+                /* Low-Performing Stocks & Risk Drag Intelligence Card */
+                jsxRuntimeExports.jsxs("section", {
+                    className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 overflow-hidden",
+                    children: [
+                        jsxRuntimeExports.jsxs("div", {
+                            className: "p-6 border-b border-solid border-outline-variant/20 flex justify-between items-center bg-surface-container-low/40",
+                            children: [
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "flex items-center gap-3",
+                                    children: [
+                                        jsxRuntimeExports.jsx("div", {
+                                            className: `w-9 h-9 rounded-lg flex items-center justify-center ${lowPerformingStocks.length > 0 ? "bg-loss-indicator/15 text-loss-indicator" : "bg-growth-indicator/15 text-growth-indicator"}`,
+                                            children: jsxRuntimeExports.jsx("span", {
+                                                className: "material-symbols-outlined text-[20px]",
+                                                children: lowPerformingStocks.length > 0 ? "trending_down" : "verified_user"
+                                            })
+                                        }),
+                                        jsxRuntimeExports.jsxs("div", {
+                                            children: [
+                                                jsxRuntimeExports.jsx("h2", {
+                                                    className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
+                                                    children: "LOW PERFORMING STOCKS ANALYSIS"
+                                                }),
+                                                jsxRuntimeExports.jsx("p", {
+                                                    className: "text-caption-xs text-outline m-0 mt-0.5",
+                                                    children: "Tactical performance drag & risk monitoring"
+                                                })
+                                            ]
+                                        })
+                                    ]
+                                }),
+                                jsxRuntimeExports.jsx("span", {
+                                    className: `px-2.5 py-1 rounded-full text-caption-xs font-bold uppercase tracking-wider ${
+                                        lowPerformingStocks.length > 0
+                                            ? "bg-loss-indicator/15 text-loss-indicator border border-solid border-loss-indicator/30"
+                                            : "bg-growth-indicator/15 text-growth-indicator border border-solid border-growth-indicator/30"
+                                    }`,
+                                    children: lowPerformingStocks.length > 0 
+                                        ? `${lowPerformingStocks.length} Holding${lowPerformingStocks.length > 1 ? "s" : ""} in Loss` 
+                                        : "0 Loss Holdings"
+                                })
+                            ]
+                        }),
+                        jsxRuntimeExports.jsxs("div", {
+                            className: "p-6 space-y-6",
+                            children: [
+                                /* Summary metrics tiles */
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "grid grid-cols-1 sm:grid-cols-3 gap-3",
+                                    children: [
+                                        jsxRuntimeExports.jsxs("div", {
+                                            className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                            children: [
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-caption-xs uppercase tracking-widest text-outline",
+                                                    children: "Total Loss Drag"
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: `text-title-md font-bold font-numeric-data ${lowPerformingStocks.length > 0 ? "text-loss-indicator" : "text-growth-indicator"}`,
+                                                    children: lowPerformingStocks.length > 0 ? formatPL(totalLossDrag) : "₹0"
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-[11px] text-on-surface-variant",
+                                                    children: lowPerformingStocks.length > 0 ? "Unrealized capital loss" : "No capital loss drag"
+                                                })
+                                            ]
+                                        }),
+                                        jsxRuntimeExports.jsxs("div", {
+                                            className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                            children: [
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-caption-xs uppercase tracking-widest text-outline",
+                                                    children: "Capital in Loss"
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-title-md font-bold font-numeric-data text-primary",
+                                                    children: fmtCurr(totalCapitalAtLoss)
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-[11px] text-on-surface-variant",
+                                                    children: totalCapitalAtLoss > 0 && i.reduce((sum, s) => sum + Ct(s).valueAtCost, 0) > 0
+                                                        ? `${((totalCapitalAtLoss / i.reduce((sum, s) => sum + Ct(s).valueAtCost, 0)) * 100).toFixed(1)}% of total equity cost`
+                                                        : "0% of equity capital"
+                                                })
+                                            ]
+                                        }),
+                                        jsxRuntimeExports.jsxs("div", {
+                                            className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                            children: [
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-caption-xs uppercase tracking-widest text-outline",
+                                                    children: "Avg Drawdown / Drop"
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: `text-title-md font-bold font-numeric-data ${lowPerformingStocks.length > 0 ? "text-loss-indicator" : "text-growth-indicator"}`,
+                                                    children: lowPerformingStocks.length > 0 ? `${avgLossDrop.toFixed(1)}%` : "0.0%"
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-[11px] text-on-surface-variant",
+                                                    children: lowPerformingStocks.length > 0 ? "Weighted loss on cost" : "All positions in green"
+                                                })
+                                            ]
+                                        })
+                                    ]
+                                }),
+
+                                /* Positions breakdown or clean state */
+                                lowPerformingStocks.length > 0 ? (
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "space-y-3",
+                                        children: [
+                                            jsxRuntimeExports.jsx("span", {
+                                                className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline block",
+                                                children: "Underperforming Positions & Tactical Recommendations"
+                                            }),
+                                            jsxRuntimeExports.jsx("div", {
+                                                className: "space-y-3",
+                                                children: lowPerformingStocks.map((stock) => {
+                                                    const lossVal = stock.unrealizedPL;
+                                                    const lossPct = stock.unrealizedPLPct;
+                                                    const holdingPeriod = stock.years ? `${stock.years.toFixed(1)} yrs` : "Recent";
+                                                    
+                                                    // Determine tactical suggestion
+                                                    let suggestion = {
+                                                        badge: "Review Stop-Loss",
+                                                        icon: "shield_with_heart",
+                                                        color: "text-amber-600 bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800",
+                                                        text: "Position trading below cost. Evaluate fundamentals or adjust trailing stop-loss."
+                                                    };
+                                                    if (lossPct <= -20) {
+                                                        suggestion = {
+                                                            badge: "Deep Drawdown Alert",
+                                                            icon: "emergency_home",
+                                                            color: "text-rose-700 bg-rose-50 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800",
+                                                            text: "Stock down >20% from purchase cost. Check sector headwinds or corporate earnings."
+                                                        };
+                                                    } else if (stock.years >= 1.5) {
+                                                        suggestion = {
+                                                            badge: "Opportunity Cost Drag",
+                                                            icon: "hourglass_bottom",
+                                                            color: "text-orange-700 bg-orange-50 border-orange-200 dark:bg-orange-950/40 dark:text-orange-400 dark:border-orange-800",
+                                                            text: `Held for ${holdingPeriod} with negative return. Consider reallocating to higher-momentum equities.`
+                                                        };
+                                                    } else if (stock.years < 1) {
+                                                        suggestion = {
+                                                            badge: "Tax Loss Harvesting",
+                                                            icon: "receipt_long",
+                                                            color: "text-blue-700 bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 dark:border-blue-800",
+                                                            text: "Short-term loss can be booked to offset short-term capital gains (STCG) on winning trades."
+                                                        };
+                                                    }
+
+                                                    return jsxRuntimeExports.jsxs("div", {
+                                                        className: "p-4 rounded-xl bg-surface border border-solid border-loss-indicator/25 hover:border-loss-indicator transition-all space-y-3",
+                                                        children: [
+                                                            jsxRuntimeExports.jsxs("div", {
+                                                                className: "flex flex-wrap items-center justify-between gap-2",
+                                                                children: [
+                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                        className: "flex items-center gap-3",
+                                                                        children: [
+                                                                            jsxRuntimeExports.jsx("div", {
+                                                                                className: "w-10 h-10 rounded-lg bg-loss-indicator/15 text-loss-indicator font-bold text-sm flex items-center justify-center",
+                                                                                children: stock.symbol.slice(0, 2).toUpperCase()
+                                                                            }),
+                                                                            jsxRuntimeExports.jsxs("div", {
+                                                                                children: [
+                                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                                        className: "flex items-center gap-2",
+                                                                                        children: [
+                                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                                className: "font-bold text-label-md text-primary",
+                                                                                                children: stock.symbol
+                                                                                            }),
+                                                                                            jsxRuntimeExports.jsxs("span", {
+                                                                                                className: "px-2 py-0.5 rounded text-[10px] font-bold bg-loss-indicator text-white",
+                                                                                                children: [lossPct.toFixed(1), "%"]
+                                                                                            })
+                                                                                        ]
+                                                                                    }),
+                                                                                    jsxRuntimeExports.jsx("div", {
+                                                                                        className: "text-caption-xs text-outline uppercase tracking-wider truncate max-w-[180px]",
+                                                                                        children: stock.companyName
+                                                                                    })
+                                                                                ]
+                                                                            })
+                                                                        ]
+                                                                    }),
+                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                        className: "text-right",
+                                                                        children: [
+                                                                            jsxRuntimeExports.jsx("div", {
+                                                                                className: "text-label-md font-bold font-numeric-data text-loss-indicator",
+                                                                                children: formatPL(lossVal)
+                                                                            }),
+                                                                            jsxRuntimeExports.jsxs("div", {
+                                                                                className: "text-[11px] text-outline font-numeric-data",
+                                                                                children: ["Cost ", fmtCurr(stock.avgCost, !0), " • CMP ", fmtCurr(stock.cmp, !0)]
+                                                                            })
+                                                                        ]
+                                                                    })
+                                                                ]
+                                                            }),
+                                                            jsxRuntimeExports.jsxs("div", {
+                                                                className: `p-2.5 rounded-lg border border-solid text-xs flex items-start gap-2 ${suggestion.color}`,
+                                                                children: [
+                                                                    jsxRuntimeExports.jsx("span", {
+                                                                        className: "material-symbols-outlined text-[16px] flex-shrink-0 mt-0.5",
+                                                                        children: suggestion.icon
+                                                                    }),
+                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                        className: "flex-1",
+                                                                        children: [
+                                                                            jsxRuntimeExports.jsxs("span", {
+                                                                                className: "font-bold uppercase tracking-wider text-[10px] block",
+                                                                                children: [suggestion.badge, " (Holding: ", holdingPeriod, ")"]
+                                                                            }),
+                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                className: "leading-snug block mt-0.5 text-[11px]",
+                                                                                children: suggestion.text
+                                                                            })
+                                                                        ]
+                                                                    })
+                                                                ]
+                                                            })
+                                                        ]
+                                                    }, stock.id);
+                                                })
+                                            })
+                                        ]
+                                    })
+                                ) : (
+                                    jsxRuntimeExports.jsxs("div", {
+                                        className: "space-y-4",
+                                        children: [
+                                            jsxRuntimeExports.jsxs("div", {
+                                                className: "p-4 rounded-xl bg-growth-indicator/10 border border-solid border-growth-indicator/30 flex items-center gap-3",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("span", {
+                                                        className: "material-symbols-outlined text-growth-indicator text-[28px]",
+                                                        children: "verified"
+                                                    }),
+                                                    jsxRuntimeExports.jsxs("div", {
+                                                        children: [
+                                                            jsxRuntimeExports.jsx("div", {
+                                                                className: "font-bold text-label-md text-growth-indicator",
+                                                                children: "100% of Equity Holdings are Profitable"
+                                                            }),
+                                                            jsxRuntimeExports.jsx("div", {
+                                                                className: "text-caption-xs text-on-surface-variant mt-0.5",
+                                                                children: "No holdings are currently in unrealized loss. Below are your lowest-CAGR positions for ongoing monitoring."
+                                                            })
+                                                        ]
+                                                    })
+                                                ]
+                                            }),
+                                            lowestCagrStocks.length > 0 && jsxRuntimeExports.jsxs("div", {
+                                                className: "space-y-2",
+                                                children: [
+                                                    jsxRuntimeExports.jsx("span", {
+                                                        className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline block",
+                                                        children: "Lowest CAGR Holdings (Watchlist)"
+                                                    }),
+                                                    jsxRuntimeExports.jsx("div", {
+                                                        className: "space-y-2",
+                                                        children: lowestCagrStocks.map((stock) => (
+                                                            jsxRuntimeExports.jsxs("div", {
+                                                                className: "p-3 rounded-lg bg-surface border border-solid border-outline-variant/20 flex items-center justify-between",
+                                                                children: [
+                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                        className: "flex items-center gap-2.5",
+                                                                        children: [
+                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                className: "font-bold text-label-sm text-primary",
+                                                                                children: stock.symbol
+                                                                            }),
+                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                className: "text-caption-xs text-outline",
+                                                                                children: stock.companyName
+                                                                            })
+                                                                        ]
+                                                                    }),
+                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                        className: "text-right flex items-center gap-3",
+                                                                        children: [
+                                                                            jsxRuntimeExports.jsxs("div", {
+                                                                                className: "text-caption-xs text-outline font-numeric-data",
+                                                                                children: [stock.years ? `${stock.years.toFixed(1)} yrs` : "-", " held"]
+                                                                            }),
+                                                                            jsxRuntimeExports.jsxs("div", {
+                                                                                className: "px-2 py-0.5 rounded text-caption-xs font-bold bg-surface-container font-numeric-data text-primary",
+                                                                                children: [stock.cagr ? `${stock.cagr.toFixed(1)}%` : "0%", " CAGR"]
+                                                                            })
+                                                                        ]
+                                                                    })
+                                                                ]
+                                                            }, stock.id)
+                                                        ))
+                                                    })
+                                                ]
+                                            })
+                                        ]
+                                    })
+                                )
+                            ]
+                        })
+                    ]
+                })]
             }), jsxRuntimeExports.jsxs("aside", {
                 className: "space-y-8",
                 children: [jsxRuntimeExports.jsxs("section", {
@@ -3293,11 +3672,10 @@ export const StocksSection = ({
                             }), jsxRuntimeExports.jsx("p", {
                                 className: "text-caption-xs text-outline leading-relaxed mt-1 m-0",
                                 children: (() => {
-                                    const isDefault8 = i.length === 8 && i.every(s => ['RELIANCE','HDFCBANK','INFY','TCS','WIPRO','ASIANPAINT','BAJFINANCE','ITC'].includes(s.symbol.toUpperCase()));
-                                    if (isDefault8) {
-                                        return "IT sector accounts for 31.7% of portfolio. Financial Services at 26.7%. Consider diversifying into Healthcare or Industrials.";
-                                    }
-                                    return `IT sector accounts for ${itPct.toFixed(1)}% of portfolio. Financial Services at ${finPct.toFixed(1)}%. Consider diversifying into Healthcare or Industrials.`;
+                                    if (Ht.length === 0) return "";
+                                    const top = Ht[0];
+                                    const sec = Ht[1];
+                                    return `${top.name} sector accounts for ${top.pct.toFixed(1)}% of portfolio.${sec ? ` ${sec.name} at ${sec.pct.toFixed(1)}%.` : ''} Consider diversifying into other sectors.`;
                                 })()
                             })]
                         })]
@@ -4020,6 +4398,23 @@ export const StocksSection = ({
             msg: "Delete this stock position?",
             onConfirm: () => Sr(g),
             onCancel: () => b(null)
+        }), jsxRuntimeExports.jsx(ImportConfirmModal, {
+            isOpen: !!pendingImport,
+            onClose: () => setPendingImport(null),
+            onConfirm: handleConfirmImportAllocation,
+            assetLabel: "Stocks",
+            assetType: "stocks",
+            existingCount: pendingImport?.existingCount || 0,
+            importedItems: pendingImport?.importedItems || [],
+            fileName: pendingImport?.fileName || "",
+            owners: e
+        }), jsxRuntimeExports.jsx(StockMergeModal, {
+            isOpen: !!stockMergeData,
+            onClose: () => setStockMergeData(null),
+            mergesNeeded: stockMergeData?.mergesNeeded || [],
+            itemsToInsert: stockMergeData?.itemsToInsert || [],
+            brokerFormatLabel: stockMergeData?.brokerFormatLabel || '',
+            onConfirm: handleConfirmStockMerge
         })]
     })
 };
@@ -5498,7 +5893,7 @@ export const MFSection = ({
 }) => {
     const [i, a] = useState(() => {
         return DB.get("retirals") || [];
-    }), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
+    }), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), [pendingImport, setPendingImport] = useState(null), j = {
         owner_id: "",
         category: "EPF",
         trustEpfo: "",
@@ -5655,42 +6050,24 @@ export const MFSection = ({
                     const workbook = XLSX.read(data, { type: 'array' });
                     const firstSheetName = workbook.SheetNames[0];
                     const worksheet = workbook.Sheets[firstSheetName];
-                    const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                    const objectRows = extractSheetRows(worksheet);
 
-                    if (json.length <= 1) {
-                        s("Excel sheet is empty", "error");
+                    const validation = validateImportFile(objectRows, 'retirals');
+                    if (!validation.valid) {
+                        s(validation.error, "error");
                         return;
                     }
+                    if (validation.unrecognizedColumns.length > 0) {
+                        s(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
+                    }
 
-                    const headers = json[0].map(h => String(h || '').trim().toLowerCase());
-                    const getColIdx = (queries) => {
-                        return headers.findIndex(h => queries.some(q => h.includes(q)));
-                    };
-
-                    const colMap = {
-                        category: getColIdx(["type", "category"]),
-                        trustEpfo: getColIdx(["asset", "trust", "provider", "name"]),
-                        currentAmount: getColIdx(["corpus", "current amount", "balance", "amount"]),
-                        roi: getColIdx(["rate", "roi", "interest"]),
-                        owner_id: getColIdx(["owner", "holder"]),
-                        monthlyContribution: getColIdx(["monthly contribution", "monthly_contribution", "contribution"])
-                    };
-
-                    for (let rowIdx = 1; rowIdx < json.length; rowIdx++) {
-                        const row = json[rowIdx];
-                        if (!row || row.length === 0) continue;
-
-                        const getVal = (field, fallbackIndex) => {
-                            const idx = colMap[field] !== -1 ? colMap[field] : fallbackIndex;
-                            return row[idx] !== undefined ? String(row[idx]).trim() : '';
-                        };
-
-                        const catRaw = getVal('category', 1);
-                        const trustRaw = getVal('trustEpfo', 0);
-                        const corpusRaw = getVal('currentAmount', 3);
-                        const rateRaw = getVal('roi', 5);
-                        const ownerRaw = getVal('owner_id', 2);
-                        const contribRaw = getVal('monthlyContribution', 4);
+                    importedItems = objectRows.map((r, index) => {
+                        const trustRaw = getImportRowVal(r, 'Asset Name', 'retirals');
+                        const catRaw = getImportRowVal(r, 'Asset Type', 'retirals');
+                        const ownerRaw = getImportRowVal(r, 'Owner', 'retirals');
+                        const corpusRaw = getImportRowVal(r, 'Corpus Amount', 'retirals');
+                        const contribRaw = getImportRowVal(r, 'Monthly Contribution', 'retirals');
+                        const rateRaw = getImportRowVal(r, 'Interest Rate', 'retirals');
 
                         const category = catRaw || "EPF";
                         const trustEpfo = trustRaw || `${category} Account`;
@@ -5699,8 +6076,8 @@ export const MFSection = ({
                         const monthlyContribution = Number(String(contribRaw).replace(/[^0-9.]/g, '')) || 0;
 
                         let roi = 0;
-                        if (rateRaw !== '') {
-                            const match = rateRaw.match(/[\d.]+/);
+                        if (rateRaw !== '' && rateRaw !== undefined && rateRaw !== null) {
+                            const match = String(rateRaw).match(/[\d.]+/);
                             if (match) {
                                 roi = Number(match[0]) || 0;
                                 if (roi > 0 && roi < 1) {
@@ -5709,7 +6086,7 @@ export const MFSection = ({
                             }
                         }
 
-                        importedItems.push({
+                        return {
                             id: genId(),
                             category,
                             trustEpfo,
@@ -5718,8 +6095,8 @@ export const MFSection = ({
                             owner_id,
                             monthlyContribution,
                             monthly_contribution: monthlyContribution
-                        });
-                    }
+                        };
+                    });
                 } else {
                     const text = new TextDecoder().decode(ev.target.result);
                     const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
@@ -5798,16 +6175,36 @@ export const MFSection = ({
                     return;
                 }
 
-                const updated = [...i, ...importedItems];
-                DB.set("retirals", updated);
-                a(updated);
-                s(`Successfully imported ${importedItems.length} retiral records!`, "success")
+                setPendingImport({
+                    fileName: file.name,
+                    importedItems: importedItems,
+                    existingCount: i.length
+                });
             } catch (err) {
-                s("Error parsing file: " + err.message, "error")
+                s("Error parsing file: " + err.message, "error");
             }
         };
         reader.readAsArrayBuffer(file);
-        event.target.value = ""
+        event.target.value = "";
+    };
+
+    const handleConfirmImportAllocation = (result) => {
+        if (!pendingImport) return;
+        const targetOwnerId = result?.selectedOwnerId || e[0]?.id || "";
+        const importMode = result?.importMode || (i.length > 0 ? 'append' : 'replace');
+        const targetOwnerName = result?.selectedOwner?.name || e[0]?.name || "Family Member";
+
+        const allocatedItems = pendingImport.importedItems.map(item => ({
+            ...item,
+            owner_id: targetOwnerId
+        }));
+
+        const finalData = importMode === 'replace' ? allocatedItems : [...i, ...allocatedItems];
+        DB.set("retirals", finalData);
+        a(finalData);
+        setPendingImport(null);
+        const totalCorpus = allocatedItems.reduce((sum, item) => sum + (Number(item.currentAmount) || 0), 0);
+        s(`Allocated ${allocatedItems.length} Retirals accounts (₹${Math.round(totalCorpus).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
     };
     const fmtIndian = (v) => "₹" + Math.round(Number(v || 0)).toLocaleString("en-IN");
 
@@ -6356,6 +6753,18 @@ export const MFSection = ({
             msg: "Delete this retiral?",
             onConfirm: () => nt(g),
             onCancel: () => b(null)
+        }),
+        pendingImport && jsxRuntimeExports.jsx(ImportConfirmModal, {
+            isOpen: !!pendingImport,
+            onClose: () => setPendingImport(null),
+            onConfirm: handleConfirmImportAllocation,
+            pageName: "Retirement Benefits",
+            assetLabel: "Retirement Benefits",
+            assetType: "retirals",
+            fileName: pendingImport?.fileName,
+            existingCount: pendingImport?.existingCount || 0,
+            importedItems: pendingImport?.importedItems || [],
+            owners: e
         })
     ]
     })

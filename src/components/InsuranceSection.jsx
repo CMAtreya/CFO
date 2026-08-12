@@ -3,6 +3,8 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Utility for dynamic owner avatar matching
 const getOwnerAvatar = (ownerNameStr) => {
@@ -312,6 +314,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
   });
 
   const [showModal, setShowModal] = useState(false);
+  const [pendingImport, setPendingImport] = useState(null);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -438,21 +441,25 @@ export default function InsuranceSection({ owners = [], showToast }) {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary', cellDates: true, raw: false });
+        const data = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(data, { type: 'array', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
-        const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+        const rows = extractSheetRows(ws);
 
-        if (!rows.length) {
-          if (showToast) showToast('No records found in import file', 'error');
+        const validation = validateImportFile(rows, 'insurance');
+        if (!validation.valid) {
+          if (showToast) showToast(validation.error, 'error');
           return;
+        }
+        if (validation.unrecognizedColumns.length > 0) {
+          if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
         const imported = rows.map((r, index) => {
-          const name = r['Policy Name'] || r['Policy'] || r['name'] || `Insurance Policy #${index + 1}`;
-          const insurer = r['Insurer'] || r['Company'] || r['insurer'] || 'LIC';
-          const typeRaw = String(r['Type'] || r['Policy Type'] || r['type'] || 'Term Life');
+          const name = getImportRowVal(r, 'Policy Name', 'insurance') || `Insurance Policy #${index + 1}`;
+          const insurer = getImportRowVal(r, 'Insurer', 'insurance') || 'LIC';
+          const typeRaw = String(getImportRowVal(r, 'Policy Type', 'insurance') || 'Term Life');
           
           let type = 'Term Life';
           const tLower = typeRaw.toLowerCase();
@@ -463,14 +470,17 @@ export default function InsuranceSection({ owners = [], showToast }) {
           else if (tLower.includes('critical')) type = 'Critical Illness';
           else if (tLower.includes('prop') || tLower.includes('home')) type = 'Property Insurance';
 
-          const sumAssured = parseRawNumber(r['Sum Assured (₹)'] || r['Sum Assured'] || r['sumAssured'] || 0);
-          const premium = parseRawNumber(r['Premium (₹)'] || r['Annual Premium'] || r['premium'] || 0);
-          const maturityValue = parseRawNumber(r['Maturity Value (₹)'] || r['maturityValue'] || 0);
+          const sumAssured = parseRawNumber(getImportRowVal(r, 'Sum Assured', 'insurance') || 0);
+          const premium = parseRawNumber(getImportRowVal(r, 'Premium Amount', 'insurance') || 0);
+          const maturityValue = parseRawNumber(getImportRowVal(r, 'Maturity Value', 'insurance') || 0);
 
-          const startDateStr = String(r['Start Date'] || today());
-          const endDateStr = String(r['Maturity Date'] || r['endDate'] || '2045-12-31');
+          const rawStart = getImportRowVal(r, 'Policy Start Date', 'insurance');
+          const startDateStr = parseExcelDate(rawStart, today());
 
-          const ownerCode = r['Owner'] || r['owner'] || r['Insured Person'];
+          const rawEnd = getImportRowVal(r, 'Maturity Date', 'insurance');
+          const endDateStr = parseExcelDate(rawEnd, '2045-12-31');
+
+          const ownerCode = getImportRowVal(r, 'Owner', 'insurance');
           let matchedOwnerId = primaryOwnerObj.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
@@ -485,26 +495,51 @@ export default function InsuranceSection({ owners = [], showToast }) {
             owner_id: matchedOwnerId,
             sumAssured,
             premium,
-            premiumFreq: r['Frequency'] || 'Annual',
+            premiumFreq: getImportRowVal(r, 'Premium Frequency', 'insurance') || 'Annual',
             startDate: startDateStr,
             endDate: endDateStr,
             maturityValue,
-            nominee: r['Nominee'] || '',
-            status: r['Status'] || 'Active',
-            notes: r['Notes'] || ''
+            nominee: getImportRowVal(r, 'Nominee', 'insurance') || '',
+            status: getImportRowVal(r, 'Status', 'insurance') || 'Active',
+            notes: getImportRowVal(r, 'Notes', 'insurance') || ''
           };
         });
 
-        const merged = [...imported, ...data.filter(d => !imported.some(ipol => ipol.name.toLowerCase() === d.name.toLowerCase()))];
-        saveToDb(merged);
-        if (showToast) showToast(`Successfully imported ${imported.length} Insurance policies!`, 'success');
+        if (imported.length === 0) {
+          if (showToast) showToast("No valid records found in file", "error");
+          return;
+        }
+
+        setPendingImport({
+          fileName: file.name,
+          importedItems: imported,
+          existingCount: data.length
+        });
       } catch (err) {
         console.error('Insurance Import error:', err);
         if (showToast) showToast('Error parsing file. Please check format.', 'error');
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
     e.target.value = '';
+  };
+
+  const handleConfirmImportAllocation = (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
+    saveToDb(finalData);
+    setPendingImport(null);
+    const totalCover = allocatedItems.reduce((sum, item) => sum + (Number(item.sumAssured) || 0), 0);
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Insurance Policies (₹${Math.round(totalCover).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export CSV
@@ -1880,6 +1915,20 @@ export default function InsuranceSection({ owners = [], showToast }) {
           </div>
         </div>
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Insurance Policies"
+        assetLabel="Insurance Policies"
+        assetType="insurance"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

@@ -4,6 +4,8 @@ import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import * as XLSX from 'xlsx';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -61,6 +63,7 @@ const getOwnerBadgeStyle = (ownerNameStr) => {
 
 export default function BondsSection({ owners, showToast }) {
   const [data, setData] = useState([]);
+  const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -430,48 +433,16 @@ export default function BondsSection({ owners, showToast }) {
         const workbook = XLSX.read(dataArray, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
-        const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+        const objectRows = extractSheetRows(worksheet);
 
-        if (json.length <= 1) {
-          showToast("Import file is empty", "error");
+        const validation = validateImportFile(objectRows, 'bonds');
+        if (!validation.valid) {
+          showToast(validation.error, "error");
           return;
         }
-
-        const colMap = {
-          securityName: -1,
-          bondType: -1,
-          issuer: -1,
-          owner_id: -1,
-          valueAtCost: -1,
-          valueAtMarket: -1,
-          coupon: -1,
-          yield: -1,
-          maturityDate: -1
-        };
-
-        const headers = json[0].map(h => String(h || '').trim().toLowerCase());
-        
-        headers.forEach((header, idx) => {
-          if (header.includes('bond name') || header === 'name' || header === 'security' || header.includes('security name')) {
-            colMap.securityName = idx;
-          } else if (header.includes('category') || header.includes('type') || header.includes('bond type')) {
-            colMap.bondType = idx;
-          } else if (header === 'issuer' || header.includes('issuing')) {
-            colMap.issuer = idx;
-          } else if (header === 'owner' || header.includes('holder') || header.includes('family') || header.includes('owner id')) {
-            colMap.owner_id = idx;
-          } else if (header.includes('cost') || header.includes('purchase value') || header.includes('purchase price') || header.includes('invested')) {
-            colMap.valueAtCost = idx;
-          } else if (header.includes('market') || header.includes('current value') || header.includes('value at market')) {
-            colMap.valueAtMarket = idx;
-          } else if (header.includes('coupon')) {
-            colMap.coupon = idx;
-          } else if (header === 'yield' || header.includes('yield rate') || header.includes('yield (%)')) {
-            colMap.yield = idx;
-          } else if (header.includes('maturity')) {
-            colMap.maturityDate = idx;
-          }
-        });
+        if (validation.unrecognizedColumns.length > 0) {
+          showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
+        }
 
         const findOwnerId = (nameVal) => {
           if (!nameVal) return owners[0]?.id || "";
@@ -513,73 +484,69 @@ export default function BondsSection({ owners, showToast }) {
           return parseFloat(num.toFixed(4));
         };
 
-        const parseExcelDate = (val) => {
-          if (!val) return "";
-          if (typeof val === 'number') {
-            const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-            const y = date.getFullYear();
-            const m = String(date.getMonth() + 1).padStart(2, '0');
-            const d = String(date.getDate()).padStart(2, '0');
-            return `${y}-${m}-${d}`;
-          }
-          let str = String(val).trim();
-          return str;
-        };
-
-        const getVal = (row, field, fallbackIndex) => {
-          const colIdx = colMap[field] !== -1 ? colMap[field] : fallbackIndex;
-          return row[colIdx] !== undefined && row[colIdx] !== null ? row[colIdx] : '';
-        };
-
-        const importedBonds = [];
-        for (let i = 1; i < json.length; i++) {
-          const row = json[i];
-          if (!row || row.length === 0) continue;
-          
-          const rawSecurityName = getVal(row, 'securityName', 1);
-          if (!rawSecurityName) continue; // Skip empty rows
-
-          const rawCategory = getVal(row, 'bondType', 3);
-          const rawIssuer = getVal(row, 'issuer', 2);
-          const rawOwner = getVal(row, 'owner_id', 4);
-          const rawCost = getVal(row, 'valueAtCost', 7);
-          const rawMarket = getVal(row, 'valueAtMarket', 8);
-          const rawCoupon = getVal(row, 'coupon', 9);
-          const rawYield = getVal(row, 'yield', 10);
-          const rawMaturity = getVal(row, 'maturityDate', 11);
+        const importedBonds = objectRows.map((row, index) => {
+          const rawSecurityName = getImportRowVal(row, 'Bond Name', 'bonds') || `Bond #${index + 1}`;
+          const rawCategory = getImportRowVal(row, 'Category', 'bonds');
+          const rawIssuer = getImportRowVal(row, 'Issuer', 'bonds');
+          const rawOwner = getImportRowVal(row, 'Owner', 'bonds');
+          const rawCost = getImportRowVal(row, 'Purchase Value', 'bonds');
+          const rawMarket = getImportRowVal(row, 'Current Value', 'bonds');
+          const rawCoupon = getImportRowVal(row, 'Coupon Rate', 'bonds');
+          const rawYield = getImportRowVal(row, 'Yield', 'bonds');
+          const rawMaturity = getImportRowVal(row, 'Maturity Date', 'bonds');
 
           const costVal = Number(String(rawCost).replace(/[^0-9.]/g, '')) || 0;
           const marketVal = Number(String(rawMarket).replace(/[^0-9.]/g, '')) || costVal;
 
-          importedBonds.push({
+          return {
             id: genId(),
             securityName: String(rawSecurityName).trim(),
             bondType: mapBondType(rawCategory),
-            issuer: String(rawIssuer).trim(),
+            issuer: String(rawIssuer).trim() || 'Govt / Corporate',
             owner_id: findOwnerId(rawOwner),
             valueAtCost: costVal,
             valueAtMarket: marketVal,
             coupon: parseRate(rawCoupon),
             yield: parseRate(rawYield),
-            maturityDate: parseExcelDate(rawMaturity)
-          });
-        }
+            maturityDate: parseExcelDate(rawMaturity, "")
+          };
+        });
 
         if (importedBonds.length === 0) {
           showToast("No valid records found in file", "error");
           return;
         }
 
-        const updated = [...data, ...importedBonds];
-        DB.set("bonds", updated);
-        setData(updated);
-        showToast(`Successfully imported ${importedBonds.length} bonds!`, "success");
+        setPendingImport({
+          fileName: file.name,
+          importedItems: importedBonds,
+          existingCount: data.length
+        });
       } catch (err) {
         showToast("Error parsing file: " + err.message, "error");
       }
     };
     reader.readAsArrayBuffer(file);
     e.target.value = "";
+  };
+
+  const handleConfirmImportAllocation = async (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
+    await DB.set("bonds", finalData);
+    setData(finalData);
+    setPendingImport(null);
+    const totalMkt = allocatedItems.reduce((sum, item) => sum + (Number(item.valueAtMarket) || Number(item.valueAtCost) || 0), 0);
+    showToast(`Allocated ${allocatedItems.length} Bonds (₹${Math.round(totalMkt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
   };
 
   const openAddDrawer = () => {
@@ -718,7 +685,7 @@ export default function BondsSection({ owners, showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export Report
             </button>
-            
+
             <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Holdings
@@ -1589,6 +1556,20 @@ export default function BondsSection({ owners, showToast }) {
           onCancel={() => setConfirmDeleteId(null)}
         />
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Bonds"
+        assetLabel="Bonds"
+        assetType="bonds"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

@@ -182,7 +182,7 @@ export default function App() {
   }
 
   // Main App - All sections wired up
-  const commonProps = { owners, showToast };
+  const commonProps = { owners, showToast, onNavigateToSection: setActive, onNavigateToTab: setTopTab };
 
   const getBreadcrumb = () => {
     if (active === 'dashboard' && topTab === 'portfolio') {
@@ -355,6 +355,9 @@ export default function App() {
           onTopTabChange={(tab) => {
             setActive('dashboard');
             setTopTab(tab);
+          }}
+          onNavigateToSection={(section) => {
+            setActive(section);
           }}
           isElectron={isElectronApp}
           onLogout={async () => {

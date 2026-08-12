@@ -5,9 +5,9 @@
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently \"cross-env VITE_PORT=5173 vite --port 5173\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
-    "build": "vite build",
+    "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=8192\" vite build",
     "test": "vitest",
-    "electron:build": "npm run build && electron-builder",
+    "electron:build": "npm run build && electron-builder --win",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -34,6 +34,7 @@
   "build": {
     "appId": "com.mycfo.app",
     "productName": "MyCFO",
+    "artifactName": "updated MYCFO setup.${ext}",
     "directories": {
       "output": "release"
     },
@@ -44,10 +45,12 @@
     ],
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "updated MYCFO setup.${ext}"
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "artifactName": "updated MYCFO setup.${ext}"
     },
     "mac": {
       "target": "dmg"

@@ -4,6 +4,9 @@ import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
 import { fetchStockPrice } from '../utils/priceupdater';
+import * as XLSX from 'xlsx';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g. ₹10,21,250 or ₹23.14)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -54,6 +57,7 @@ const SPOT_PRICES = {
 
 export default function CommoditiesSection({ owners, showToast }) {
   const [data, setData] = useState([]);
+  const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -421,58 +425,105 @@ export default function CommoditiesSection({ owners, showToast }) {
     showToast("Commodities exported successfully!", "success");
   };
 
-  // Import CSV
+  // Import CSV / XLSX
   const handleImport = (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
     const reader = new FileReader();
-    reader.onload = (event) => {
+
+    reader.onload = async (event) => {
       try {
-        const text = event.target.result;
-        const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
-        if (lines.length <= 1) {
-          showToast("CSV file is empty", "error");
+        const dataArray = new Uint8Array(event.target.result);
+        const wb = XLSX.read(dataArray, { type: 'array', cellDates: true });
+        const wsName = wb.SheetNames[0];
+        const ws = wb.Sheets[wsName];
+        const rows = extractSheetRows(ws);
+
+        const validation = validateImportFile(rows, 'commodities');
+        if (!validation.valid) {
+          showToast(validation.error, "error");
           return;
         }
-
-        const importedItems = [];
-        for (let i = 1; i < lines.length; i++) {
-          const parts = parseCSVLine(lines[i]);
-          if (parts.length < 5) continue;
-          
-          const [name, category, commodityType, owner_id, grams, ratePerGram, purchaseDate, storageLocation] = parts;
-          const weight = Number(grams) || 0;
-          const rate = Number(ratePerGram) || 0;
-          importedItems.push({
-            id: genId(),
-            name: name || "Unnamed Commodity",
-            category: category || "Precious Metal Bar",
-            commodityType: commodityType || "Gold",
-            owner_id: owner_id || (owners[0]?.id || ""),
-            grams: weight,
-            ratePerGram: rate,
-            purchaseDate: purchaseDate || "",
-            storageLocation: storageLocation || "",
-            amount: weight * rate
-          });
+        if (validation.unrecognizedColumns.length > 0) {
+          showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
         }
+
+        const findOwnerId = (ownerStr) => {
+          if (!ownerStr) return owners[0]?.id || "";
+          const lowerStr = String(ownerStr).trim().toLowerCase();
+          const found = owners.find(o => {
+            const nameLower = o.name.toLowerCase();
+            if (nameLower === lowerStr) return true;
+            const initials = o.name.split(' ').map(w => w[0]).join('').toLowerCase();
+            if (initials === lowerStr) return true;
+            if (nameLower.includes(lowerStr)) return true;
+            return false;
+          });
+          return found ? found.id : (owners[0]?.id || "");
+        };
+
+        const importedItems = rows.map((r, index) => {
+          const name = getImportRowVal(r, 'Asset Name', 'commodities') || `Commodity #${index + 1}`;
+          const category = getImportRowVal(r, 'Category', 'commodities') || 'Precious Metal Bar';
+          const commodityType = getImportRowVal(r, 'Commodity Type', 'commodities') || 'Gold';
+          const ownerRaw = getImportRowVal(r, 'Primary Owner', 'commodities');
+          const grams = Number(String(getImportRowVal(r, 'Weight (Grams)', 'commodities') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const ratePerGram = Number(String(getImportRowVal(r, 'Purchase Rate/Gram', 'commodities') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const rawDate = getImportRowVal(r, 'Purchase Date', 'commodities');
+          const purchaseDate = parseExcelDate(rawDate, today());
+          const storageLocation = getImportRowVal(r, 'Storage Location', 'commodities') || 'Safe Vault';
+
+          return {
+            id: genId(),
+            name,
+            category,
+            commodityType,
+            owner_id: findOwnerId(ownerRaw),
+            grams,
+            ratePerGram,
+            purchaseDate,
+            storageLocation,
+            amount: grams * ratePerGram
+          };
+        });
 
         if (importedItems.length === 0) {
-          showToast("No valid records found in CSV", "error");
+          showToast("No valid records found in file", "error");
           return;
         }
 
-        const updated = [...data, ...importedItems];
-        DB.set("commodities", updated);
-        setData(updated);
-        showToast(`Successfully imported ${importedItems.length} commodities!`, "success");
+        setPendingImport({
+          fileName: file.name,
+          importedItems: importedItems,
+          existingCount: data.length
+        });
       } catch (err) {
-        showToast("Error parsing CSV: " + err.message, "error");
+        showToast("Error parsing file: " + err.message, "error");
       }
     };
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
     e.target.value = "";
+  };
+
+  const handleConfirmImportAllocation = async (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
+    await DB.set("commodities", finalData);
+    setData(finalData);
+    setPendingImport(null);
+    const totalVal = allocatedItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    showToast(`Allocated ${allocatedItems.length} Commodities (₹${Math.round(totalVal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
   };
 
   const openAddDrawer = () => {
@@ -614,11 +665,11 @@ export default function CommoditiesSection({ owners, showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
             </button>
-            
+
             <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import
-              <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
             
             <button 
@@ -1396,6 +1447,20 @@ export default function CommoditiesSection({ owners, showToast }) {
           onClose={() => setConfirmDeleteId(null)}
         />
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Gold / Commodities"
+        assetLabel="Gold & Commodities"
+        assetType="commodities"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

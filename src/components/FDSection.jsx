@@ -4,7 +4,8 @@ import { DB } from '../utils/db';
 import { today, genId, daysUntil, fmtDaysUntil, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
 import * as XLSX from 'xlsx';
-
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g., ₹21,25,400 or ₹1,29,547.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -92,6 +93,7 @@ const INITIAL_FORM = {
 
 export default function FDSection({ owners: dbOwners, showToast }) {
   const [fds, setFds] = useState([]);
+  const [pendingImport, setPendingImport] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedFD, setSelectedFD] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
@@ -609,84 +611,60 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           const workbook = XLSX.read(data, { type: 'array' });
           const firstSheetName = workbook.SheetNames[0];
           const worksheet = workbook.Sheets[firstSheetName];
-          const json = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
-          
-          if (json.length <= 1) {
-            showToast("Excel sheet is empty", "error");
+          const objectRows = extractSheetRows(worksheet);
+
+          const validation = validateImportFile(objectRows, 'fixedDeposits');
+          if (!validation.valid) {
+            showToast(validation.error, "error");
             return;
           }
-          
-          // First row is headers
-          const headers = json[0].map(h => String(h || '').trim().toLowerCase());
-          
-          // Map columns dynamically using flexible index matching
-          const getColIdx = (queries) => {
-            return headers.findIndex(h => queries.some(q => h.includes(q)));
-          };
+          if (validation.unrecognizedColumns.length > 0) {
+            showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
+          }
 
-          const colMap = {
-            bankName: getColIdx(["bank name", "bank"]),
-            category: getColIdx(["category"]),
-            fdNo: getColIdx(["receipt", "fd number", "fd no"]),
-            owner_id: getColIdx(["owner"]),
-            nominee: getColIdx(["nominee"]),
-            principal: getColIdx(["principal"]),
-            maturityAmt: getColIdx(["maturity amount", "maturity amt"]),
-            rate: getColIdx(["interest rate", "rate"]),
-            cumulative: getColIdx(["cumulative", "maturity instruction", "instruction"]),
-            investedDate: getColIdx(["invested date", "investment date", "invested"]),
-            maturityDate: getColIdx(["maturity date"])
-          };
+          importedItems = objectRows.map((r, index) => {
+            const bankName = String(getImportRowVal(r, 'Bank Name', 'fixedDeposits') || "Unnamed Bank").trim();
+            const category = String(getImportRowVal(r, 'Category', 'fixedDeposits') || "Bank FD").trim();
+            const fdNo = String(getImportRowVal(r, 'Receipt/FD Number', 'fixedDeposits') || "").trim();
+            const ownerRaw = getImportRowVal(r, 'Owner', 'fixedDeposits');
+            const nominee = String(getImportRowVal(r, 'Nominee Name', 'fixedDeposits') || "").trim();
 
-          for (let i = 1; i < json.length; i++) {
-            const row = json[i];
-            if (!row || row.length === 0) continue;
-            
-            const getVal = (field, fallbackIndex) => {
-              const idx = colMap[field] !== -1 ? colMap[field] : fallbackIndex;
-              return row[idx] !== undefined ? String(row[idx]).trim() : '';
-            };
-
-            const bankName = getVal('bankName', 1);
-            const category = getVal('category', 2);
-            const fdNo = getVal('fdNo', 3);
-            const ownerRaw = getVal('owner_id', 4);
-            const nominee = getVal('nominee', 5);
-            const principalRaw = getVal('principal', 6);
-            const maturityAmtRaw = getVal('maturityAmt', 7);
-            const rateRaw = getVal('rate', 8);
-            const cumulativeRaw = getVal('cumulative', 9);
-            const investedDateRaw = getVal('investedDate', 10);
-            const maturityDateRaw = getVal('maturityDate', 11);
-
-            const owner_id = findOwnerId(ownerRaw);
+            const principalRaw = getImportRowVal(r, 'Principal Amount', 'fixedDeposits');
             const principal = Number(String(principalRaw).replace(/[^0-9.]/g, '')) || 0;
+
+            const maturityAmtRaw = getImportRowVal(r, 'Maturity Amount', 'fixedDeposits');
             const maturityAmt = Number(String(maturityAmtRaw).replace(/[^0-9.]/g, '')) || 0;
-            
+
+            const rateRaw = getImportRowVal(r, 'Interest Rate', 'fixedDeposits');
             let rate = Number(rateRaw) || 0;
             if (rate > 0 && rate <= 0.15) {
               rate = rate * 100;
             }
 
+            const cumulativeRaw = getImportRowVal(r, 'Maturity Instruction', 'fixedDeposits');
             const cumulative = String(cumulativeRaw).toLowerCase().includes('non') ? 0 : 1;
-            const investedDate = parseExcelDate(investedDateRaw) || today();
-            const maturityDate = parseExcelDate(maturityDateRaw) || "";
-            
-            importedItems.push({
+
+            const investedDateRaw = getImportRowVal(r, 'Invested Date', 'fixedDeposits');
+            const investedDate = parseExcelDate(investedDateRaw, today());
+
+            const maturityDateRaw = getImportRowVal(r, 'Maturity Date', 'fixedDeposits');
+            const maturityDate = parseExcelDate(maturityDateRaw, "");
+
+            return {
               id: genId(),
-              bankName: bankName || "Unnamed Bank",
-              category: category || "Bank FD",
-              fdNo: fdNo || "",
-              owner_id,
-              nominee: nominee || "",
+              bankName,
+              category,
+              fdNo,
+              owner_id: findOwnerId(ownerRaw),
+              nominee,
               principal,
               maturityAmt,
               rate,
               cumulative,
               investedDate,
               maturityDate
-            });
-          }
+            };
+          });
         } else {
           // Fallback to CSV text reader
           const text = new TextDecoder().decode(event.target.result);
@@ -724,7 +702,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         }
 
         // Sort the entire list by Maturity Date ascending (earliest first), and by Principal descending (highest first)
-        const sortedList = [...fds, ...importedItems].sort((a, b) => {
+        const sortedList = [...importedItems].sort((a, b) => {
           const dateA = a.maturityDate ? new Date(a.maturityDate) : new Date('9999-12-31');
           const dateB = b.maturityDate ? new Date(b.maturityDate) : new Date('9999-12-31');
           if (dateA - dateB !== 0) {
@@ -733,9 +711,11 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           return (Number(b.principal) || 0) - (Number(a.principal) || 0);
         });
 
-        await DB.set("fd", sortedList);
-        setFds(sortedList);
-        showToast(`Successfully imported & sorted ${importedItems.length} Fixed Deposits!`, "success");
+        setPendingImport({
+          fileName: file.name,
+          importedItems: sortedList,
+          existingCount: fds.length
+        });
       } catch (err) {
         showToast("Error parsing file: " + err.message, "error");
       }
@@ -743,6 +723,25 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     
     reader.readAsArrayBuffer(file);
     e.target.value = "";
+  };
+
+  const handleConfirmImportAllocation = async (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const importMode = result?.importMode || (fds.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    const finalData = importMode === 'replace' ? allocatedItems : [...fds, ...allocatedItems];
+    await DB.set("fd", finalData);
+    setFds(finalData);
+    setPendingImport(null);
+    const totalPrincipal = allocatedItems.reduce((sum, item) => sum + (Number(item.principal) || 0), 0);
+    showToast(`Allocated ${allocatedItems.length} Fixed Deposits (₹${Math.round(totalPrincipal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
   };
 
   return (
@@ -821,7 +820,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export Report
             </button>
-            
+
             <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Holdings
@@ -1806,6 +1805,20 @@ export default function FDSection({ owners: dbOwners, showToast }) {
           onCancel={() => setDeleteId(null)}
         />
       )}
+
+      {/* Import Confirmation & Allocation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Fixed Deposits"
+        assetLabel="Fixed Deposits"
+        assetType="fixedDeposits"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );

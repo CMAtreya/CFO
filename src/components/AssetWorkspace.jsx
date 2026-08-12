@@ -376,10 +376,6 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     setTimeout(() => setSnapshotStatus(null), 5000);
   };
 
-  // Live real-time ticker offset multipliers (statically set for stocks, mf, and commodities)
-  const liveOffsets = { stocks: 0.042, mf: -0.015, commodities: 0.028 };
-  const flashStates = { stocks: 'up', mf: 'down', commodities: 'up' };
-
   // Load database items on mount and refresh
   const loadDb = () => {
     const getTableData = (table) => {
@@ -438,23 +434,34 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     return filtered;
   }, [activeDataset, selectedOwner]);
 
-  // Compute live aggregates and calculations
+  // Compute live aggregates directly from stored records
   const aggregates = useMemo(() => {
     const savingsTotal = sumRows(filteredData.savings, row => row.balance);
     const fdTotal = sumRows(filteredData.fd, row => row.principal);
     
-    // Apply live market fluctuation to stocks, mutual funds and commodities
-    const rawStocksTotal = sumRows(filteredData.stocks, row => row.valueAtMarket || (Number(row.qty || 0) * Number(row.cmp || 0)));
-    const stocksTotal = rawStocksTotal * (1 + liveOffsets.stocks);
+    // Live stocks total directly matching inside Stocks page
+    const stocksTotal = sumRows(filteredData.stocks, row => {
+      const mkt = Number(row.valueAtMarket);
+      const calc = (Number(row.qty) || 0) * (Number(row.cmp) || 0);
+      return !isNaN(mkt) && mkt > 0 ? mkt : calc;
+    });
     
-    const rawMfTotal = sumRows(filteredData.mf, row => row.marketValue);
-    const mfTotal = rawMfTotal * (1 + liveOffsets.mf);
+    // Live mutual funds total directly matching inside MF page
+    const mfTotal = sumRows(filteredData.mf, row => {
+      const mkt = Number(row.marketValue);
+      const calc = (Number(row.unitBalance || row.units) || 0) * (Number(row.nav) || 0);
+      return !isNaN(mkt) && mkt > 0 ? mkt : calc;
+    });
     
     const retiralsTotal = sumRows(filteredData.retirals, row => row.currentAmount);
-    const bondsTotal = sumRows(filteredData.bonds, row => row.valueAtMarket);
+    const bondsTotal = sumRows(filteredData.bonds, row => row.valueAtMarket || row.principal);
     
-    const rawCommoditiesTotal = sumRows(filteredData.commodities, row => row.amount);
-    const commoditiesTotal = rawCommoditiesTotal * (1 + liveOffsets.commodities);
+    // Real commodities total
+    const commoditiesTotal = sumRows(filteredData.commodities, row => {
+      const amt = Number(row.amount);
+      const calc = (Number(row.grams) || 0) * (Number(row.ratePerGram) || 0);
+      return !isNaN(amt) && amt > 0 ? amt : calc;
+    });
     
     const pmsTotal = sumRows(filteredData.pms, row => row.currentAmount);
     const propertyTotal = sumRows(filteredData.property, row => row.marketValue);
@@ -492,7 +499,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       categoryCount,
       ltvRatio
     };
-  }, [filteredData, liveOffsets, hasRealData, selectedOwner]);
+  }, [filteredData, hasRealData, selectedOwner]);
 
   const fdActionItems = useMemo(() => {
     return (filteredData.fd || [])
@@ -741,23 +748,25 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <th className={tableHeaderClass}>Stock Name</th>
                 <th className={tableHeaderClass}>Symbol</th>
                 <th className={tableHeaderClass}>Quantity</th>
-                <th className={tableHeaderClass}>Avg Price</th>
-                <th className={tableHeaderClass}>CMP (Live)</th>
+                <th className={tableHeaderClass}>Avg Cost</th>
+                <th className={tableHeaderClass}>CMP</th>
                 <th className={tableHeaderClass}>Current Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
               {filteredData.stocks.map(row => {
                 const cmp = Number(row.cmp) || 0;
-                const valueAtMarket = Number(row.qty || 0) * cmp * (1 + liveOffsets.stocks);
+                const qty = Number(row.qty) || 0;
+                const avgCost = Number(row.avgCost || row.avgPrice) || 0;
+                const valueAtMarket = Number(row.valueAtMarket) || (qty * cmp);
                 return (
                   <tr key={row.id} onClick={() => navigate('stocks')} className={tableRowClass}>
-                    <td className={cellClass}>{row.name}</td>
+                    <td className={cellClass}>{row.companyName || row.name || row.symbol}</td>
                     <td className={`${cellClass} uppercase font-bold`}>{row.symbol}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{row.qty}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.avgPrice)}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(cmp * (1 + liveOffsets.stocks), true, 2)}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(valueAtMarket)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{qty.toLocaleString('en-IN')}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(avgCost)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(cmp, true, 2)}</td>
+                    <td className={`${cellClass} font-numeric-data font-bold`}>{formatIndianCurrency(valueAtMarket)}</td>
                   </tr>
                 );
               })}
@@ -777,21 +786,22 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <th className={tableHeaderClass}>Scheme Name</th>
                 <th className={tableHeaderClass}>Folio No</th>
                 <th className={tableHeaderClass}>Units</th>
-                <th className={tableHeaderClass}>NAV (Live)</th>
+                <th className={tableHeaderClass}>NAV</th>
                 <th className={tableHeaderClass}>Current Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
               {filteredData.mf.map(row => {
                 const nav = Number(row.nav) || 0;
-                const valueAtMarket = Number(row.units || 0) * nav * (1 + liveOffsets.mf);
+                const units = Number(row.unitBalance || row.units) || 0;
+                const valueAtMarket = Number(row.marketValue) || (units * nav);
                 return (
                   <tr key={row.id} onClick={() => navigate('mf')} className={tableRowClass}>
-                    <td className={cellClass}>{row.schemeName}</td>
+                    <td className={cellClass}>{row.schemeName || row.name}</td>
                     <td className={cellClass}>{row.folioNo || 'N/A'}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{row.units}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(nav * (1 + liveOffsets.mf), true, 4)}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(valueAtMarket)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{units.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(nav, true, 4)}</td>
+                    <td className={`${cellClass} font-numeric-data font-bold`}>{formatIndianCurrency(valueAtMarket)}</td>
                   </tr>
                 );
               })}
@@ -890,15 +900,17 @@ export default function AssetWorkspace({ onNavigateToSection }) {
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
               {filteredData.commodities.map(row => {
-                const currentVal = Number(row.amount || 0) * (1 + liveOffsets.commodities);
+                const grams = Number(row.grams) || 0;
+                const rate = Number(row.ratePerGram) || 0;
+                const currentVal = Number(row.amount) || (grams * rate);
                 return (
                   <tr key={row.id} onClick={() => navigate('commodities')} className={tableRowClass}>
                     <td className={cellClass}>{row.name}</td>
                     <td className={cellClass}>{row.category}</td>
                     <td className={cellClass}>{row.commodityType}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{row.grams} g</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.ratePerGram)}/g</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(currentVal)}</td>
+                    <td className={`${cellClass} font-numeric-data`}>{grams} g</td>
+                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(rate)}/g</td>
+                    <td className={`${cellClass} font-numeric-data font-bold`}>{formatIndianCurrency(currentVal)}</td>
                   </tr>
                 );
               })}
@@ -1058,20 +1070,6 @@ export default function AssetWorkspace({ onNavigateToSection }) {
         }
         .premium-shadow-hover:hover {
           box-shadow: 0 12px 24px rgba(27, 107, 81, 0.04), 0 4px 8px rgba(0, 0, 0, 0.02);
-        }
-        .flash-ticker-up {
-          animation: tickerFlashUp 1.2s ease-out;
-        }
-        .flash-ticker-down {
-          animation: tickerFlashDown 1.2s ease-out;
-        }
-        @keyframes tickerFlashUp {
-          0% { color: #1b6b51; text-shadow: 0 0 10px rgba(27, 107, 81, 0.6); font-weight: 800; }
-          100% { color: inherit; text-shadow: none; }
-        }
-        @keyframes tickerFlashDown {
-          0% { color: #ba1a1a; text-shadow: 0 0 10px rgba(186, 26, 26, 0.6); font-weight: 800; }
-          100% { color: inherit; text-shadow: none; }
         }
         .btn-glow:hover {
           box-shadow: 0 0 12px rgba(27, 107, 81, 0.15);
@@ -1250,20 +1248,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Stocks */}
                 <button
                   onClick={() => navigate('stocks')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     show_chart
                   </span>
                   <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors flex items-center gap-1">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">
                       Stocks
-                      {flashStates.stocks === 'up' && <span className="text-[#1b6b51] text-[10px]">▲</span>}
-                      {flashStates.stocks === 'down' && <span className="text-[#ba1a1a] text-[10px]">▼</span>}
                     </h4>
-                    <p className={`text-base font-bold text-[#191c1a] mt-1 transition-all duration-300 ${
-                      flashStates.stocks === 'up' ? 'flash-ticker-up' : flashStates.stocks === 'down' ? 'flash-ticker-down' : ''
-                    }`}>
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.stocksTotal)}
                     </p>
                   </div>
@@ -1272,20 +1266,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Mutual Funds */}
                 <button
                   onClick={() => navigate('mf')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     pie_chart
                   </span>
                   <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors flex items-center gap-1">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">
                       Mutual Funds
-                      {flashStates.mf === 'up' && <span className="text-[#1b6b51] text-[10px]">▲</span>}
-                      {flashStates.mf === 'down' && <span className="text-[#ba1a1a] text-[10px]">▼</span>}
                     </h4>
-                    <p className={`text-base font-bold text-[#191c1a] mt-1 transition-all duration-300 ${
-                      flashStates.mf === 'up' ? 'flash-ticker-up' : flashStates.mf === 'down' ? 'flash-ticker-down' : ''
-                    }`}>
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.mfTotal)}
                     </p>
                   </div>
@@ -1294,14 +1284,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Retirals */}
                 <button
                   onClick={() => navigate('retirals')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     elderly
                   </span>
                   <div>
                     <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Retirals</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1">
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.retiralsTotal)}
                     </p>
                   </div>
@@ -1310,14 +1300,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Bonds */}
                 <button
                   onClick={() => navigate('bonds')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     confirmation_number
                   </span>
                   <div>
                     <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Bonds</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1">
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.bondsTotal)}
                     </p>
                   </div>
@@ -1326,20 +1316,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Commodities */}
                 <button
                   onClick={() => navigate('commodities')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     table_bar
                   </span>
                   <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors flex items-center gap-1">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">
                       Commodities
-                      {flashStates.commodities === 'up' && <span className="text-[#1b6b51] text-[10px]">▲</span>}
-                      {flashStates.commodities === 'down' && <span className="text-[#ba1a1a] text-[10px]">▼</span>}
                     </h4>
-                    <p className={`text-base font-bold text-[#191c1a] mt-1 transition-all duration-300 ${
-                      flashStates.commodities === 'up' ? 'flash-ticker-up' : flashStates.commodities === 'down' ? 'flash-ticker-down' : ''
-                    }`}>
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.commoditiesTotal)}
                     </p>
                   </div>

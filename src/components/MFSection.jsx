@@ -3,6 +3,8 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { ImportConfirmModal } from './ImportConfirmModal';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -48,6 +50,7 @@ const fmtCurr = (val, compact = false, decimals = 0) => {
 
 export default function MFSection({ owners = [], showToast }) {
   const [data, setData] = useState(() => DB.get('mf') || []);
+  const [pendingImport, setPendingImport] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -158,23 +161,27 @@ export default function MFSection({ owners = [], showToast }) {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
+        const dataBuffer = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(dataBuffer, { type: 'array', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
-        const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        const rows = extractSheetRows(ws);
 
-        if (!rows.length) {
-          if (showToast) showToast('No records found in import file', 'error');
+        const validation = validateImportFile(rows, 'mutualFunds');
+        if (!validation.valid) {
+          if (showToast) showToast(validation.error, 'error');
           return;
+        }
+        if (validation.unrecognizedColumns.length > 0) {
+          if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
         const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
 
         const importedFunds = rows.map((r, index) => {
-          const schemeName = r['Fund Name'] || r['Scheme Name'] || r['schemeName'] || r['Scheme'] || `MF Scheme #${index + 1}`;
+          const schemeName = getImportRowVal(r, 'Fund Name', 'mutualFunds') || `MF Scheme #${index + 1}`;
           
-          let fundHouse = r['Fund House'] || r['fundHouse'] || r['AMC'];
+          let fundHouse = getImportRowVal(r, 'Fund House', 'mutualFunds');
           if (!fundHouse) {
             const sUpper = String(schemeName).toUpperCase();
             if (sUpper.includes('MIRAE')) fundHouse = 'Mirae Asset Mutual Fund';
@@ -187,10 +194,10 @@ export default function MFSection({ owners = [], showToast }) {
             else fundHouse = String(schemeName).split(' ')[0] + ' Mutual Fund';
           }
 
-          const folioNo = String(r['Folio No'] || r['folioNo'] || r['Folio'] || `FOL-${1000 + index}`);
-          const isin = String(r['ISIN'] || r['isin'] || `INF${index}001`);
+          const folioNo = String(getImportRowVal(r, 'Folio No', 'mutualFunds') || getImportRowVal(r, 'Folio Number', 'mutualFunds') || `FOL-${1000 + index}`);
+          const isin = String(getImportRowVal(r, 'ISIN', 'mutualFunds') || `INF${index}001`);
           
-          const subTypeRaw = String(r['Category'] || r['fundSubType'] || r['Cap'] || r['Type'] || 'Large Cap');
+          const subTypeRaw = String(getImportRowVal(r, 'Category', 'mutualFunds') || 'Large Cap');
           let fundSubType = 'Large Cap';
           const subLower = subTypeRaw.toLowerCase();
           if (subLower.includes('small')) fundSubType = 'Small Cap';
@@ -200,16 +207,16 @@ export default function MFSection({ owners = [], showToast }) {
           else if (subLower.includes('debt') || subLower.includes('liquid') || subLower.includes('bond')) fundSubType = 'Debt / Hybrid';
           else if (subLower.includes('index') || subLower.includes('nifty')) fundSubType = 'Index Fund';
 
-          const units = Number(String(r['Units'] || r['unitBalance'] || r['Unit Balance'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const purNav = Number(String(r['Purchase NAV (₹)'] || r['Purchase NAV'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const currNav = Number(String(r['Current NAV (₹)'] || r['Current NAV'] || r['NAV (₹)'] || r['NAV'] || r['nav'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          const units = Number(String(getImportRowVal(r, 'Units', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const purNav = Number(String(getImportRowVal(r, 'Purchase NAV', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const currNav = Number(String(getImportRowVal(r, 'Current NAV', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
 
-          let costValue = Number(String(r['Investment Amount (₹)'] || r['Investment Amount'] || r['Cost Value (₹)'] || r['Cost Value'] || r['costValue'] || r['Invested'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          let costValue = Number(String(getImportRowVal(r, 'Investment Amount', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
           if (costValue === 0 && units > 0 && purNav > 0) {
             costValue = units * purNav;
           }
 
-          let marketValue = Number(String(r['Market Value (₹)'] || r['Market Value'] || r['marketValue'] || r['Current Value'] || 0).replace(/[^0-9.]/g, '')) || 0;
+          let marketValue = Number(String(getImportRowVal(r, 'Current Value', 'mutualFunds') || getImportRowVal(r, 'Market Value', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
           if (marketValue === 0 && units > 0 && currNav > 0) {
             marketValue = units * currNav;
           } else if (marketValue === 0) {
@@ -217,17 +224,13 @@ export default function MFSection({ owners = [], showToast }) {
           }
 
           const nav = currNav || (units > 0 ? marketValue / units : purNav);
-          const sipAmount = Number(String(r['SIP Amount (₹/mo)'] || r['SIP Amount (₹)'] || r['SIP Amount'] || r['sipAmount'] || r['Monthly SIP'] || 0).replace(/[^0-9.]/g, '')) || 0;
-          const invType = r['Investment Type'] || r['investmentType'] || (sipAmount > 0 ? 'SIP' : 'Lumpsum');
+          const sipAmount = Number(String(getImportRowVal(r, 'SIP Amount', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
+          const invType = getImportRowVal(r, 'Investment Type', 'mutualFunds') || (sipAmount > 0 ? 'SIP' : 'Lumpsum');
 
-          let pDate = today();
-          if (r['Purchase Date'] || r['purchaseDate']) {
-            const rawPd = r['Purchase Date'] || r['purchaseDate'];
-            if (rawPd instanceof Date) pDate = rawPd.toISOString().split('T')[0];
-            else pDate = String(rawPd).split('T')[0].split(' ')[0];
-          }
+          const rawDate = getImportRowVal(r, 'Purchase Date', 'mutualFunds');
+          const pDate = parseExcelDate(rawDate, today());
 
-          const ownerCode = r['Owner'] || r['owner'];
+          const ownerCode = getImportRowVal(r, 'Owner', 'mutualFunds');
           let matchedOwnerId = primaryOwner.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
@@ -256,17 +259,53 @@ export default function MFSection({ owners = [], showToast }) {
           };
         });
 
-        const merged = [...importedFunds, ...data.filter(d => !importedFunds.some(ifund => ifund.schemeName.toLowerCase() === d.schemeName.toLowerCase()))];
-        DB.set('mf', merged);
-        setData(merged);
-        if (showToast) showToast(`Successfully imported ${importedFunds.length} Mutual Fund records!`, 'success');
+        if (importedFunds.length === 0) {
+          if (showToast) showToast("No valid records found in file", "error");
+          return;
+        }
+
+        // Open rich allocation modal
+        setPendingImport({
+          fileName: file.name,
+          importedItems: importedFunds,
+          existingCount: data.length
+        });
       } catch (err) {
         console.error('MF Import error:', err);
         if (showToast) showToast('Error parsing file. Please check format.', 'error');
       }
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
     e.target.value = '';
+  };
+
+  const handleConfirmImportAllocation = (result) => {
+    if (!pendingImport) return;
+    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || 'owner_cm';
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || 'Primary Owner';
+
+    // Assign chosen owner to all imported items
+    const allocatedItems = pendingImport.importedItems.map(item => ({
+      ...item,
+      owner_id: targetOwnerId
+    }));
+
+    let finalData = [];
+    if (importMode === 'replace') {
+      finalData = allocatedItems;
+    } else {
+      finalData = [...data, ...allocatedItems];
+    }
+
+    DB.set('mf', finalData);
+    setData(finalData);
+    setPendingImport(null);
+
+    const totalMarketVal = allocatedItems.reduce((s, it) => s + (Number(it.marketValue) || 0), 0);
+    if (showToast) {
+      showToast(`Allocated ${allocatedItems.length} Mutual Funds (${fmtCurr(totalMarketVal)}) to ${targetOwnerName}!`, 'success');
+    }
   };
 
   // Export CSV
@@ -473,15 +512,6 @@ export default function MFSection({ owners = [], showToast }) {
           </div>
 
           <div className="flex items-center gap-3">
-            <button 
-              type="button"
-              onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export
-            </button>
-            
             <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import CAS / Excel
@@ -1229,6 +1259,20 @@ export default function MFSection({ owners = [], showToast }) {
           </div>
         </div>
       )}
+
+      {/* Import & Owner Allocation Confirmation Modal */}
+      <ImportConfirmModal
+        isOpen={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImportAllocation}
+        pageName="Mutual Funds"
+        assetLabel="Mutual Funds"
+        assetType="mf"
+        fileName={pendingImport?.fileName}
+        existingCount={pendingImport?.existingCount || 0}
+        importedItems={pendingImport?.importedItems || []}
+        owners={owners}
+      />
 
     </div>
   );
