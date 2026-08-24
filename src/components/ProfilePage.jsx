@@ -49,7 +49,7 @@ const MemberAvatar = ({ member, size = 88 }) => {
   );
 };
 
-export default function ProfilePage({ owners = [], setOwners, onNavigateToSection }) {
+export default function ProfilePage({ owners = [], setOwners, onNavigateToSection, onNavigateToTab, showToast }) {
   const fileInputRefs = useRef({});
   const [editingId, setEditingId] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
@@ -81,9 +81,20 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     : 0;
 
   const updateOwner = (ownerId, patch) => {
-    const updated = owners.map((owner) => (owner.id === ownerId ? { ...owner, ...patch } : owner));
+    const updated = owners.map((owner) => {
+      if (owner.id === ownerId) {
+        return { ...owner, ...patch };
+      }
+      if (patch.is_primary) {
+        return { ...owner, is_primary: 0 };
+      }
+      return owner;
+    });
     DB.set('owners', updated);
-    setOwners(updated);
+    setOwners?.(updated);
+    if (patch.is_primary !== undefined) {
+      showToast?.(patch.is_primary ? 'Primary family member set' : 'Primary status updated', 'success');
+    }
   };
 
   const handlePhotoUpload = (ownerId, file) => {
@@ -92,6 +103,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     reader.onload = () => {
       updateOwner(ownerId, { photo: String(reader.result || '') });
       setEditingId(null);
+      showToast?.('Profile photo uploaded successfully', 'success');
     };
     reader.readAsDataURL(file);
   };
@@ -116,9 +128,10 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     updated.push(newMember);
 
     DB.set('owners', updated);
-    setOwners(updated);
+    setOwners?.(updated);
     setShowAddModal(false);
     setNewMemberForm({ name: '', age: 35, relationship: 'Self', is_primary: 0 });
+    showToast?.(`Added ${newMember.name} to family members`, 'success');
   };
 
   useEffect(() => {
@@ -126,17 +139,40 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     fileInputRefs.current[editingId]?.click();
   }, [editingId]);
 
-  const ringGradient = `linear-gradient(135deg, ${theme.accent} 0%, ${theme.accentGreen} 100%)`;
-
   return (
-    <div className="w-full py-2">
+    <div className="w-full py-2 animate-fadeIn space-y-6 pb-20">
       
+      {/* Top View Toggle Switcher */}
+      <div className="flex items-center gap-2 bg-[#f1f4f0] p-1 rounded-xl w-fit border border-[#bec9c2]/50">
+        <button
+          type="button"
+          onClick={() => onNavigateToSection?.('owners')}
+          className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-[#404944] hover:text-[#002d1f] transition-all cursor-pointer bg-transparent border-none"
+        >
+          <span className="material-symbols-outlined text-[16px]">groups</span>
+          Manage Members & Matrix
+        </button>
+        <button
+          type="button"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-white text-[#002d1f] shadow-xs transition-all border-none"
+        >
+          <span className="material-symbols-outlined text-[16px]">account_circle</span>
+          Family Profile & KYC
+        </button>
+      </div>
+
       {/* Hero Header */}
-      <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Family Profile</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Family Profile & KYC</h1>
+            <span className="px-2.5 py-0.5 bg-[#004532]/10 text-[#004532] rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1">
+              <span className="material-symbols-outlined text-[14px]">badge</span>
+              {owners.length} Profile{owners.length === 1 ? '' : 's'}
+            </span>
+          </div>
           <p className="text-sm text-[#404944] mt-1">
-            Algorithmic aggregation of family members, primary holders, ages, and net worth ownership.
+            Algorithmic aggregation of family members, primary holders, ages, avatars, and wealth ownership.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -146,15 +182,23 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
             className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
           >
             <span className="material-symbols-outlined text-[18px]">person_add</span>
-            Add Family Member
+            Add Member
+          </button>
+          <button 
+            type="button"
+            onClick={() => onNavigateToSection?.('owners')}
+            className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#004532] hover:bg-[#f1f4f0] cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]">table_chart</span>
+            Manage Members & Matrix
           </button>
           <button 
             type="button"
             onClick={() => onNavigateToSection?.('dashboard')}
-            className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+            className="flex items-center gap-2 px-3.5 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">dashboard</span>
-            Back to Dashboard
+            Dashboard
           </button>
         </div>
       </header>

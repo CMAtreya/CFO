@@ -1,112 +1,21 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { DB } from '../utils/db';
-
-// Standardized Currency Formatter matching Indian Lakh / Crore Notation
-const fmtCurrency = (val, compact = true) => {
-  const num = Number(val) || 0;
-  const abs = Math.abs(num);
-  const sign = num < 0 ? '-' : '';
-
-  if (compact) {
-    if (abs >= 10000000) {
-      const cr = abs / 10000000;
-      return `${sign}₹${cr % 1 === 0 ? cr.toFixed(0) : cr.toFixed(cr >= 10 ? 1 : 2)} Cr`;
-    }
-    if (abs >= 100000) {
-      const l = abs / 100000;
-      return `${sign}₹${l % 1 === 0 ? l.toFixed(0) : l.toFixed(1)} L`;
-    }
-    if (abs >= 1000) {
-      return `${sign}₹${(abs / 1000).toFixed(0)}k`;
-    }
-  }
-
-  return `${sign}₹${abs.toLocaleString('en-IN')}`;
-};
-
-// Gaussian Random Helper for Monte Carlo Simulation
-const gaussianRandom = () => {
-  let u = 0, v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
-  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-};
-
-// Project Corpus to Target Age with Accumulation & Post-Retirement Drawdown
-const projectCorpusToAge = (
-  currentAge,
-  targetAge,
-  retirementAge,
-  currentCorpus,
-  monthlyContribution,
-  preRetirementRate,
-  postRetirementRate,
-  monthlyExpenseAtRetirement,
-  cpiRate = 0.06
-) => {
-  let corpus = Number(currentCorpus) || 0;
-  const monthsToRetirement = Math.max(0, (retirementAge - currentAge) * 12);
-  const monthlyPreRate = preRetirementRate / 12;
-  const monthlyPostRate = postRetirementRate / 12;
-
-  // 1. Pre-Retirement Accumulation Phase
-  for (let m = 1; m <= monthsToRetirement; m++) {
-    corpus = corpus * (1 + monthlyPreRate) + monthlyContribution;
-  }
-
-  if (targetAge <= retirementAge) {
-    return Math.round(corpus);
-  }
-
-  // 2. Post-Retirement Drawdown Phase
-  const monthsInRetirement = (targetAge - retirementAge) * 12;
-  let monthlyWithdrawal = monthlyExpenseAtRetirement;
-
-  for (let m = 1; m <= monthsInRetirement; m++) {
-    corpus = corpus * (1 + monthlyPostRate) - monthlyWithdrawal;
-    monthlyWithdrawal = monthlyWithdrawal * (1 + cpiRate / 12);
-    if (corpus < 0) {
-      corpus = 0;
-      break;
-    }
-  }
-
-  return Math.round(corpus);
-};
-
-// Monte Carlo Success Probability Simulation
-const calculateSuccessProbability = (params, iterations = 300) => {
-  let successCount = 0;
-  const meanReturn = params.preRetirementRate;
-  const stdDev = 0.15; // Volatility
-
-  for (let i = 0; i < iterations; i++) {
-    const randomReturn = Math.max(-0.20, meanReturn + gaussianRandom() * stdDev);
-    const finalCorpus = projectCorpusToAge(
-      params.currentAge,
-      params.targetAge,
-      params.retirementAge,
-      params.currentCorpus,
-      params.monthlyContribution,
-      randomReturn,
-      params.postRetirementRate,
-      params.monthlyExpenseAtRetirement,
-      params.inflationRate
-    );
-    if (finalCorpus > 0) successCount++;
-  }
-
-  return Math.round((successCount / iterations) * 100);
-};
-
-// Sustainable Monthly Income at Retirement (Safe Withdrawal Rate)
-const calculateMonthlyIncomeAtRetirement = (corpusAtRetirement, safeWithdrawalRate = 0.04) => {
-  const annualIncome = corpusAtRetirement * safeWithdrawalRate;
-  return Math.round(annualIncome / 12);
-};
+import { formatINR, calculateInsuranceCoverage } from '../utils/financeEngines';
+import {
+  calculateCurrentCorpus,
+  calculateInflationAdjustedExpenses,
+  calculateHealthcareCosts,
+  calculateLifeEventCosts,
+  calculateSafeWithdrawalIncome,
+  calculateRequiredRetirementCorpus,
+  calculateRetirementTrajectory,
+  calculateSuccessProbability,
+  calculateRetirementHealthScore,
+  generateAICFOAdvisorInsights
+} from '../utils/retirementEngine';
 
 export default function RetirementSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
-  // 1. Assumptions State
+  // 1. Assumptions State (Persisted in SQLite/DB)
   const [assumptions, setAssumptions] = useState(() => {
     return DB.getObj('retirement_assumptions', {
       currentAge: 35,
@@ -120,18 +29,18 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     });
   });
 
-  // 2. Income Sources State
+  // 2. Income Sources State (Persisted in SQLite/DB)
   const [incomeSources, setIncomeSources] = useState(() => {
     const defaultOwnerName = owners[0]?.name || 'Chinmaya M';
     const spouseName = owners[1]?.name || 'Sarah M';
     return DB.getObj('income_sources', [
-      { id: 'inc_1', name: 'Primary Salary', amount: 18000000, owner: defaultOwnerName },
-      { id: 'inc_2', name: 'Spouse Salary', amount: 4800000, owner: spouseName },
-      { id: 'inc_3', name: 'Rental Income', amount: 1500000, owner: defaultOwnerName }
+      { id: 'inc_1', name: 'Primary Salary', amount: 1800000, owner: defaultOwnerName },
+      { id: 'inc_2', name: 'Spouse Salary', amount: 480000, owner: spouseName },
+      { id: 'inc_3', name: 'Rental Income', amount: 150000, owner: defaultOwnerName }
     ]);
   });
 
-  // 3. Expense Categories State
+  // 3. Expense Categories State (Persisted in SQLite/DB)
   const [expenseCategories, setExpenseCategories] = useState(() => {
     return DB.getObj('expense_categories', [
       { id: 'exp_1', name: 'Household & Groceries', monthlyAmount: 60000 },
@@ -143,13 +52,13 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     ]);
   });
 
-  // 4. Life Events State
+  // 4. Life Events State (Persisted in SQLite/DB)
   const [lifeEvents, setLifeEvents] = useState(() => {
     return DB.getObj('life_events', [
-      { id: 'evt_1', name: 'Education', year: 2026, amount: 3000000, category: 'school', colorClass: 'text-growth-indicator' },
-      { id: 'evt_2', name: 'Car Purchase', year: 2028, amount: 2000000, category: 'directions_car', colorClass: 'text-primary' },
-      { id: 'evt_3', name: 'Marriage', year: 2032, amount: 10000000, category: 'celebration', colorClass: 'text-[#ba1a1a]' },
-      { id: 'evt_4', name: 'House Painting', year: 2035, amount: 800000, category: 'format_paint', colorClass: 'text-[#725c00]' }
+      { id: 'evt_1', name: 'Child Higher Education', year: 2028, amount: 3000000, category: 'school', colorClass: 'text-growth-indicator' },
+      { id: 'evt_2', name: 'Vehicle Upgrade', year: 2030, amount: 2000000, category: 'directions_car', colorClass: 'text-primary' },
+      { id: 'evt_3', name: 'Child Marriage', year: 2035, amount: 5000000, category: 'celebration', colorClass: 'text-[#ba1a1a]' },
+      { id: 'evt_4', name: 'Home Renovation', year: 2038, amount: 1200000, category: 'format_paint', colorClass: 'text-[#725c00]' }
     ]);
   });
 
@@ -157,45 +66,42 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const [activeModal, setActiveModal] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
 
-  // Form States
-  const [formAssumption, setFormAssumption] = useState({ ...assumptions });
+  // Form States (String based for smooth input handling)
+  const [formAssumption, setFormAssumption] = useState({
+    currentAge: '35',
+    retirementAge: '58',
+    targetAge: '95',
+    preRetirementRate: '11',
+    postRetirementRate: '7',
+    inflationRate: '6',
+    healthcareInflationRate: '8',
+    safeWithdrawalRate: '4',
+    recommendedSavingsRate: '20'
+  });
   const [formIncome, setFormIncome] = useState({ name: '', amount: '', owner: owners[0]?.name || 'Chinmaya M' });
   const [formExpense, setFormExpense] = useState({ name: '', monthlyAmount: '' });
   const [formEvent, setFormEvent] = useState({ name: '', year: '', amount: '', category: 'school' });
 
   // Sync Form Assumption whenever modal opens
   useEffect(() => {
-    setFormAssumption({ ...assumptions });
+    if (activeModal === 'assumptions') {
+      setFormAssumption({
+        currentAge: String(assumptions.currentAge ?? 35),
+        retirementAge: String(assumptions.retirementAge ?? 58),
+        targetAge: String(assumptions.targetAge ?? 95),
+        preRetirementRate: String(Math.round((assumptions.preRetirementRate ?? 0.11) * 1000) / 10),
+        postRetirementRate: String(Math.round((assumptions.postRetirementRate ?? 0.07) * 1000) / 10),
+        inflationRate: String(Math.round((assumptions.inflationRate ?? 0.06) * 1000) / 10),
+        healthcareInflationRate: String(Math.round((assumptions.healthcareInflationRate ?? 0.08) * 1000) / 10),
+        safeWithdrawalRate: String(Math.round((assumptions.safeWithdrawalRate ?? 0.04) * 1000) / 10),
+        recommendedSavingsRate: String(Math.round((assumptions.recommendedSavingsRate ?? 0.20) * 1000) / 10),
+      });
+    }
   }, [assumptions, activeModal]);
 
-  // 5. Live Portfolio Integrations
-  const liveFinancialAssets = useMemo(() => {
-    const savings = DB.get('savings') || [];
-    const fds = DB.get('fd') || [];
-    const stocks = DB.get('stocks') || [];
-    const mfs = DB.get('mf') || [];
-    const retirals = DB.get('retirals') || [];
-    const bonds = DB.get('bonds') || [];
-    const commodities = DB.get('commodities') || [];
-    const pms = DB.get('pms') || [];
-
-    const totalSavings = savings.reduce((sum, r) => sum + Number(r.balance || 0), 0);
-    const totalFD = fds.reduce((sum, r) => sum + Number(r.principal || 0), 0);
-    const totalStocks = stocks.reduce((sum, r) => sum + (Number(r.valueAtMarket || 0) || (Number(r.qty || 0) * Number(r.cmp || 0))), 0);
-    const totalMF = mfs.reduce((sum, r) => sum + Number(r.marketValue || 0), 0);
-    const totalRetirals = retirals.reduce((sum, r) => sum + Number(r.currentAmount || 0), 0);
-    const totalBonds = bonds.reduce((sum, r) => sum + Number(r.valueAtMarket || 0), 0);
-    const totalCommodities = commodities.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-    const totalPMS = pms.reduce((sum, r) => sum + Number(r.currentAmount || 0), 0);
-
-    const totalVal = totalSavings + totalFD + totalStocks + totalMF + totalRetirals + totalBonds + totalCommodities + totalPMS;
-    return totalVal > 0 ? totalVal : 111200000;
-  }, []);
-
-  const liveRealEstate = useMemo(() => {
-    const property = DB.get('property') || [];
-    const totalVal = property.reduce((sum, r) => sum + Number(r.marketValue || 0), 0);
-    return totalVal > 0 ? totalVal : 98000000;
+  // 5. Live Portfolio Integrations directly from DB
+  const liveCorpusData = useMemo(() => {
+    return calculateCurrentCorpus(DB.get.bind(DB));
   }, []);
 
   const totalAnnualIncome = useMemo(() => {
@@ -206,7 +112,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     return expenseCategories.reduce((sum, r) => sum + (Number(r.monthlyAmount || 0) * 12), 0);
   }, [expenseCategories]);
 
-  // 6. Comprehensive Calculations Engine
+  // 6. Comprehensive Standardized Calculations Engine
   const calculations = useMemo(() => {
     const currentAge = Number(assumptions.currentAge) || 35;
     const retirementAge = Number(assumptions.retirementAge) || 58;
@@ -215,42 +121,42 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const postRate = Number(assumptions.postRetirementRate) || 0.07;
     const infRate = Number(assumptions.inflationRate) || 0.06;
     const swr = Number(assumptions.safeWithdrawalRate) || 0.04;
-    const recSavingsRate = Number(assumptions.recommendedSavingsRate) || 0.20;
 
-    const monthlyIncome = totalAnnualIncome / 12;
-    const monthlyExpenses = totalAnnualExpenses / 12;
+    const monthlyIncome = totalAnnualIncome > 0 ? totalAnnualIncome / 12 : 150000;
+    const monthlyExpenses = totalAnnualExpenses > 0 ? totalAnnualExpenses / 12 : 65000;
     const monthlySavingsRate = Math.max(0, monthlyIncome - monthlyExpenses);
 
-    const currentCorpus = liveFinancialAssets + liveRealEstate;
+    const currentCorpus = liveCorpusData.totalCorpus;
     const yearsToRetirement = Math.max(0, retirementAge - currentAge);
-    const monthlyExpenseAtRetirement = monthlyExpenses * Math.pow(1 + infRate, yearsToRetirement);
+    const monthlyExpenseAtRetirement = calculateInflationAdjustedExpenses(monthlyExpenses, infRate, yearsToRetirement);
 
-    const corpusAtRetirement = projectCorpusToAge(
+    // Full yearly trajectory simulation accounting for life event deductions
+    const trajectory = calculateRetirementTrajectory({
       currentAge,
       retirementAge,
-      retirementAge,
-      currentCorpus,
-      monthlySavingsRate,
-      preRate,
-      postRate,
-      monthlyExpenseAtRetirement,
-      infRate
-    );
-
-    const corpusAtAge95 = projectCorpusToAge(
-      currentAge,
       targetAge,
-      retirementAge,
       currentCorpus,
-      monthlySavingsRate,
+      monthlySavings: monthlySavingsRate,
       preRate,
       postRate,
+      infRate,
       monthlyExpenseAtRetirement,
-      infRate
-    );
+      lifeEvents
+    });
 
-    const monthlyIncomeAtRetirement = calculateMonthlyIncomeAtRetirement(corpusAtRetirement, swr);
+    const retirementPoint = trajectory.find(p => p.age === retirementAge) || trajectory[trajectory.length - 1];
+    const corpusAtRetirement = retirementPoint?.corpus || currentCorpus;
 
+    const targetPoint = trajectory.find(p => p.age === targetAge) || trajectory[trajectory.length - 1];
+    const corpusAtAge95 = targetPoint?.corpus || 0;
+
+    const { monthlyIncome: monthlyIncomeAtRetirement } = calculateSafeWithdrawalIncome(corpusAtRetirement, swr);
+
+    const yearsInRetirement = Math.max(1, targetAge - retirementAge);
+    const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, postRate, infRate, yearsInRetirement);
+    const fundingRatio = requiredCorpus > 0 ? corpusAtRetirement / requiredCorpus : 1.0;
+
+    // Monte Carlo Simulation (Section 6)
     const successProbability = calculateSuccessProbability({
       currentAge,
       targetAge,
@@ -260,93 +166,147 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       preRetirementRate: preRate,
       postRetirementRate: postRate,
       monthlyExpenseAtRetirement,
-      inflationRate: infRate
+      inflationRate: infRate,
+      lifeEvents
+    }, 500);
+
+    // Insurance Score Integration
+    const insCoverage = calculateInsuranceCoverage(DB.get.bind(DB));
+    const insuranceScore = insCoverage?.score || 80;
+
+    // Standardized 8-Pillar Health Score (Section 3: 100 points maximum)
+    const healthScoreResult = calculateRetirementHealthScore({
+      monthlySavings: monthlySavingsRate,
+      monthlyIncome,
+      monthlyExpenses,
+      liquidCash: liveCorpusData.liquidCash,
+      totalAssets: liveCorpusData.totalCorpus,
+      totalLiabilities: (DB.get('loans') || []).reduce((s, l) => s + Number(l.outstanding || 0), 0),
+      corpusAtRetirement,
+      requiredCorpus,
+      insuranceScore,
+      lifeEventsCount: lifeEvents.length,
+      financialAssets: liveCorpusData.financialAssets,
+      realEstate: liveCorpusData.realEstate
     });
 
-    const monthsInRetirement = Math.max(1, (targetAge - retirementAge) * 12);
-    const realRate = (1 + postRate) / (1 + infRate) - 1;
-    const requiredCorpus = Math.round(monthlyExpenseAtRetirement * 12 * ((1 - Math.pow(1 + realRate, -(monthsInRetirement / 12))) / (realRate || 0.001)));
-    const fundingRatio = requiredCorpus > 0 ? corpusAtRetirement / requiredCorpus : 1.2;
+    // Milestone Ages for Visual Points along the Timeline Chart
+    const keyMilestones = Array.from(new Set([
+      currentAge,
+      Math.min(currentAge + 5, retirementAge - 3),
+      Math.min(currentAge + 10, retirementAge),
+      retirementAge,
+      Math.min(retirementAge + 10, targetAge - 5),
+      targetAge
+    ])).sort((a, b) => a - b);
 
-    const fundingScore = Math.min((fundingRatio / 1.2) * 100, 100);
-    const diversificationScore = 88;
-    const savingsRateScore = Math.min(((monthlySavingsRate / (monthlyIncome || 1)) / recSavingsRate) * 100, 100);
-    const goalCoverageScore = (lifeEvents.length / Math.max(1, lifeEvents.length)) * 100;
-
-    const healthScore = Math.round(
-      fundingScore * 0.40 +
-      diversificationScore * 0.20 +
-      savingsRateScore * 0.20 +
-      goalCoverageScore * 0.20
-    );
-
-    const milestoneAges = [55, 60, 70, 80, 95];
-    const wealthJourneyPoints = milestoneAges.map(age => {
-      let corp = 0;
-      if (age <= currentAge) {
-        corp = currentCorpus;
-      } else {
-        corp = projectCorpusToAge(
-          currentAge,
-          age,
-          retirementAge,
-          currentCorpus,
-          monthlySavingsRate,
-          preRate,
-          postRate,
-          monthlyExpenseAtRetirement,
-          infRate
-        );
-      }
-      return { age, corpus: corp };
+    const wealthJourneyPoints = keyMilestones.map(age => {
+      const match = trajectory.find(p => p.age === age) || trajectory[0];
+      return {
+        age,
+        year: match.year,
+        corpus: match.corpus,
+        phase: match.phase
+      };
     });
 
-    const insights = [];
-    if (fundingRatio >= 1.0) {
-      insights.push("You are financially independent.");
-    } else if (fundingRatio >= 0.8) {
-      insights.push(`Your retirement corpus is on track to fund ${Math.round(fundingRatio * 100)}% of your goal.`);
-    } else {
-      insights.push(`Your retirement corpus is projected to fall short by ${fmtCurrency(requiredCorpus - corpusAtRetirement)}.`);
-    }
+    // Dynamic SVG Curve Generation
+    const chartWidth = 500;
+    const chartHeight = 200;
+    const padding = 20;
+    const maxVal = Math.max(...trajectory.map(p => p.corpus), 1000000);
+    const minVal = 0;
+    const range = maxVal - minVal;
 
-    if (corpusAtAge95 > 0) {
-      insights.push(`Your retirement corpus is expected to sustain expenses till age ${targetAge}.`);
-    } else {
-      insights.push(`Your retirement corpus is projected to deplete before your target age of ${targetAge}.`);
-    }
+    const svgPoints = trajectory.map((p, idx) => {
+      const x = padding + (idx / Math.max(1, trajectory.length - 1)) * (chartWidth - padding * 2);
+      const y = chartHeight - padding - ((p.corpus - minVal) / range) * (chartHeight - padding * 2.5);
+      return { ...p, x, y };
+    });
 
-    insights.push("Largest risks are medical inflation and lower-than-expected equity returns.");
-    insights.push("Your children's education and marriage goals are adequately funded.");
-    
-    const realEstatePct = Math.round((liveRealEstate / (liveFinancialAssets + liveRealEstate)) * 100);
-    insights.push(`Real estate contributes approximately ${realEstatePct}% of family wealth and provides stability.`);
+    const linePath = svgPoints.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
+    const areaPath = `${linePath} L ${svgPoints[svgPoints.length - 1].x.toFixed(1)} ${chartHeight - padding} L ${svgPoints[0].x.toFixed(1)} ${chartHeight - padding} Z`;
+
+    const milestoneSvgDots = wealthJourneyPoints.map(m => {
+      const match = svgPoints.find(p => p.age === m.age) || svgPoints[0];
+      return {
+        ...m,
+        x: match.x,
+        y: match.y
+      };
+    });
+
+    const realEstatePct = liveCorpusData.totalCorpus > 0 ? Math.round((liveCorpusData.realEstate / liveCorpusData.totalCorpus) * 100) : 0;
+
+    // AI CFO Advisor Dynamic Insights
+    const insights = generateAICFOAdvisorInsights({
+      fundingRatio,
+      corpusAtRetirement,
+      requiredCorpus,
+      corpusAtAge95,
+      targetAge,
+      monthlySavings: monthlySavingsRate,
+      realEstatePct,
+      lifeEventsCount: lifeEvents.length,
+      insuranceScore
+    });
 
     return {
-      healthScore,
+      healthScore: healthScoreResult.score,
+      healthBreakdown: healthScoreResult.breakdown,
+      corpusAtRetirement,
       corpusAtAge95,
       monthlyIncomeAtRetirement,
       successProbability,
       fundingRatio,
       requiredCorpus,
       wealthJourneyPoints,
+      svgPoints,
+      linePath,
+      areaPath,
+      milestoneSvgDots,
       insights,
-      realEstatePct
+      realEstatePct,
+      monthlySavingsRate
     };
-  }, [assumptions, liveFinancialAssets, liveRealEstate, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
+  }, [assumptions, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
 
   // Recalculate Trigger
   const handleRecalculatePlan = () => {
-    if (showToast) showToast("Retirement plan recalculated against live data", "success");
+    if (showToast) showToast("Retirement intelligence synchronized live with database", "success");
   };
 
   // Save Assumption Handler
   const handleSaveAssumptions = (e) => {
     e.preventDefault();
-    DB.setObj('retirement_assumptions', formAssumption);
-    setAssumptions(formAssumption);
+
+    const currAge = Math.max(18, Math.min(100, Math.round(Number(formAssumption.currentAge) || 35)));
+    const retAge = Math.max(currAge + 1, Math.min(100, Math.round(Number(formAssumption.retirementAge) || 58)));
+    const tgtAge = Math.max(retAge + 1, Math.min(120, Math.round(Number(formAssumption.targetAge) || 95)));
+
+    const validated = {
+      currentAge: currAge,
+      retirementAge: retAge,
+      targetAge: tgtAge,
+      preRetirementRate: Math.max(0.01, Math.min(0.50, (Number(formAssumption.preRetirementRate) || 11) / 100)),
+      postRetirementRate: Math.max(0.01, Math.min(0.30, (Number(formAssumption.postRetirementRate) || 7) / 100)),
+      inflationRate: Math.max(0.01, Math.min(0.25, (Number(formAssumption.inflationRate) || 6) / 100)),
+      healthcareInflationRate: Math.max(0.01, Math.min(0.30, (Number(formAssumption.healthcareInflationRate) || 8) / 100)),
+      safeWithdrawalRate: Math.max(0.01, Math.min(0.15, (Number(formAssumption.safeWithdrawalRate) || 4) / 100)),
+      recommendedSavingsRate: Math.max(0.05, Math.min(0.80, (Number(formAssumption.recommendedSavingsRate) || 20) / 100)),
+    };
+
+    DB.setObj('retirement_assumptions', validated);
+    setAssumptions(validated);
     setActiveModal(null);
-    if (showToast) showToast("Retirement assumptions updated successfully", "success");
+
+    // Notify any listening components
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-assumptions-updated', { detail: validated }));
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: validated }));
+    }
+
+    if (showToast) showToast("Retirement assumptions updated and re-simulated", "success");
   };
 
   // Save Income Source Handler
@@ -361,6 +321,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     }
     DB.setObj('income_sources', updated);
     setIncomeSources(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
+    }
     setFormIncome({ name: '', amount: '', owner: owners[0]?.name || 'Chinmaya M' });
     setEditingItem(null);
     setActiveModal(null);
@@ -371,6 +334,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const updated = incomeSources.filter(item => item.id !== id);
     DB.setObj('income_sources', updated);
     setIncomeSources(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
+    }
     if (showToast) showToast("Income source deleted", "success");
   };
 
@@ -386,6 +352,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     }
     DB.setObj('expense_categories', updated);
     setExpenseCategories(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
+    }
     setFormExpense({ name: '', monthlyAmount: '' });
     setEditingItem(null);
     setActiveModal(null);
@@ -396,6 +365,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const updated = expenseCategories.filter(item => item.id !== id);
     DB.setObj('expense_categories', updated);
     setExpenseCategories(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
+    }
     if (showToast) showToast("Expense category deleted", "success");
   };
 
@@ -411,29 +383,35 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     }
     DB.setObj('life_events', updated);
     setLifeEvents(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
+    }
     setFormEvent({ name: '', year: '', amount: '', category: 'school' });
     setEditingItem(null);
     setActiveModal(null);
-    if (showToast) showToast("Life event updated successfully", "success");
+    if (showToast) showToast("Life event updated and deducted from retirement model", "success");
   };
 
   const handleDeleteLifeEvent = (id) => {
     const updated = lifeEvents.filter(item => item.id !== id);
     DB.setObj('life_events', updated);
     setLifeEvents(updated);
-    if (showToast) showToast("Life event deleted", "success");
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
+    }
+    if (showToast) showToast("Life event removed from model", "success");
   };
 
   return (
-    <div className="w-full text-[#191c1a] antialiased max-w-full overflow-hidden">
+    <div className="w-full text-[#191c1a] antialiased max-w-full overflow-hidden pb-16">
       <div className="w-full py-2">
         
-        {/* ─── Page Header (Matched to Loans / Insurance / Bonds Layout Style) ────── */}
+        {/* ─── Page Header ──────────────────────────────────────────────────────── */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Retirement Intelligence</h1>
             <p className="text-sm text-[#404944] mt-1">
-              AI CFO for your Family — Track corpus growth, drawdown sustainability, life event goals, and health score.
+              Live AI CFO planning engine — track growth trajectories, drawdown sustainability, life events, and health score.
             </p>
           </div>
 
@@ -441,7 +419,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             <button 
               type="button"
               onClick={handleRecalculatePlan}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">sync</span>
               Recalculate Plan
@@ -452,28 +430,28 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               onClick={() => setActiveModal('assumptions')}
               className="flex items-center gap-2 px-4 py-2 bg-[#1b6b51] text-white rounded-lg font-bold text-xs hover:bg-[#14533e] transition-all cursor-pointer border-none shadow-xs"
             >
-              <span className="material-symbols-outlined text-[18px]">add</span>
-              Add / Update
+              <span className="material-symbols-outlined text-[18px]">tune</span>
+              Plan Settings
             </button>
           </div>
         </header>
 
-        {/* ─── TOP KPI GRID (4 Cards - Full Width Responsive) ────────────────── */}
+        {/* ─── TOP KPI GRID (4 Cards) ────────────────────────────────────────── */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           
-          {/* KPI 1: Retirement Health */}
+          {/* KPI 1: Retirement Health (Standardized 8-Pillar Score) */}
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between relative overflow-hidden h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">RETIREMENT HEALTH</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Composite health score based on funding, diversification, and savings rate">info</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Standardized 8-pillar composite score: Savings (20), Emergency (10), Insurance (15), Debt (10), Corpus (20), Diversification (10), Liquidity (5), Goal Funding (10)">info</span>
             </div>
             <div>
               <div className="flex items-baseline gap-1">
-                <span className="text-[44px] font-extrabold text-[#1b6b51] leading-none">{calculations.healthScore}</span>
+                <span className="text-[40px] font-extrabold text-[#1b6b51] leading-none">{calculations.healthScore}</span>
                 <span className="text-xs font-semibold text-[#404944]">/100</span>
               </div>
               <p className="text-xs font-bold text-[#1b6b51] mt-1">
-                {calculations.healthScore >= 85 ? 'Strong' : calculations.healthScore >= 65 ? 'Moderate' : 'Needs Attention'}
+                {calculations.healthScore >= 85 ? 'Strong Readiness' : calculations.healthScore >= 65 ? 'Moderate' : 'Needs Attention'}
               </p>
             </div>
             <div className="absolute bottom-3 right-3 w-24 h-12 opacity-80 pointer-events-none">
@@ -487,12 +465,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           {/* KPI 2: Corpus at Age 95 */}
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
             <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">CORPUS AT AGE 95</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Projected net worth at target life expectancy age 95">info</span>
+              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">CORPUS AT AGE {assumptions.targetAge}</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Projected net worth at target life expectancy age">info</span>
             </div>
             <div>
-              <div className="text-2xl font-extrabold text-[#002d1f]">{fmtCurrency(calculations.corpusAtAge95)}</div>
-              <p className="text-xs text-[#404944] mt-1">At age {assumptions.targetAge}</p>
+              <div className="text-2xl font-extrabold text-[#002d1f] truncate">{formatINR(calculations.corpusAtAge95, true)}</div>
+              <p className="text-xs text-[#404944] mt-1">Life Expectancy Target</p>
             </div>
           </div>
 
@@ -500,11 +478,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">MONTHLY INCOME AT RETIREMENT</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Sustainable monthly inflation-adjusted withdrawal capacity">info</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Sustainable monthly inflation-adjusted withdrawal capacity via 4% SWR">info</span>
             </div>
             <div>
-              <div className="text-2xl font-extrabold text-[#002d1f]">{fmtCurrency(calculations.monthlyIncomeAtRetirement)}</div>
-              <p className="text-xs text-[#404944] mt-1">At retirement (age {assumptions.retirementAge})</p>
+              <div className="text-2xl font-extrabold text-[#002d1f] truncate">{formatINR(calculations.monthlyIncomeAtRetirement, true)}</div>
+              <p className="text-xs text-[#404944] mt-1">At age {assumptions.retirementAge} (4% SWR)</p>
             </div>
           </div>
 
@@ -512,13 +490,13 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between relative h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">SUCCESS PROBABILITY</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Monte Carlo simulation success rate across 300 market iterations">info</span>
+              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Monte Carlo simulation success rate across market iterations">info</span>
             </div>
             <div className="flex justify-between items-end">
               <div>
                 <div className="text-2xl font-extrabold text-[#002d1f]">{calculations.successProbability}%</div>
                 <p className="text-xs text-[#404944] mt-1">
-                  {calculations.successProbability >= 90 ? 'Very High' : calculations.successProbability >= 75 ? 'High' : 'Moderate'}
+                  {calculations.successProbability >= 85 ? 'Very High Confidence' : calculations.successProbability >= 65 ? 'Moderate Confidence' : 'Review Plan'}
                 </p>
               </div>
               <div className="w-11 h-11 relative">
@@ -532,7 +510,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
         </section>
 
-        {/* ─── MAIN DASHBOARD GRID (3 Columns - Full Width Responsive) ────────── */}
+        {/* ─── MAIN DASHBOARD GRID (3 Columns) ────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10">
           
           {/* Left Column: AI CFO Advisor (3 cols) */}
@@ -541,85 +519,84 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               <span className="material-symbols-outlined text-[20px] text-white">psychology</span>
               <h3 className="text-xs font-bold text-white uppercase tracking-wider">AI CFO ADVISOR</h3>
             </div>
-            <ul className="space-y-4 flex-1 overflow-y-auto pr-1 text-sm">
+            <ul className="space-y-3.5 flex-1 overflow-y-auto pr-1 text-sm custom-scroll">
               {calculations.insights.map((bullet, idx) => (
-                <li key={idx} className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-[18px] text-[#b3efd4] shrink-0 mt-0.5">check_circle</span>
-                  <p className="opacity-95 leading-snug">{bullet}</p>
+                <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm">
+                  <span className="material-symbols-outlined text-[16px] text-[#b3efd4] shrink-0 mt-0.5">check_circle</span>
+                  <p className="opacity-95 leading-relaxed">{bullet}</p>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Center Column: Wealth Journey Projected (6 cols) */}
-          <div className="col-span-1 lg:col-span-6 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col">
-            <div className="flex items-center gap-2 mb-4">
-              <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Projected trajectory showing accumulation to retirement and subsequent drawdown phase">info</span>
+          {/* Center Column: Wealth Journey Projected (6 cols - Dynamic Mathematical SVG) */}
+          <div className="col-span-1 lg:col-span-6 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
+                <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Exact mathematical trajectory: Accumulation phase with monthly compounding and life events, followed by inflation-adjusted drawdown phase">info</span>
+              </div>
+              <span className="text-[10px] font-bold text-[#1b6b51] bg-[#1b6b51]/10 px-2 py-0.5 rounded">
+                Peak: {formatINR(calculations.corpusAtRetirement, true)} (Age {assumptions.retirementAge})
+              </span>
             </div>
 
-            <div className="flex-1 relative w-full border-b border-l border-[#bfc9c2]/40 pl-4 pb-6 pt-6">
+            <div className="flex-1 relative w-full border-b border-l border-[#bfc9c2]/40 pl-2 pb-6 pt-4">
               
-              {/* SVG Chart Area */}
+              {/* Dynamic SVG Chart Area */}
               <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 500 200">
                 <defs>
                   <linearGradient id="area-gradient" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#1b6b51" stopOpacity="0.25"></stop>
-                    <stop offset="100%" stopColor="#1b6b51" stopOpacity="0"></stop>
+                    <stop offset="0%" stopColor="#1b6b51" stopOpacity="0.30"></stop>
+                    <stop offset="100%" stopColor="#1b6b51" stopOpacity="0.02"></stop>
                   </linearGradient>
                 </defs>
 
                 {/* Horizontal Grid lines */}
-                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="0" y2="0"></line>
-                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="50" y2="50"></line>
-                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="100" y2="100"></line>
-                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="150" y2="150"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="20" y2="20"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="70" y2="70"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="120" y2="120"></line>
+                <line className="stroke-[#bfc9c2]/20" x1="0" x2="500" y1="170" y2="170"></line>
 
                 {/* Shaded Area & Line Curve */}
-                <path d="M 0,140 L 100,90 L 250,45 L 400,15 L 500,65 L 500,200 L 0,200 Z" fill="url(#area-gradient)"></path>
-                <path className="stroke-[#1b6b51] fill-none" d="M 0,140 L 100,90 L 250,45 L 400,15 L 500,65" strokeWidth="3"></path>
+                <path d={calculations.areaPath} fill="url(#area-gradient)"></path>
+                <path className="stroke-[#1b6b51] fill-none" d={calculations.linePath} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"></path>
 
-                {/* Point 1: Age 55 */}
-                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="0" cy="140" r="4.5"></circle>
-                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="0" y="125">
-                  {fmtCurrency(calculations.wealthJourneyPoints[0]?.corpus || 112000000)}
-                </text>
-
-                {/* Point 2: Age 60 */}
-                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="100" cy="90" r="4.5"></circle>
-                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="100" y="75">
-                  {fmtCurrency(calculations.wealthJourneyPoints[1]?.corpus || 158000000)}
-                </text>
-
-                {/* Point 3: Age 70 */}
-                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="250" cy="45" r="4.5"></circle>
-                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="250" y="30">
-                  {fmtCurrency(calculations.wealthJourneyPoints[2]?.corpus || 243000000)}
-                </text>
-
-                {/* Point 4: Age 80 */}
-                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="400" cy="15" r="4.5"></circle>
-                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="400" y="0">
-                  {fmtCurrency(calculations.wealthJourneyPoints[3]?.corpus || 312000000)}
-                </text>
-
-                {/* Point 5: Age 95 */}
-                <circle className="fill-white stroke-[#1b6b51] stroke-2" cx="500" cy="65" r="4.5"></circle>
-                <text className="text-xs font-bold fill-[#191c1a]" textAnchor="middle" x="500" y="50">
-                  {fmtCurrency(calculations.wealthJourneyPoints[4]?.corpus || 248000000)}
-                </text>
-
-                {/* X-Axis Age Labels */}
-                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="0" y="218">55</text>
-                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="100" y="218">60</text>
-                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="250" y="218">70</text>
-                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="400" y="218">80</text>
-                <text className="text-[10px] font-bold fill-[#404944]" textAnchor="middle" x="500" y="218">95</text>
+                {/* Dynamic Milestone Dots */}
+                {calculations.milestoneSvgDots.map((dot, idx) => (
+                  <g key={dot.age || idx} className="group cursor-pointer">
+                    <circle 
+                      className="fill-white stroke-[#1b6b51] hover:fill-[#1b6b51] transition-all" 
+                      cx={dot.x} 
+                      cy={dot.y} 
+                      r="5" 
+                      strokeWidth="2.5"
+                    />
+                    <text 
+                      className="text-[10px] font-extrabold fill-[#002d1f]" 
+                      textAnchor="middle" 
+                      x={dot.x} 
+                      y={Math.max(12, dot.y - 10)}
+                    >
+                      {formatINR(dot.corpus, true)}
+                    </text>
+                    {/* X-Axis Age Labels */}
+                    <text 
+                      className="text-[10px] font-bold fill-[#404944]" 
+                      textAnchor="middle" 
+                      x={dot.x} 
+                      y="196"
+                    >
+                      {dot.age}
+                    </text>
+                  </g>
+                ))}
               </svg>
 
               {/* Captions */}
-              <div className="absolute -bottom-8 w-full text-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">AGE</div>
-              <div className="absolute -top-1 left-0 text-[10px] font-bold text-[#404944] uppercase tracking-wider">CORPUS (₹ CR)</div>
+              <div className="absolute -bottom-1 w-full text-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
+                AGE (YEARS)
+              </div>
             </div>
           </div>
 
@@ -639,20 +616,20 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     <th className="pb-2 text-right">AMOUNT</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#bfc9c2]/20">
+                <tbody className="divide-y divide-[#bfc9c2]/20 text-xs">
                   {lifeEvents.slice(0, 4).map((evt) => (
                     <tr key={evt.id}>
-                      <td className={`py-3 font-semibold ${evt.year === 2032 ? 'text-[#ba1a1a]' : evt.year === 2035 ? 'text-[#725c00]' : 'text-[#191c1a]'}`}>
+                      <td className="py-2.5 font-bold text-[#002d1f]">
                         {evt.year}
                       </td>
-                      <td className={`py-3 flex items-center gap-1.5 font-medium ${evt.year === 2032 ? 'text-[#ba1a1a]' : evt.year === 2035 ? 'text-[#725c00]' : 'text-[#191c1a]'}`}>
-                        <span className={`material-symbols-outlined text-[16px] ${evt.colorClass || 'text-[#1b6b51]'}`}>
+                      <td className="py-2.5 flex items-center gap-1.5 font-medium truncate">
+                        <span className={`material-symbols-outlined text-[15px] ${evt.colorClass || 'text-[#1b6b51]'}`}>
                           {evt.category || 'school'}
                         </span>
-                        {evt.name}
+                        <span className="truncate">{evt.name}</span>
                       </td>
-                      <td className={`py-3 text-right font-semibold ${evt.year === 2032 ? 'text-[#ba1a1a]' : evt.year === 2035 ? 'text-[#725c00]' : 'text-[#191c1a]'}`}>
-                        {fmtCurrency(evt.amount)}
+                      <td className="py-2.5 text-right font-bold text-[#191c1a]">
+                        {formatINR(evt.amount, true)}
                       </td>
                     </tr>
                   ))}
@@ -661,21 +638,22 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </div>
 
             <button 
+              type="button"
               onClick={() => setActiveModal('life_events')}
               className="w-full mt-4 py-2 text-[#002d1f] font-bold text-xs border border-[#bfc9c2]/50 rounded-lg flex items-center justify-center gap-1 hover:bg-[#f2f4f1] transition-colors cursor-pointer"
             >
-              View All Events
+              Manage Life Events ({lifeEvents.length})
               <span className="material-symbols-outlined text-[16px]">chevron_right</span>
             </button>
           </div>
 
         </div>
 
-        {/* ─── DETAILS SECTION (6 Clickable Cards in 3 Blocks) ──────────────────── */}
+        {/* ─── DETAILS SECTION (6 Sub-Cards in 3 Category Blocks) ────────────────── */}
         <section className="mt-6">
           <div className="mb-6 flex items-center gap-2">
             <h2 className="text-2xl font-bold text-[#191c1a]">Details</h2>
-            <span className="text-sm text-[#404944]">(Manage your financial plan)</span>
+            <span className="text-sm text-[#404944]">(Manage and fine-tune your retirement plan components)</span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -701,11 +679,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                       <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">payments</span>
                       <span className="text-xs font-bold text-[#191c1a]">1. Earnings</span>
                     </div>
-                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(totalAnnualIncome)}</div>
+                    <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(totalAnnualIncome, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">ANNUAL INCOME</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{incomeSources.length} INCOME SOURCES</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{incomeSources.length} SOURCES</div>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => setActiveModal('earnings')}
                     className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   >
@@ -720,15 +699,19 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                       <span className="material-symbols-outlined text-[16px] text-[#002d1f]">pie_chart</span>
                       <span className="text-xs font-bold text-[#191c1a]">2. Financial Assets</span>
                     </div>
-                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(liveFinancialAssets)}</div>
+                    <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(liveCorpusData.financialAssets, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL VALUE</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">8 ASSET TYPES</div>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => {
-                      if (onNavigateToSection) onNavigateToSection('assets');
-                      else if (onNavigateToTab) onNavigateToTab('assets');
-                      else setActiveModal('financial_assets');
+                      if (onNavigateToTab) {
+                        onNavigateToTab('assets');
+                      }
+                      if (onNavigateToSection) {
+                        onNavigateToSection('assets');
+                      }
                     }}
                     className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   >
@@ -743,11 +726,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                       <span className="material-symbols-outlined text-[16px] text-[#725c00]">home</span>
                       <span className="text-xs font-bold text-[#191c1a]">3. Real Estate</span>
                     </div>
-                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(liveRealEstate)}</div>
+                    <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(liveCorpusData.realEstate, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL VALUE</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">3 PROPERTIES</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{(DB.get('property') || []).length} PROPERTIES</div>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => {
                       if (onNavigateToSection) onNavigateToSection('property');
                     }}
@@ -781,11 +765,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                       <span className="material-symbols-outlined text-[16px] text-[#725c00]">shopping_cart</span>
                       <span className="text-xs font-bold text-[#191c1a]">4. Annual Expenses</span>
                     </div>
-                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{fmtCurrency(totalAnnualExpenses)}</div>
+                    <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(totalAnnualExpenses, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL (TODAY)</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{expenseCategories.length} EXPENSE CATEGORIES</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{expenseCategories.length} CATEGORIES</div>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => setActiveModal('expenses')}
                     className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   >
@@ -800,11 +785,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                       <span className="material-symbols-outlined text-[16px] text-[#ba1a1a]">flag</span>
                       <span className="text-xs font-bold text-[#191c1a]">5. Life Events</span>
                     </div>
-                    <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">{lifeEvents.length} / {lifeEvents.length}</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">ON TRACK</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{lifeEvents.length} PLANNED EVENTS</div>
+                    <div className="text-base font-extrabold text-[#002d1f] mb-0.5">{lifeEvents.length} Goals</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">FUNDED CAPACITY</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{lifeEvents.length} PLANNED</div>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => setActiveModal('life_events')}
                     className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
                   >
@@ -833,15 +819,21 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     <span className="material-symbols-outlined text-[16px] text-[#002d1f]">tune</span>
                     <span className="text-xs font-bold text-[#191c1a]">6. Assumptions</span>
                   </div>
-                  <div className="text-lg font-extrabold text-[#002d1f] mb-0.5">8</div>
-                  <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">KEY ASSUMPTIONS</div>
-                  <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">PLAN SETTINGS</div>
+                  <div className="text-sm font-black text-[#002d1f] mb-1">
+                    Ret. Age: {assumptions.retirementAge} • Life Exp: {assumptions.targetAge}
+                  </div>
+                  <div className="space-y-1 text-[11px] text-[#404944] mb-3">
+                    <div>Returns: <strong>{(assumptions.preRetirementRate * 100).toFixed(1)}% / {(assumptions.postRetirementRate * 100).toFixed(1)}%</strong></div>
+                    <div>Inflation: <strong>{(assumptions.inflationRate * 100).toFixed(1)}%</strong> (Med: {((assumptions.healthcareInflationRate || 0.08) * 100).toFixed(1)}%)</div>
+                    <div>SWR / Savings: <strong>{(assumptions.safeWithdrawalRate * 100).toFixed(1)}% / {(assumptions.recommendedSavingsRate * 100).toFixed(0)}%</strong></div>
+                  </div>
                 </div>
                 <button 
+                  type="button"
                   onClick={() => setActiveModal('assumptions')}
                   className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 mt-auto cursor-pointer"
                 >
-                  View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                  Edit Assumptions <span className="material-symbols-outlined text-[14px]">tune</span>
                 </button>
               </div>
             </div>
@@ -853,7 +845,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         <footer className="bg-[#f2f4f1] border border-[#bfc9c2]/40 rounded-lg mt-10 py-3 px-5 flex items-center gap-2">
           <span className="material-symbols-outlined text-[18px] text-[#404944]">info</span>
           <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">
-            Click on any section above to view and manage details. Keep your plan updated for accurate projections.
+            All projections update live when assets, liabilities, earnings, and expenses change in your private office database.
           </span>
         </footer>
 
@@ -868,7 +860,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="material-symbols-outlined text-[#1b6b51]">tune</span>
                 Retirement Plan Assumptions
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
             </div>
 
             <form onSubmit={handleSaveAssumptions} className="space-y-4">
@@ -877,8 +869,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <label className="block text-xs font-semibold text-[#404944] mb-1">Current Age</label>
                   <input 
                     type="number" 
+                    min="18"
+                    max="100"
                     value={formAssumption.currentAge} 
-                    onChange={e => setFormAssumption({ ...formAssumption, currentAge: Number(e.target.value) })}
+                    onChange={e => setFormAssumption({ ...formAssumption, currentAge: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -887,8 +881,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <label className="block text-xs font-semibold text-[#404944] mb-1">Retirement Age</label>
                   <input 
                     type="number" 
+                    min="25"
+                    max="100"
                     value={formAssumption.retirementAge} 
-                    onChange={e => setFormAssumption({ ...formAssumption, retirementAge: Number(e.target.value) })}
+                    onChange={e => setFormAssumption({ ...formAssumption, retirementAge: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -897,8 +893,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <label className="block text-xs font-semibold text-[#404944] mb-1">Target Age (Life Expectancy)</label>
                   <input 
                     type="number" 
+                    min="50"
+                    max="120"
                     value={formAssumption.targetAge} 
-                    onChange={e => setFormAssumption({ ...formAssumption, targetAge: Number(e.target.value) })}
+                    onChange={e => setFormAssumption({ ...formAssumption, targetAge: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -908,8 +906,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <input 
                     type="number" 
                     step="0.1" 
-                    value={formAssumption.preRetirementRate * 100} 
-                    onChange={e => setFormAssumption({ ...formAssumption, preRetirementRate: Number(e.target.value) / 100 })}
+                    min="1"
+                    max="50"
+                    value={formAssumption.preRetirementRate} 
+                    onChange={e => setFormAssumption({ ...formAssumption, preRetirementRate: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -919,8 +919,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <input 
                     type="number" 
                     step="0.1" 
-                    value={formAssumption.postRetirementRate * 100} 
-                    onChange={e => setFormAssumption({ ...formAssumption, postRetirementRate: Number(e.target.value) / 100 })}
+                    min="1"
+                    max="30"
+                    value={formAssumption.postRetirementRate} 
+                    onChange={e => setFormAssumption({ ...formAssumption, postRetirementRate: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -930,8 +932,23 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <input 
                     type="number" 
                     step="0.1" 
-                    value={formAssumption.inflationRate * 100} 
-                    onChange={e => setFormAssumption({ ...formAssumption, inflationRate: Number(e.target.value) / 100 })}
+                    min="1"
+                    max="25"
+                    value={formAssumption.inflationRate} 
+                    onChange={e => setFormAssumption({ ...formAssumption, inflationRate: e.target.value })}
+                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#404944] mb-1">Healthcare Inflation (%)</label>
+                  <input 
+                    type="number" 
+                    step="0.1" 
+                    min="1"
+                    max="30"
+                    value={formAssumption.healthcareInflationRate} 
+                    onChange={e => setFormAssumption({ ...formAssumption, healthcareInflationRate: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -941,19 +958,23 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <input 
                     type="number" 
                     step="0.1" 
-                    value={formAssumption.safeWithdrawalRate * 100} 
-                    onChange={e => setFormAssumption({ ...formAssumption, safeWithdrawalRate: Number(e.target.value) / 100 })}
+                    min="1"
+                    max="15"
+                    value={formAssumption.safeWithdrawalRate} 
+                    onChange={e => setFormAssumption({ ...formAssumption, safeWithdrawalRate: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
                 </div>
-                <div>
+                <div className="col-span-2">
                   <label className="block text-xs font-semibold text-[#404944] mb-1">Recommended Savings Rate (%)</label>
                   <input 
                     type="number" 
-                    step="0.1" 
-                    value={formAssumption.recommendedSavingsRate * 100} 
-                    onChange={e => setFormAssumption({ ...formAssumption, recommendedSavingsRate: Number(e.target.value) / 100 })}
+                    step="1" 
+                    min="5"
+                    max="80"
+                    value={formAssumption.recommendedSavingsRate} 
+                    onChange={e => setFormAssumption({ ...formAssumption, recommendedSavingsRate: e.target.value })}
                     className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                     required
                   />
@@ -961,8 +982,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-[#bfc9c2]/30">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Cancel</button>
-                <button type="submit" className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Save &amp; Recalculate</button>
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Cancel</button>
+                <button type="submit" className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Save &amp; Recalculate</button>
               </div>
             </form>
           </div>
@@ -978,7 +999,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="material-symbols-outlined text-[#1b6b51]">payments</span>
                 Manage Income Sources
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
             </div>
 
             <div className="space-y-3 max-h-[220px] overflow-y-auto mb-4 pr-1">
@@ -989,10 +1010,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     <div className="text-xs text-[#404944]">{inc.owner}</div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-[#002d1f]">{fmtCurrency(inc.amount)} / yr</span>
+                    <span className="font-bold text-[#002d1f]">{formatINR(inc.amount, true)} / yr</span>
                     <button 
+                      type="button"
                       onClick={() => handleDeleteIncome(inc.id)}
-                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer"
+                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer bg-transparent border-none"
                       title="Delete"
                     >
                       <span className="material-symbols-outlined text-[18px]">delete</span>
@@ -1023,8 +1045,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Close</button>
-                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Add Income</button>
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Close</button>
+                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Add Income</button>
               </div>
             </form>
           </div>
@@ -1040,7 +1062,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="material-symbols-outlined text-[#725c00]">shopping_cart</span>
                 Manage Expense Categories
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
             </div>
 
             <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
@@ -1048,10 +1070,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <div key={exp.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
                   <div className="font-bold text-[#191c1a]">{exp.name}</div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-[#002d1f]">{fmtCurrency(exp.monthlyAmount)} / mo</span>
+                    <span className="font-bold text-[#002d1f]">{formatINR(exp.monthlyAmount)} / mo</span>
                     <button 
+                      type="button"
                       onClick={() => handleDeleteExpense(exp.id)}
-                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer"
+                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer bg-transparent border-none"
                     >
                       <span className="material-symbols-outlined text-[18px]">delete</span>
                     </button>
@@ -1081,8 +1104,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Close</button>
-                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Add Category</button>
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Close</button>
+                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Add Category</button>
               </div>
             </form>
           </div>
@@ -1098,7 +1121,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="material-symbols-outlined text-[#ba1a1a]">flag</span>
                 Manage Planned Life Events
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
             </div>
 
             <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
@@ -1109,10 +1132,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     <span className="font-semibold text-[#191c1a]">{evt.name}</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-[#002d1f]">{fmtCurrency(evt.amount)}</span>
+                    <span className="font-bold text-[#002d1f]">{formatINR(evt.amount, true)}</span>
                     <button 
+                      type="button"
                       onClick={() => handleDeleteLifeEvent(evt.id)}
-                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer"
+                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer bg-transparent border-none"
                     >
                       <span className="material-symbols-outlined text-[18px]">delete</span>
                     </button>
@@ -1134,7 +1158,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 />
                 <input 
                   type="number" 
-                  placeholder="Year (e.g. 2030)"
+                  placeholder="Year"
                   value={formEvent.year}
                   onChange={e => setFormEvent({ ...formEvent, year: e.target.value })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
@@ -1150,40 +1174,67 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold">Close</button>
-                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e]">Add Event</button>
+                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Close</button>
+                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Add Event</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* ─── MODAL 5: FINANCIAL ASSETS BREAKDOWN ───────────────────────────────── */}
+      {/* ─── MODAL 5: FINANCIAL ASSETS BREAKDOWN (Live Holdings) ────────────────── */}
       {activeModal === 'financial_assets' && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
               <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#1b6b51]">pie_chart</span>
-                Financial Assets Allocation
+                Live Financial Assets Allocation
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer">✕</button>
+              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
             </div>
 
             <div className="text-sm mb-4 text-[#404944]">
-              Total Financial Assets Value: <span className="font-extrabold text-[#002d1f] text-lg ml-2">{fmtCurrency(liveFinancialAssets)}</span>
+              Total Live Financial Assets: <span className="font-extrabold text-[#002d1f] text-lg ml-2">{formatINR(liveCorpusData.financialAssets, true)}</span>
             </div>
 
             <div className="space-y-2 text-sm mb-4">
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>1. Mutual Funds</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.35)}</span></div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>2. Direct Equities (Stocks)</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.25)}</span></div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>3. Retirals (EPF/NPS/PPF)</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.20)}</span></div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>4. Fixed Deposits &amp; Savings</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.12)}</span></div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20"><span>5. Bonds &amp; PMS</span><span className="font-bold">{fmtCurrency(liveFinancialAssets * 0.08)}</span></div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
+                <span>1. Mutual Funds</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.mf, true)}</span>
+              </div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
+                <span>2. Direct Equities (Stocks)</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.stocks, true)}</span>
+              </div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
+                <span>3. Retirals (EPF/NPS/PPF)</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.retirals, true)}</span>
+              </div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
+                <span>4. Fixed Deposits &amp; Savings</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.fd + liveCorpusData.savings, true)}</span>
+              </div>
+              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
+                <span>5. Bonds, Commodities &amp; PMS</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.bonds + liveCorpusData.commodities + liveCorpusData.pms, true)}</span>
+              </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[#bfc9c2]/30">
-              <button onClick={() => setActiveModal(null)} className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold cursor-pointer">Close</button>
+            <div className="flex justify-between items-center pt-2 border-t border-[#bfc9c2]/30">
+              <button 
+                type="button"
+                onClick={() => {
+                  setActiveModal(null);
+                  if (onNavigateToTab) onNavigateToTab('assets');
+                  if (onNavigateToSection) onNavigateToSection('assets');
+                }} 
+                className="px-4 py-2 bg-[#002d1f] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#002116] border-none"
+              >
+                <span className="material-symbols-outlined text-[16px]">account_balance_wallet</span>
+                Open Asset Workspace
+              </button>
+              <button type="button" onClick={() => setActiveModal(null)} className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold cursor-pointer border-none">Close</button>
             </div>
           </div>
         </div>

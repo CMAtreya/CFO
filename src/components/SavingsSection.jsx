@@ -163,7 +163,7 @@ export default function SavingsSection({ owners = [], showToast }) {
           }
           const interestRate = Number(rawRate.toFixed(2));
 
-          const ownerCode = getImportRowVal(r, 'Account Owner', 'savings');
+          const ownerCode = getImportRowVal(r, 'Account Owner', 'savings') || getImportRowVal(r, 'Owner', 'savings');
           let matchedOwnerId = primaryOwner.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
@@ -173,6 +173,8 @@ export default function SavingsSection({ owners = [], showToast }) {
           return {
             id: `sav_${Date.now()}_${index}`,
             owner_id: matchedOwnerId,
+            fileOwner: ownerCode || '',
+            ownerCode: ownerCode || '',
             bankName,
             branch,
             accountNo,
@@ -203,14 +205,9 @@ export default function SavingsSection({ owners = [], showToast }) {
 
   const handleConfirmImportAllocation = (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
     DB.set('savings', finalData);

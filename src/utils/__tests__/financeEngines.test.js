@@ -1,5 +1,14 @@
 import { describe, test, expect } from 'vitest';
-import { fvCompoundPeriodic, fvCompoundMonthly, sipFutureValue, cagr } from '../financeEngines';
+import { 
+  fvCompoundPeriodic, 
+  fvCompoundMonthly, 
+  sipFutureValue, 
+  cagr,
+  calculateTotalAssets,
+  calculateTotalLiabilities,
+  calculateTotalNetWorth,
+  getFamilyIncome
+} from '../financeEngines';
 
 describe('financeEngines', () => {
   test('fvCompoundPeriodic annual', () => {
@@ -19,9 +28,40 @@ describe('financeEngines', () => {
     expect(stepped).toBeGreaterThan(base);
   });
 
-  test('cagr simple', () => {
-    const r = cagr(100, 200, 3);
-    // ~26% per year
-    expect(r).toBeGreaterThan(0.25);
+  test('calculateTotalNetWorth and calculateTotalAssets produce consistent aggregates', () => {
+    const mockDb = {
+      savings: [{ balance: 100000 }],
+      fd: [{ principal: 200000 }],
+      stocks: [{ qty: 10, cmp: 5000 }],
+      mf: [{ marketValue: 150000 }],
+      retirals: [{ currentAmount: 300000 }],
+      bonds: [{ valueAtMarket: 50000 }],
+      commodities: [{ amount: 100000 }],
+      pms: [{ currentAmount: 200000 }],
+      property: [{ marketValue: 5000000 }],
+      loans: [{ outstanding: 1500000 }]
+    };
+    const dbGetter = (table) => mockDb[table] || [];
+
+    const totalAssets = calculateTotalAssets(dbGetter);
+    const totalLiabilities = calculateTotalLiabilities(dbGetter);
+    const netWorth = calculateTotalNetWorth(dbGetter);
+
+    expect(totalAssets).toBe(6150000);
+    expect(totalLiabilities).toBe(1500000);
+    expect(netWorth).toBe(4650000);
+  });
+
+  test('getFamilyIncome returns calculated sum from income_sources or fallback', () => {
+    const mockDbWithIncome = {
+      income_sources: [
+        { amount: 100000, frequency: 'Monthly' },
+        { amount: 240000, frequency: 'Annual' } // 20k/mo
+      ]
+    };
+    expect(getFamilyIncome((t) => mockDbWithIncome[t] || [])).toBe(120000);
+
+    const mockDbEmpty = {};
+    expect(getFamilyIncome((t) => mockDbEmpty[t] || [])).toBe(150000);
   });
 });

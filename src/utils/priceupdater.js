@@ -421,3 +421,366 @@ export const fetchLiveHomeLoanRates = async () => {
   }
 };
 
+// ─── Live Commodity Pricing & Location-Aware Conversions ─────────────────────
+export const COMMODITY_TICKERS = {
+  Gold: { yahooSymbol: 'GC=F', unit: 'USD_PER_TROY_OZ', category: 'Precious Metals' },
+  Silver: { yahooSymbol: 'SI=F', unit: 'USD_PER_TROY_OZ', category: 'Precious Metals' },
+  Platinum: { yahooSymbol: 'PL=F', unit: 'USD_PER_TROY_OZ', category: 'Precious Metals' },
+  Palladium: { yahooSymbol: 'PA=F', unit: 'USD_PER_TROY_OZ', category: 'Precious Metals' },
+  Copper: { yahooSymbol: 'HG=F', unit: 'USD_PER_LB', category: 'Industrial Metals' },
+  'WTI Crude': { yahooSymbol: 'CL=F', unit: 'USD_PER_BARREL', category: 'Energy' },
+  Brent: { yahooSymbol: 'BZ=F', unit: 'USD_PER_BARREL', category: 'Energy' },
+  'Natural Gas': { yahooSymbol: 'NG=F', unit: 'USD_PER_MMBTU', category: 'Energy' }
+};
+
+export const USD_INR_TICKER = 'USDINR=X';
+export const TROY_OZ_TO_GRAMS = 31.1035;
+export const LB_TO_KG = 0.45359237;
+
+/**
+ * Fetch live commodity prices from Yahoo Finance (via Electron IPC or browser fallback)
+ * @param {Object} location - user's location { currency, spreadFactor, city, country }
+ */
+export const fetchLiveCommodityPrices = async (location = null) => {
+  const api = (typeof window !== 'undefined') && (window.api || window.electronAPI);
+  if (api && api.commodities && typeof api.commodities.fetchLivePrices === 'function') {
+    try {
+      const res = await api.commodities.fetchLivePrices({ currency: location?.currency || 'INR' });
+      if (res && res.success) {
+        return res;
+      }
+    } catch (err) {
+      console.warn('Electron commodities:fetchLivePrices IPC failed:', err);
+    }
+  }
+
+  // Browser Fallback
+  try {
+    let usdInrRate = 86.5;
+    const usdQuote = await fetchStockPrice(USD_INR_TICKER);
+    if (usdQuote.success && usdQuote.data && usdQuote.data.price) {
+      usdInrRate = Number(usdQuote.data.price);
+    }
+
+    const fxRates = {
+      USD: 1.0,
+      INR: usdInrRate,
+      AED: 3.6725,
+      EUR: 0.92,
+      GBP: 0.79,
+      SGD: 1.34,
+      CAD: 1.37,
+      AUD: 1.52
+    };
+
+    const results = {};
+    for (const [name, config] of Object.entries(COMMODITY_TICKERS)) {
+      try {
+        const quote = await fetchStockPrice(config.yahooSymbol);
+        if (quote.success && quote.data && quote.data.price) {
+          const usdPrice = Number(quote.data.price);
+          let pricePerGramINR;
+          let unitLabel = 'per gram';
+
+          if (config.unit === 'USD_PER_TROY_OZ') {
+            pricePerGramINR = (usdPrice * usdInrRate) / TROY_OZ_TO_GRAMS;
+            unitLabel = 'per gram';
+          } else if (config.unit === 'USD_PER_LB') {
+            pricePerGramINR = (usdPrice * usdInrRate) / (LB_TO_KG * 1000);
+            unitLabel = 'per gram';
+          } else if (config.unit === 'USD_PER_BARREL') {
+            pricePerGramINR = usdPrice * usdInrRate;
+            unitLabel = 'per barrel';
+          } else if (config.unit === 'USD_PER_MMBTU') {
+            pricePerGramINR = usdPrice * usdInrRate;
+            unitLabel = 'per MMBtu';
+          } else {
+            pricePerGramINR = usdPrice * usdInrRate;
+          }
+
+          results[name] = {
+            currentPriceINR: Math.round(pricePerGramINR * 100) / 100,
+            changePercent: 0,
+            unit: unitLabel,
+            usdPrice,
+            unitType: config.unit,
+            fetchedAt: new Date().toISOString()
+          };
+        }
+      } catch (e) {
+        console.warn(`Browser fetch failed for ${name}:`, e);
+      }
+    }
+
+    if (Object.keys(results).length > 0) {
+      return { success: true, data: results, fxRates, cached: false };
+    }
+    return { success: false, error: 'Unable to fetch commodity prices' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+};
+
+/**
+ * Fetch live city rates from GoodReturns (via Electron IPC or browser fallback)
+ * @param {string} city - city name (e.g. 'Bengaluru', 'Mumbai', 'Chennai', 'Delhi')
+ */
+export const fetchGoodReturnsCityRates = async (city = 'Bengaluru') => {
+  const api = (typeof window !== 'undefined') && (window.api || window.electronAPI);
+  if (api && api.commodities && typeof api.commodities.fetchGoodReturnsRates === 'function') {
+    try {
+      const res = await api.commodities.fetchGoodReturnsRates({ city });
+      if (res && res.success) {
+        return res;
+      }
+    } catch (err) {
+      console.warn('Electron commodities:fetchGoodReturnsRates IPC failed:', err);
+    }
+  }
+
+  // Browser Fallback via proxy
+  try {
+    const slugMap = {
+      'bengaluru': 'bangalore',
+      'bangalore': 'bangalore',
+      'mumbai': 'mumbai',
+      'delhi': 'delhi',
+      'delhi / ncr': 'delhi',
+      'chennai': 'chennai',
+      'hyderabad': 'hyderabad',
+      'kolkata': 'kolkata',
+      'ahmedabad': 'ahmedabad',
+      'kochi': 'kerala',
+      'kerala': 'kerala',
+      'pune': 'pune',
+      'jaipur': 'jaipur',
+      'coimbatore': 'coimbatore',
+      'surat': 'surat',
+      'lucknow': 'lucknow'
+    };
+    const citySlug = slugMap[city.toLowerCase().trim()] || 'bangalore';
+    const goldUrl = `https://www.goodreturns.in/gold-rates/${citySlug}.html`;
+    const silverUrl = `https://www.goodreturns.in/silver-rates/${citySlug}.html`;
+
+    const [goldHtml, silverHtml] = await Promise.all([
+      fetchText(goldUrl),
+      fetchText(silverUrl)
+    ]);
+
+    const results = {
+      city,
+      citySlug,
+      source: 'GoodReturns',
+      gold: {
+        purity24K: { per1g: 0, per8g: 0, per10g: 0, per100g: 0, perTola: 0 },
+        purity22K: { per1g: 0, per8g: 0, per10g: 0, per100g: 0, perTola: 0 },
+        purity18K: { per1g: 0, per8g: 0, per10g: 0, per100g: 0 },
+        change24K: 0,
+        change22K: 0
+      },
+      silver: {
+        per1g: 0,
+        per10g: 0,
+        per100g: 0,
+        per1kg: 0,
+        change: 0
+      },
+      fetchedAt: new Date().toISOString()
+    };
+
+    const goldTable = (goldHtml.match(/<table[\s\S]*?<\/table>/gi) || [])[0];
+    if (goldTable) {
+      const rows = goldTable.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+      for (const row of rows) {
+        const cells = (row.match(/<td[\s\S]*?<\/td>/gi) || []).map(td => td.replace(/<[^>]+>/g, '').replace(/&#x20b9;|\u20B9|₹|,|\s/g, '').trim());
+        if (cells.length >= 4) {
+          const grams = cells[0];
+          const p24k = parseFloat(cells[1]);
+          const p22k = parseFloat(cells[2]);
+          const p18k = parseFloat(cells[3]);
+
+          if (grams === '1') {
+            results.gold.purity24K.per1g = p24k;
+            results.gold.purity22K.per1g = p22k;
+            results.gold.purity18K.per1g = p18k;
+            results.gold.purity24K.perTola = Math.round(p24k * 11.6638);
+            results.gold.purity22K.perTola = Math.round(p22k * 11.6638);
+          } else if (grams === '8') {
+            results.gold.purity24K.per8g = p24k;
+            results.gold.purity22K.per8g = p22k;
+            results.gold.purity18K.per8g = p18k;
+          } else if (grams === '10') {
+            results.gold.purity24K.per10g = p24k;
+            results.gold.purity22K.per10g = p22k;
+            results.gold.purity18K.per10g = p18k;
+          } else if (grams === '100') {
+            results.gold.purity24K.per100g = p24k;
+            results.gold.purity22K.per100g = p22k;
+            results.gold.purity18K.per100g = p18k;
+          }
+        }
+      }
+    }
+
+    const silverTable = (silverHtml.match(/<table[\s\S]*?<\/table>/gi) || [])[0];
+    if (silverTable) {
+      const rows = silverTable.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+      for (const row of rows) {
+        const cells = (row.match(/<td[\s\S]*?<\/td>/gi) || []).map(td => td.replace(/<[^>]+>/g, '').replace(/&#x20b9;|\u20B9|₹|,|\s/g, '').trim());
+        if (cells.length >= 2) {
+          const grams = cells[0];
+          const todayPrice = parseFloat(cells[1]);
+          if (grams === '1') results.silver.per1g = todayPrice;
+          else if (grams === '10') results.silver.per10g = todayPrice;
+          else if (grams === '100') results.silver.per100g = todayPrice;
+          else if (grams === '1000') results.silver.per1kg = todayPrice;
+        }
+      }
+    }
+
+    if (results.gold.purity24K.per1g > 0) {
+      return { success: true, data: results, cached: false };
+    }
+    return { success: false, error: 'Could not parse GoodReturns data' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+};
+
+/**
+ * Calculates localized prices in user's currency and city spread
+ * Merges GoodReturns retail rates for Indian cities when available
+ */
+export function calculateLocalizedCommodityPrices(commodityData, fxRates, location, goodReturnsData = null) {
+  if (!commodityData) return {};
+  
+  const targetCurrency = location?.currency || 'INR';
+  const fxRate = fxRates?.[targetCurrency] || (targetCurrency === 'INR' ? 86.5 : (targetCurrency === 'USD' ? 1.0 : (targetCurrency === 'AED' ? 3.6725 : 1.0)));
+  const spreadFactor = Number(location?.spreadFactor || 1.0);
+
+  const localized = {};
+
+  for (const [name, item] of Object.entries(commodityData)) {
+    const usdPrice = item.usdPrice || (item.currentPriceINR / (fxRates?.INR || 86.5) * (item.unitType === 'USD_PER_TROY_OZ' ? TROY_OZ_TO_GRAMS : 1));
+    let baseLocalPrice;
+
+    if (item.unitType === 'USD_PER_TROY_OZ') {
+      // Per gram in target currency
+      baseLocalPrice = ((usdPrice * fxRate) / TROY_OZ_TO_GRAMS) * spreadFactor;
+    } else if (item.unitType === 'USD_PER_LB') {
+      // Per gram in target currency
+      baseLocalPrice = ((usdPrice * fxRate) / (LB_TO_KG * 1000)) * spreadFactor;
+    } else {
+      // Per barrel / unit
+      baseLocalPrice = (usdPrice * fxRate) * spreadFactor;
+    }
+
+    localized[name] = {
+      ...item,
+      localPrice: Math.round(baseLocalPrice * 100) / 100,
+      currency: targetCurrency,
+      currencySymbol: location?.currencySymbol || (targetCurrency === 'INR' ? '₹' : (targetCurrency === 'USD' ? '$' : targetCurrency)),
+      changePercent: item.changePercent || 0,
+      usdPrice
+    };
+  }
+
+  // Calculate specialized bullion purity breakdown for Gold
+  // If GoodReturns data is available for India (INR), use the exact city retail rates
+  if (goodReturnsData && goodReturnsData.gold && goodReturnsData.gold.purity24K?.per1g > 0 && targetCurrency === 'INR') {
+    const gr = goodReturnsData;
+    localized.Gold = {
+      ...localized.Gold,
+      localPrice: gr.gold.purity24K.per1g,
+      goodReturnsRate: gr.gold.purity24K.per1g,
+      source: 'GoodReturns'
+    };
+
+    localized.GoldBreakdown = {
+      purity24K: {
+        per1g: gr.gold.purity24K.per1g,
+        per8g: gr.gold.purity24K.per8g || Math.round(gr.gold.purity24K.per1g * 8),
+        per10g: gr.gold.purity24K.per10g || Math.round(gr.gold.purity24K.per1g * 10),
+        perTola: gr.gold.purity24K.perTola || Math.round(gr.gold.purity24K.per1g * 11.6638),
+        per100g: gr.gold.purity24K.per100g || Math.round(gr.gold.purity24K.per1g * 100),
+        perTroyOz: Math.round(gr.gold.purity24K.per1g * TROY_OZ_TO_GRAMS)
+      },
+      purity22K: {
+        per1g: gr.gold.purity22K.per1g,
+        per8g: gr.gold.purity22K.per8g || Math.round(gr.gold.purity22K.per1g * 8),
+        per10g: gr.gold.purity22K.per10g || Math.round(gr.gold.purity22K.per1g * 10),
+        perTola: gr.gold.purity22K.perTola || Math.round(gr.gold.purity22K.per1g * 11.6638),
+        per100g: gr.gold.purity22K.per100g || Math.round(gr.gold.purity22K.per1g * 100)
+      },
+      purity18K: {
+        per1g: gr.gold.purity18K.per1g,
+        per8g: gr.gold.purity18K.per8g || Math.round(gr.gold.purity18K.per1g * 8),
+        per10g: gr.gold.purity18K.per10g || Math.round(gr.gold.purity18K.per1g * 10),
+        per100g: gr.gold.purity18K.per100g || Math.round(gr.gold.purity18K.per1g * 100)
+      }
+    };
+  } else if (localized.Gold) {
+    const gold24kPerGram = localized.Gold.localPrice;
+    const gold22kPerGram = Math.round((gold24kPerGram * (22 / 24)) * 100) / 100;
+    const gold18kPerGram = Math.round((gold24kPerGram * (18 / 24)) * 100) / 100;
+
+    localized.GoldBreakdown = {
+      purity24K: {
+        per1g: gold24kPerGram,
+        per8g: Math.round(gold24kPerGram * 8),
+        per10g: Math.round(gold24kPerGram * 10),
+        perTola: Math.round(gold24kPerGram * 11.6638),
+        perTroyOz: Math.round(gold24kPerGram * TROY_OZ_TO_GRAMS)
+      },
+      purity22K: {
+        per1g: gold22kPerGram,
+        per8g: Math.round(gold22kPerGram * 8),
+        per10g: Math.round(gold22kPerGram * 10),
+        perTola: Math.round(gold22kPerGram * 11.6638)
+      },
+      purity18K: {
+        per1g: gold18kPerGram,
+        per10g: Math.round(gold18kPerGram * 10)
+      }
+    };
+  }
+
+  // Calculate Silver breakdown
+  if (goodReturnsData && goodReturnsData.silver && goodReturnsData.silver.per1g > 0 && targetCurrency === 'INR') {
+    const gr = goodReturnsData;
+    localized.Silver = {
+      ...localized.Silver,
+      localPrice: gr.silver.per1g,
+      goodReturnsRate: gr.silver.per1g,
+      source: 'GoodReturns'
+    };
+
+    localized.SilverBreakdown = {
+      per1g: gr.silver.per1g,
+      per10g: gr.silver.per10g || Math.round(gr.silver.per1g * 10),
+      per100g: gr.silver.per100g || Math.round(gr.silver.per1g * 100),
+      per1kg: gr.silver.per1kg || Math.round(gr.silver.per1g * 1000)
+    };
+  } else if (localized.Silver) {
+    const silverPerGram = localized.Silver.localPrice;
+    localized.SilverBreakdown = {
+      per1g: silverPerGram,
+      per10g: Math.round(silverPerGram * 10 * 100) / 100,
+      per100g: Math.round(silverPerGram * 100),
+      per1kg: Math.round(silverPerGram * 1000)
+    };
+  }
+
+  // Calculate Copper breakdown
+  if (localized.Copper) {
+    const copperPerGram = localized.Copper.localPrice;
+    localized.CopperBreakdown = {
+      per1g: copperPerGram,
+      per1kg: Math.round(copperPerGram * 1000 * 100) / 100,
+      per1lb: Math.round(copperPerGram * 1000 * LB_TO_KG * 100) / 100
+    };
+  }
+
+  return localized;
+}
+

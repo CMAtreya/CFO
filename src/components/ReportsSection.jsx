@@ -1,5 +1,19 @@
 import React, { useState, useMemo } from 'react';
 import { DB } from '../utils/db';
+import {
+  formatINR,
+  calculateLoanStatus,
+  isLoanActive,
+  calculateTotalSanctioned,
+  calculateActiveDebt,
+  calculateTotalActiveEMI,
+  calculateDebtToAssetRatio,
+  calculateDebtToIncomeRatio,
+  calculatePortfolioAmortization,
+  calculateInterestBurden,
+  calculateRepaymentEfficiencyScore,
+  getFamilyIncome
+} from '../utils/financeEngines';
 
 const getOwnerAvatar = (name) => {
   if (!name) return `https://api.dicebear.com/7.x/avataaars/svg?seed=Family`;
@@ -10,25 +24,17 @@ const getOwnerAvatar = (name) => {
   return `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cleanName)}`;
 };
 
-const formatIndianCurrency = (amount, compact = false) => {
-  const numericAmount = Number(amount) || 0;
-  if (compact) {
-    if (Math.abs(numericAmount) >= 10000000) {
-      return `₹${(numericAmount / 10000000).toFixed(2)} Cr`;
-    }
-    if (Math.abs(numericAmount) >= 100000) {
-      return `₹${(numericAmount / 100000).toFixed(2)} L`;
-    }
-    if (Math.abs(numericAmount) >= 1000) {
-      return `₹${(numericAmount / 1000).toFixed(1)} k`;
-    }
-  }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0
-  }).format(numericAmount);
+const LOAN_TYPE_BADGES = {
+  'Home Loan': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  'Car Loan': 'bg-indigo-100 text-indigo-800 border-indigo-300',
+  'Personal Loan': 'bg-amber-100 text-amber-800 border-amber-300',
+  'Education Loan': 'bg-sky-100 text-sky-800 border-sky-300',
+  'Gold Loan': 'bg-yellow-100 text-yellow-800 border-yellow-300',
+  'Business Loan': 'bg-purple-100 text-purple-800 border-purple-300',
+  'Overdraft': 'bg-[#002d1f]/10 text-[#002d1f] border-[#002d1f]/30'
 };
+
+const fmtCurr = (val, compact = false) => formatINR(val, compact);
 
 export default function ReportsSection({ owners = [], setOwners, showToast }) {
   const [filterType, setFilterType] = useState('ALL');
@@ -60,8 +66,20 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     const pms = (DB.get("pms") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0);
     const property = (DB.get("property") || []).reduce((s, a) => s + Number(a.marketValue || 0), 0);
     
-    const loans = loansList.reduce((s, a) => s + Number(a.outstandingAmount || a.balance || a.amount || 0), 0);
-    const totalMonthlyEMI = loansList.reduce((s, a) => s + Number(a.emi || a.monthlyEMI || 0), 0);
+    // Centralized Dynamic Loans & Liabilities Calculations
+    const totalSanctioned = calculateTotalSanctioned(loansList);
+    const totalActiveDebt = calculateActiveDebt(loansList);
+    const totalMonthlyEMI = calculateTotalActiveEMI(loansList);
+    const principalRepaid = Math.max(0, totalSanctioned - totalActiveDebt);
+    const principalRepaidPct = totalSanctioned > 0 ? ((principalRepaid / totalSanctioned) * 100).toFixed(1) : "0.0";
+    
+    const activeLoans = loansList.filter(isLoanActive);
+    const activeLoansCount = activeLoans.length;
+    const closedLoansCount = loansList.length - activeLoansCount;
+
+    // Portfolio Amortization Engine
+    const portfolioAmort = calculatePortfolioAmortization(loansList);
+    const totalEstInterest = portfolioAmort.totalRemainingInterest;
 
     const totalSumAssured = insuranceList.reduce((s, a) => s + Number(a.sumAssured || a.coverage || 0), 0);
     const totalAnnualPremium = insuranceList.reduce((s, a) => s + Number(a.premium || a.annualPremium || 0), 0);
@@ -70,7 +88,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     const totalRetiralsSip = retiralsList.reduce((s, a) => s + Number(a.monthlyContribution || 0), 0);
 
     let totalAssets = savings + fd + stocks + mf + retirals + bonds + commodities + pms + property;
-    let totalLiabilities = loans;
+    let totalLiabilities = totalActiveDebt;
     let netWorth = totalAssets - totalLiabilities;
 
     // Overwrite with Historical Snapshot Data if selected
@@ -81,7 +99,18 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       if (activeSnapshot.totalRetirals !== undefined) totalRetiralsCorpus = Number(activeSnapshot.totalRetirals) || retirals;
     }
 
-    const debtToAssetRatio = totalAssets > 0 ? (totalLiabilities / totalAssets) * 100 : 0;
+    const debtToAssetRatio = calculateDebtToAssetRatio(totalLiabilities, totalAssets);
+    const monthlyIncome = getFamilyIncome(DB.get.bind(DB), 250000);
+    const debtToIncomeRatio = calculateDebtToIncomeRatio(totalMonthlyEMI, monthlyIncome);
+    const interestBurden = calculateInterestBurden(totalEstInterest, totalLiabilities);
+    const repaymentEfficiency = calculateRepaymentEfficiencyScore({
+      totalSanctioned,
+      totalOutstanding: totalLiabilities,
+      totalEMI: totalMonthlyEMI,
+      monthlyIncome,
+      assetBackedConcentrationPct: 83.5,
+      totalEstInterest
+    });
 
     const modules = [
       { id: 'savings', name: 'Savings & Bank Accounts', category: 'Cash & Bank', amount: savings, type: 'asset', icon: 'account_balance', count: (DB.get("savings") || []).length },
@@ -94,7 +123,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       { id: 'pms', name: 'PMS & AIF Portfolios', category: 'Alternatives', amount: pms, type: 'asset', icon: 'query_stats', count: (DB.get("pms") || []).length },
       { id: 'property', name: 'Property & Real Estate', category: 'Real Estate', amount: property, type: 'asset', icon: 'home', count: (DB.get("property") || []).length },
       { id: 'insurance', name: 'Insurance Sum Assured', category: 'Risk Cover', amount: totalSumAssured, type: 'cover', icon: 'shield', count: insuranceList.length },
-      { id: 'loans', name: 'Mortgages & Home Loans', category: 'Liabilities', amount: totalLiabilities, type: 'liability', icon: 'credit_card', count: loansList.length },
+      { id: 'loans', name: 'Loans & Liabilities', category: 'Liabilities', amount: totalLiabilities, type: 'liability', icon: 'credit_card', count: loansList.length, sanctioned: totalSanctioned, emi: totalMonthlyEMI },
     ];
 
     const activeCount = modules.filter(m => m.amount > 0).length;
@@ -102,9 +131,19 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     return {
       totalAssets,
       totalLiabilities,
+      totalSanctioned,
+      principalRepaid,
+      principalRepaidPct,
       netWorth,
       debtToAssetRatio,
+      debtToIncomeRatio,
       totalMonthlyEMI,
+      totalEstInterest,
+      portfolioAmort,
+      interestBurden,
+      repaymentEfficiency,
+      activeLoansCount,
+      closedLoansCount,
       totalSumAssured,
       totalAnnualPremium,
       totalRetiralsCorpus,
@@ -114,11 +153,13 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     };
   }, [loansList, insuranceList, retiralsList, activeSnapshot]);
 
-  // 4. Compute Family Member Wealth & Coverage Breakdown
+  // 4. Compute Family Member Wealth & Coverage Breakdown with Precise Loan Integration
   const ownerBreakdown = useMemo(() => {
     const assetTotals = {};
     const liabilityTotals = {};
     const insuranceTotals = {};
+    const sancTotals = {};
+    const emiTotals = {};
 
     const addVal = (ownerId, val, type = 'asset') => {
       const oid = ownerId || (owners[0]?.id) || 'primary';
@@ -128,6 +169,10 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
         liabilityTotals[oid] = (liabilityTotals[oid] || 0) + val;
       } else if (type === 'insurance') {
         insuranceTotals[oid] = (insuranceTotals[oid] || 0) + val;
+      } else if (type === 'sanctioned') {
+        sancTotals[oid] = (sancTotals[oid] || 0) + val;
+      } else if (type === 'emi') {
+        emiTotals[oid] = (emiTotals[oid] || 0) + val;
       }
     };
 
@@ -140,7 +185,20 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     (DB.get("commodities") || []).forEach(a => addVal(a.owner_id, Number(a.amount || 0), 'asset'));
     (DB.get("pms") || []).forEach(a => addVal(a.owner_id, Number(a.currentAmount || 0), 'asset'));
     (DB.get("property") || []).forEach(a => addVal(a.owner_id, Number(a.marketValue || 0), 'asset'));
-    loansList.forEach(a => addVal(a.owner_id, Number(a.outstandingAmount || a.balance || a.amount || 0), 'liability'));
+
+    // Dynamic loans integration for owner distribution
+    loansList.forEach(l => {
+      const sanc = Number(l.sanctionedAmount ?? l.sanctioned_amount ?? l.original_principal ?? l.principal ?? 0);
+      addVal(l.owner_id || l.owner, sanc, 'sanctioned');
+
+      if (isLoanActive(l)) {
+        const out = Number(l.current_outstanding ?? l.outstanding ?? l.outstanding_amount ?? l.outstandingAmount ?? l.balance ?? l.amount ?? 0);
+        const emi = Number(l.EMI ?? l.emi ?? l.monthlyEMI ?? 0);
+        addVal(l.owner_id || l.owner, out, 'liability');
+        addVal(l.owner_id || l.owner, emi, 'emi');
+      }
+    });
+
     insuranceList.forEach(a => addVal(a.owner_id, Number(a.sumAssured || a.coverage || 0), 'insurance'));
 
     const totalNW = portfolioData.netWorth || 1;
@@ -148,6 +206,8 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     return owners.map(o => {
       const assets = assetTotals[o.id] || 0;
       const liabilities = liabilityTotals[o.id] || 0;
+      const sanctioned = sancTotals[o.id] || 0;
+      const emi = emiTotals[o.id] || 0;
       const cover = insuranceTotals[o.id] || 0;
       const nw = assets - liabilities;
       const pct = Math.max(0, ((nw / totalNW) * 100));
@@ -155,6 +215,8 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
         owner: o,
         assets,
         liabilities,
+        sanctioned,
+        emi,
         insuranceCover: cover,
         netWorth: nw,
         pct: pct.toFixed(1)
@@ -259,18 +321,25 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     csvString += 'Metric,Value (INR)\n';
     csvString += `Net Worth,${portfolioData.netWorth}\n`;
     csvString += `Total Assets,${portfolioData.totalAssets}\n`;
-    csvString += `Total Liabilities,${portfolioData.totalLiabilities}\n`;
+    csvString += `Total Outstanding Liabilities,${portfolioData.totalLiabilities}\n`;
+    csvString += `Total Sanctioned Principal,${portfolioData.totalSanctioned}\n`;
+    csvString += `Total Principal Repaid,${portfolioData.principalRepaid}\n`;
     csvString += `Insurance Sum Assured Cover,${portfolioData.totalSumAssured}\n`;
     csvString += `Total Monthly EMI Obligation,${portfolioData.totalMonthlyEMI}\n`;
     csvString += `Total Annual Insurance Premium,${portfolioData.totalAnnualPremium}\n`;
     csvString += `Retirement Savings Corpus,${portfolioData.totalRetiralsCorpus}\n\n`;
 
-    // 2. LOANS & LIABILITIES
+    // 2. LOANS & LIABILITIES AUDIT
     csvString += '--- LOANS & MORTGAGES AUDIT ---\n';
-    csvString += 'Loan Name,Type,Lender,Principal (INR),Outstanding Balance (INR),Monthly EMI (INR),Interest Rate %,Owner\n';
+    csvString += 'Loan Name,Loan Type,Lender,Sanctioned Amount (INR),Current Outstanding (INR),Monthly EMI (INR),Interest Rate %,Due Date,Maturity Date,Status,Owner\n';
     loansList.forEach(l => {
-      const owner = owners.find(o => o.id === l.owner_id);
-      csvString += `"${l.name || 'Loan'}","${l.type || 'Mortgage'}","${l.lender || 'Bank'}",${l.principal || 0},${l.outstandingAmount || l.balance || l.amount || 0},${l.emi || l.monthlyEMI || 0},${l.interestRate || 0}%,"${owner ? owner.name : 'Primary'}"\n`;
+      const owner = owners.find(o => o.id === l.owner_id || o.id === l.owner);
+      const sanc = Number(l.sanctionedAmount ?? l.sanctioned_amount ?? l.original_principal ?? l.principal ?? 0);
+      const out = isLoanActive(l) ? Number(l.current_outstanding ?? l.outstanding ?? l.outstanding_amount ?? 0) : 0;
+      const emi = isLoanActive(l) ? Number(l.EMI ?? l.emi ?? l.monthlyEMI ?? 0) : 0;
+      const rate = Number(l.rate ?? l.interest_rate ?? l.interestRate ?? 0);
+      const status = calculateLoanStatus(l);
+      csvString += `"${l.name || l.loanName || 'Loan'}","${l.loanType || l.loan_type || 'Home Loan'}","${l.lender || 'Bank'}",${sanc},${out},${emi},${rate}%,${l.dueDate || l.emiDueDate || 5},"${l.endDate || l.maturity_date || ''}","${status}","${owner ? owner.name : 'Primary'}"\n`;
     });
     csvString += '\n';
 
@@ -312,7 +381,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
           <div>
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Reports &amp; Analytics Workspace</h1>
             <p className="text-sm text-[#404944] mt-1">
-              Audit wealth distribution, audit active asset modules, inspect historical snapshot reports, and export backups.
+              Audit wealth distribution, itemized asset modules, active loan liabilities, historical snapshots, and data backups.
             </p>
           </div>
 
@@ -329,7 +398,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                 <option value="LIVE">Live Real-Time Data (Current)</option>
                 {snapshotsList.map((snap) => (
                   <option key={snap.id} value={snap.id}>
-                    Snapshot: {snap.date_formatted || snap.snapshotDate || new Date(snap.timestamp).toLocaleDateString('en-IN')} — {snap.owner_name} ({formatIndianCurrency(snap.netWorth || snap.totalAssets, true)})
+                    Snapshot: {snap.date_formatted || snap.snapshotDate || new Date(snap.timestamp).toLocaleDateString('en-IN')} — {snap.owner_name} ({fmtCurr(snap.netWorth || snap.totalAssets, true)})
                   </option>
                 ))}
               </select>
@@ -356,7 +425,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                   Historical Portfolio Snapshot Report — {activeSnapshot.date_formatted || activeSnapshot.snapshotDate}
                 </h4>
                 <p className="text-[11px] opacity-90 m-0 mt-0.5">
-                  Captured for <strong>{activeSnapshot.owner_name}</strong> • Historical Net Worth: <strong>{formatIndianCurrency(activeSnapshot.netWorth || activeSnapshot.totalAssets, true)}</strong> • Risk Tier: Low {activeSnapshot.lowRiskPct || 0}% | Mod {activeSnapshot.modRiskPct || 0}% | High {activeSnapshot.highRiskPct || 0}%
+                  Captured for <strong>{activeSnapshot.owner_name}</strong> • Historical Net Worth: <strong>{fmtCurr(activeSnapshot.netWorth || activeSnapshot.totalAssets, true)}</strong> • Risk Tier: Low {activeSnapshot.lowRiskPct || 0}% | Mod {activeSnapshot.modRiskPct || 0}% | High {activeSnapshot.highRiskPct || 0}%
                 </p>
               </div>
             </div>
@@ -395,7 +464,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             </p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#002d1f] tracking-tight">
-                {formatIndianCurrency(portfolioData.netWorth, true)}
+                {fmtCurr(portfolioData.netWorth, true)}
               </h3>
               <p className="text-[#1b6b51] text-[10px] font-bold mt-2">
                 Assets minus Liabilities
@@ -411,7 +480,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL ASSETS</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
-                {formatIndianCurrency(portfolioData.totalAssets, true)}
+                {fmtCurr(portfolioData.totalAssets, true)}
               </h3>
               <p className="text-[#404944] text-[10px] mt-2">
                 Across 9 Asset Classes
@@ -422,19 +491,23 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             </div>
           </div>
 
-          {/* KPI 3: TOTAL LIABILITIES */}
+          {/* KPI 3: TOTAL LIABILITIES & LOANS (Fully Integrated) */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px]">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL LIABILITIES</p>
-            <div className="flex flex-col mt-2">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL LIABILITIES</p>
               <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">
-                {formatIndianCurrency(portfolioData.totalLiabilities, true)}
+                {fmtCurr(portfolioData.totalLiabilities, true)}
               </h3>
-              <p className="text-[#ba1a1a] text-[10px] font-bold mt-2">
-                {formatIndianCurrency(portfolioData.totalMonthlyEMI)} / mo EMI
-              </p>
             </div>
-            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#ba1a1a]" style={{ width: `${Math.min(100, (portfolioData.totalLiabilities / (portfolioData.totalAssets || 1)) * 100)}%` }}></div>
+            <div className="mt-2">
+              <div className="flex justify-between items-center text-[10px] text-[#404944] mb-1">
+                <span>Sanctioned: <strong>{fmtCurr(portfolioData.totalSanctioned, true)}</strong></span>
+                <span className="text-[#1b6b51] font-bold">Repaid: {fmtCurr(portfolioData.principalRepaid, true)} ({portfolioData.principalRepaidPct}%)</span>
+              </div>
+              <div className="h-1.5 w-full bg-[#ecefeb] rounded-full overflow-hidden flex">
+                <div className="h-full bg-[#1b6b51]" style={{ width: `${Math.min(100, Math.max(0, Number(portfolioData.principalRepaidPct)))}%` }} title="Principal Repaid"></div>
+                <div className="h-full bg-[#ba1a1a]" style={{ width: `${Math.min(100, Math.max(0, 100 - Number(portfolioData.principalRepaidPct)))}%` }} title="Outstanding Debt"></div>
+              </div>
             </div>
           </div>
 
@@ -443,7 +516,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">INSURANCE SUM ASSURED</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#004532] tracking-tight">
-                {formatIndianCurrency(portfolioData.totalSumAssured, true)}
+                {fmtCurr(portfolioData.totalSumAssured, true)}
               </h3>
               <p className="text-[#404944] text-[10px] mt-2">{insuranceList.length} Policies Active</p>
             </div>
@@ -457,9 +530,9 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">RETIREMENT CORPUS</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
-                {formatIndianCurrency(portfolioData.totalRetiralsCorpus, true)}
+                {fmtCurr(portfolioData.totalRetiralsCorpus, true)}
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">{formatIndianCurrency(portfolioData.totalRetiralsSip)} / mo SIP</p>
+              <p className="text-[#404944] text-[10px] mt-2">{fmtCurr(portfolioData.totalRetiralsSip)} / mo SIP</p>
             </div>
             <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
               <div className="h-full bg-[#725c00]" style={{ width: '100%' }}></div>
@@ -480,7 +553,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             <div className="flex items-center gap-2 bg-[#004532] px-3 py-1 rounded-full border border-[#b3efd4]/30 w-fit">
               <span className="material-symbols-outlined text-xs text-[#b3efd4]">shield</span>
               <span className="text-[11px] font-bold text-[#b3efd4] tracking-wide">
-                Solvency: {portfolioData.debtToAssetRatio.toFixed(1)}% Debt-to-Asset Ratio
+                Solvency: {portfolioData.debtToAssetRatio.toFixed(1)}% Debt-to-Asset Ratio • DTI: {portfolioData.debtToIncomeRatio.toFixed(1)}%
               </span>
             </div>
           </div>
@@ -489,21 +562,21 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">account_balance_wallet</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Net Worth &amp; Solvency Balance:</strong> Total assets stand at <strong>{formatIndianCurrency(portfolioData.totalAssets, true)}</strong> against total outstanding liabilities of <strong>{formatIndianCurrency(portfolioData.totalLiabilities, true)}</strong> ({formatIndianCurrency(portfolioData.totalMonthlyEMI)} / mo EMI outflow). Net portfolio wealth stands at <strong>{formatIndianCurrency(portfolioData.netWorth, true)}</strong>.
+                <strong>Net Worth &amp; Solvency Balance:</strong> Total portfolio assets stand at <strong>{fmtCurr(portfolioData.totalAssets, true)}</strong> against total active outstanding liabilities of <strong>{fmtCurr(portfolioData.totalLiabilities, true)}</strong> (Sanctioned Principal: <strong>{fmtCurr(portfolioData.totalSanctioned, true)}</strong>, Repaid: <strong>{fmtCurr(portfolioData.principalRepaid, true)}</strong> / {portfolioData.principalRepaidPct}%). Monthly debt servicing outflow is <strong>{fmtCurr(portfolioData.totalMonthlyEMI)} / mo</strong> ({portfolioData.debtToIncomeRatio.toFixed(1)}% of monthly income) across {portfolioData.activeLoansCount} active loans, leaving a net portfolio wealth of <strong>{fmtCurr(portfolioData.netWorth, true)}</strong>.
               </p>
             </li>
 
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">verified_user</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Insurance Protection Audit:</strong> Total family insurance sum assured stands at <strong>{formatIndianCurrency(portfolioData.totalSumAssured, true)}</strong> across {insuranceList.length} active policy contracts (Annual Premium Outflow: <strong>{formatIndianCurrency(portfolioData.totalAnnualPremium)} / yr</strong>).
+                <strong>Insurance Protection Audit:</strong> Total family insurance sum assured stands at <strong>{fmtCurr(portfolioData.totalSumAssured, true)}</strong> across {insuranceList.length} active policy contracts (Annual Premium Outflow: <strong>{fmtCurr(portfolioData.totalAnnualPremium)} / yr</strong>).
               </p>
             </li>
 
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">savings</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Retirement Corpus Readiness:</strong> Dedicated retirement savings total <strong>{formatIndianCurrency(portfolioData.totalRetiralsCorpus, true)}</strong> across {retiralsList.length} retiral accounts, with ongoing monthly contributions of <strong>{formatIndianCurrency(portfolioData.totalRetiralsSip)} / mo</strong>.
+                <strong>Retirement Corpus Readiness:</strong> Dedicated retirement savings total <strong>{fmtCurr(portfolioData.totalRetiralsCorpus, true)}</strong> across {retiralsList.length} retiral accounts, with ongoing monthly contributions of <strong>{fmtCurr(portfolioData.totalRetiralsSip)} / mo</strong>.
               </p>
             </li>
           </ul>
@@ -586,7 +659,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                           <td className="p-3 text-right font-bold text-[#191c1a]">{item.count} items</td>
 
                           <td className={`p-3 text-right font-black text-xs ${isAsset ? 'text-[#002d1f]' : isCover ? 'text-[#004532]' : 'text-[#ba1a1a]'}`}>
-                            {formatIndianCurrency(item.amount, true)}
+                            {fmtCurr(item.amount, true)}
                           </td>
 
                           <td className="p-3 text-right font-bold text-[#725c00]">
@@ -600,60 +673,107 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
               </div>
             </div>
 
-            {/* 2. Detailed Loans & Liabilities Audit Table */}
+            {/* 2. Detailed Loans & Liabilities Audit Table (Fully Integrated with Sanctioned, Outstanding, EMIs & Status) */}
             <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-[#e1e3e0] pb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#e1e3e0] pb-3">
                 <div>
                   <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
                     <span className="material-symbols-outlined text-[#ba1a1a] text-lg">credit_card</span>
-                    Loans &amp; Mortgages Audit Report
+                    Loans &amp; Liabilities Audit Report
                   </h3>
-                  <p className="text-xs text-[#404944] m-0 mt-0.5">Itemized liability outstanding balances, monthly EMIs, and interest rates.</p>
+                  <p className="text-xs text-[#404944] m-0 mt-0.5">Itemized sanctioned amounts, active outstanding balances, monthly EMIs, and interest rates.</p>
                 </div>
-                <span className="text-xs font-black text-[#ba1a1a] bg-red-50 px-3 py-1 rounded-full border border-red-200">
-                  Total Debt: {formatIndianCurrency(portfolioData.totalLiabilities, true)}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-black text-[#002d1f] bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
+                    Sanctioned: {fmtCurr(portfolioData.totalSanctioned, true)}
+                  </span>
+                  <span className="text-[11px] font-black text-[#ba1a1a] bg-red-50 px-3 py-1 rounded-full border border-red-200">
+                    Active Debt: {fmtCurr(portfolioData.totalLiabilities, true)}
+                  </span>
+                </div>
               </div>
 
-              <div className="overflow-x-auto max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+              <div className="overflow-x-auto max-h-[340px] overflow-y-auto pr-1 custom-scrollbar">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold uppercase text-[10px] tracking-wider">
-                      <th className="p-3">Loan / Mortgage Name</th>
-                      <th className="p-3">Category</th>
-                      <th className="p-3">Lender Bank</th>
-                      <th className="p-3 text-right">Principal</th>
-                      <th className="p-3 text-right">Outstanding</th>
+                      <th className="p-3">Loan Account &amp; Lender</th>
+                      <th className="p-3">Type</th>
+                      <th className="p-3 text-right">Sanctioned</th>
+                      <th className="p-3 text-right">Current Outstanding</th>
                       <th className="p-3 text-right">Monthly EMI</th>
-                      <th className="p-3 text-right">Interest Rate</th>
+                      <th className="p-3 text-right">Rate</th>
+                      <th className="p-3">Due / Maturity</th>
+                      <th className="p-3">Status</th>
                       <th className="p-3">Borrower</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#e1e3e0]/60">
                     {loansList.map(loan => {
-                      const owner = owners.find(o => o.id === loan.owner_id);
-                      const outstanding = Number(loan.outstandingAmount || loan.balance || loan.amount || 0);
-                      const principal = Number(loan.principal || 0);
-                      const emi = Number(loan.emi || loan.monthlyEMI || 0);
+                      const owner = owners.find(o => o.id === loan.owner_id || o.id === loan.owner);
+                      const status = calculateLoanStatus(loan);
+                      const isActive = isLoanActive(loan);
+                      const sanctioned = Number(loan.sanctionedAmount ?? loan.sanctioned_amount ?? loan.original_principal ?? loan.principal ?? 0);
+                      const outstanding = isActive ? Number(loan.current_outstanding ?? loan.outstanding ?? loan.outstanding_amount ?? 0) : 0;
+                      const emi = isActive ? Number(loan.EMI ?? loan.emi ?? loan.monthlyEMI ?? 0) : 0;
+                      const rate = Number(loan.rate ?? loan.interest_rate ?? loan.interestRate ?? 0);
+                      const loanType = loan.loanType || loan.loan_type || loan.type || 'Home Loan';
+                      const badgeClass = LOAN_TYPE_BADGES[loanType] || 'bg-gray-100 text-gray-800 border-gray-300';
 
                       return (
                         <tr key={loan.id || loan.name} className="hover:bg-[#f8faf6] transition-colors">
-                          <td className="p-3 font-extrabold text-[#191c1a]">{loan.name || loan.loanName || 'Home Loan'}</td>
-                          <td className="p-3 font-semibold text-[#404944]">{loan.type || loan.category || 'Mortgage'}</td>
-                          <td className="p-3 text-[#404944] font-medium">{loan.lender || loan.bank || 'HDFC Bank'}</td>
-                          <td className="p-3 text-right font-semibold text-[#404944]">{fmtCurr(principal, true)}</td>
-                          <td className="p-3 text-right font-black text-[#ba1a1a]">{fmtCurr(outstanding, true)}</td>
-                          <td className="p-3 text-right font-bold text-[#ba1a1a]">{fmtCurr(emi)}/mo</td>
-                          <td className="p-3 text-right font-extrabold text-[#725c00]">{loan.interestRate || '8.5'}%</td>
                           <td className="p-3">
-                            <span className="font-semibold text-[#191c1a]">{owner ? owner.name : 'Primary'}</span>
+                            <div className="font-extrabold text-[#191c1a]">{loan.name || loan.loanName || 'Loan Account'}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">{loan.lender || loan.bank || 'Lender'}</div>
+                          </td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wide border ${badgeClass}`}>
+                              {loanType}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right font-extrabold text-[#002d1f]">{fmtCurr(sanctioned, true)}</td>
+                          <td className="p-3 text-right">
+                            {isActive ? (
+                              <span className="font-black text-[#ba1a1a]">{fmtCurr(outstanding, true)}</span>
+                            ) : (
+                              <span className="font-bold text-gray-400">₹0 / closed</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-right">
+                            {isActive ? (
+                              <span className="font-bold text-[#ba1a1a]">{fmtCurr(emi)}/mo</span>
+                            ) : (
+                              <span className="font-bold text-gray-400">₹0/mo</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-right font-extrabold text-[#725c00]">{rate.toFixed(2)}%</td>
+                          <td className="p-3 text-[#5c6460] font-medium text-[11px]">
+                            <div>Due: {loan.dueDate || loan.emiDueDate || 5}th</div>
+                            <div className="text-[10px]">{loan.endDate || loan.maturity_date || 'N/A'}</div>
+                          </td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                              status === 'CLOSED' || status === 'MATURED'
+                                ? 'bg-gray-100 text-gray-700'
+                                : status === 'OVERDUE'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-[#1b6b51]/15 text-[#1b6b51]'
+                            }`}>
+                              {status}
+                            </span>
+                          </td>
+                          <td className="p-3">
+                            <div className="flex items-center gap-1.5">
+                              <img src={getOwnerAvatar(owner ? owner.name : 'Primary')} alt="Avatar" className="w-4 h-4 rounded-full object-cover" />
+                              <span className="font-semibold text-[#191c1a]">{owner ? owner.name : 'Primary'}</span>
+                            </div>
                           </td>
                         </tr>
                       );
                     })}
                     {loansList.length === 0 && (
                       <tr>
-                        <td colSpan="8" className="p-6 text-center text-xs text-gray-400 italic">No active loan records found in database.</td>
+                        <td colSpan="9" className="p-6 text-center text-xs text-gray-400 italic">No loan accounts found in database.</td>
                       </tr>
                     )}
                   </tbody>
@@ -672,7 +792,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                   <p className="text-xs text-[#404944] m-0 mt-0.5">Itemized sum assured death benefit, annual premium outflows, and providers.</p>
                 </div>
                 <span className="text-xs font-black text-[#004532] bg-[#b3efd4]/30 px-3 py-1 rounded-full border border-[#b3efd4]">
-                  Total Cover: {formatIndianCurrency(portfolioData.totalSumAssured, true)}
+                  Total Cover: {fmtCurr(portfolioData.totalSumAssured, true)}
                 </span>
               </div>
 
@@ -730,7 +850,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                   <p className="text-xs text-[#404944] m-0 mt-0.5">Itemized pension balances, monthly contributions, and 15-year projections.</p>
                 </div>
                 <span className="text-xs font-black text-[#725c00] bg-[#fefce8] px-3 py-1 rounded-full border border-[#fef08a]">
-                  Corpus: {formatIndianCurrency(portfolioData.totalRetiralsCorpus, true)}
+                  Corpus: {fmtCurr(portfolioData.totalRetiralsCorpus, true)}
                 </span>
               </div>
 
@@ -807,7 +927,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                           <span className="material-symbols-outlined text-sm" style={{ color: item.color }}>{item.icon}</span>
                           <span className="truncate max-w-[140px]">{item.name}</span>
                         </div>
-                        <span className="text-[#002d1f] text-[11px]">{formatIndianCurrency(item.val, true)} ({pct.toFixed(0)}%)</span>
+                        <span className="text-[#002d1f] text-[11px]">{fmtCurr(item.val, true)} ({pct.toFixed(0)}%)</span>
                       </div>
                       <div className="h-1.5 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
                         <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: item.color }} />
@@ -818,22 +938,44 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
               </div>
             </div>
 
-            {/* Insurance & Debt Obligations Quick Summary Card */}
-            <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-sm space-y-3">
+            {/* Monthly Outflows & Multi-Year Debt Projections Card */}
+            <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-sm space-y-4">
               <h3 className="text-xs font-bold text-[#002d1f] uppercase tracking-wider m-0">Monthly &amp; Annual Outflows</h3>
               
-              <div className="space-y-2 pt-1 border-t border-[#e1e3e0]">
+              <div className="space-y-2.5 pt-1 border-t border-[#e1e3e0]">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-[#404944] font-semibold">Monthly EMI Outflow</span>
-                  <span className="font-extrabold text-[#ba1a1a]">{formatIndianCurrency(portfolioData.totalMonthlyEMI)}/mo</span>
+                  <span className="text-[#404944] font-semibold">Monthly EMI Outflow ({portfolioData.activeLoansCount} active)</span>
+                  <span className="font-extrabold text-[#ba1a1a]">{fmtCurr(portfolioData.totalMonthlyEMI)}/mo</span>
+                </div>
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-[#404944] font-semibold">Annual Debt Service Outflow</span>
+                  <span className="font-extrabold text-[#ba1a1a]">{fmtCurr(portfolioData.totalMonthlyEMI * 12)}/yr</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[#404944] font-semibold">Annual Insurance Premium</span>
-                  <span className="font-extrabold text-[#725c00]">{formatIndianCurrency(portfolioData.totalAnnualPremium)}/yr</span>
+                  <span className="font-extrabold text-[#725c00]">{fmtCurr(portfolioData.totalAnnualPremium)}/yr</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[#404944] font-semibold">Monthly Retiral Contribution</span>
-                  <span className="font-extrabold text-[#1b6b51]">{formatIndianCurrency(portfolioData.totalRetiralsSip)}/mo</span>
+                  <span className="font-extrabold text-[#1b6b51]">{fmtCurr(portfolioData.totalRetiralsSip)}/mo</span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[#e1e3e0]">
+                <h4 className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider mb-2">Multi-Year Debt Forecast</h4>
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="bg-[#f8faf6] p-2 rounded-lg border border-[#e1e3e0]">
+                    <span className="text-[9px] font-bold text-[#5c6460] block">5-Yr Debt</span>
+                    <span className="font-black text-[#ba1a1a] text-[11px]">{fmtCurr(portfolioData.portfolioAmort.projection5Yr, true)}</span>
+                  </div>
+                  <div className="bg-[#f8faf6] p-2 rounded-lg border border-[#e1e3e0]">
+                    <span className="text-[9px] font-bold text-[#5c6460] block">10-Yr Debt</span>
+                    <span className="font-black text-[#ba1a1a] text-[11px]">{fmtCurr(portfolioData.portfolioAmort.projection10Yr, true)}</span>
+                  </div>
+                  <div className="bg-[#f8faf6] p-2 rounded-lg border border-[#e1e3e0]">
+                    <span className="text-[9px] font-bold text-[#1b6b51] block">15-Yr Debt</span>
+                    <span className="font-black text-[#1b6b51] text-[11px]">{portfolioData.portfolioAmort.projection15Yr > 0 ? fmtCurr(portfolioData.portfolioAmort.projection15Yr, true) : '₹0 Free'}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -863,10 +1005,10 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                           </div>
                         </td>
 
-                        <td className="p-2.5 text-right font-semibold text-[#002d1f]">{formatIndianCurrency(o.assets, true)}</td>
-                        <td className="p-2.5 text-right font-semibold text-[#ba1a1a]">{formatIndianCurrency(o.liabilities, true)}</td>
-                        <td className="p-2.5 text-right font-semibold text-[#004532]">{formatIndianCurrency(o.insuranceCover, true)}</td>
-                        <td className="p-2.5 text-right font-black text-[#002d1f]">{formatIndianCurrency(o.netWorth, true)}</td>
+                        <td className="p-2.5 text-right font-semibold text-[#002d1f]">{fmtCurr(o.assets, true)}</td>
+                        <td className="p-2.5 text-right font-semibold text-[#ba1a1a]">{fmtCurr(o.liabilities, true)}</td>
+                        <td className="p-2.5 text-right font-semibold text-[#004532]">{fmtCurr(o.insuranceCover, true)}</td>
+                        <td className="p-2.5 text-right font-black text-[#002d1f]">{fmtCurr(o.netWorth, true)}</td>
                         <td className="p-2.5 text-right font-extrabold text-[#725c00]">{o.pct}%</td>
                       </tr>
                     ))}
@@ -957,5 +1099,3 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     </div>
   );
 }
-
-const fmtCurr = (val, compact = false) => formatIndianCurrency(val, compact);

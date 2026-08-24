@@ -14,11 +14,13 @@ if (!fs.existsSync(usersDir)) {
 const Database = require('better-sqlite3');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { checkPdfEncrypted, parseCASBuffer } = require('./casParser');
 
 const registryDbPath = path.join(userDataPath, 'registry.db');
 const registryDb = new Database(registryDbPath);
 registryDb.pragma('journal_mode = WAL');
 registryDb.pragma('foreign_keys = ON');
+registryDb.pragma('busy_timeout = 5000');
 
 registryDb.prepare(`
   CREATE TABLE IF NOT EXISTS users (
@@ -45,8 +47,162 @@ let activeSession = {
   isLocked: false
 };
 
+// ─── Legacy Database Migration Engine ─────────────────────────────────────────
+function findLegacyDatabasePaths() {
+  const candidates = [
+    path.join(userDataPath, 'mycfo.db'),
+    path.join(userDataPath, 'data.db'),
+    path.join(app.getPath('appData'), 'MyCFO', 'mycfo.db'),
+    path.join(app.getPath('appData'), 'mycfo', 'mycfo.db'),
+    path.join(app.getPath('appData'), 'MyCFO', 'data.db'),
+    path.join(app.getPath('appData'), 'mycfo', 'data.db'),
+  ];
+  return [...new Set(candidates)].filter(p => {
+    try {
+      return fs.existsSync(p) && fs.statSync(p).isFile() && !p.includes(path.sep + 'users' + path.sep);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function normalizeLegacyRow(tbl, row) {
+  const norm = { ...row };
+  if (tbl === 'savings_accounts' || tbl === 'savings') {
+    if (row.bank_name && !norm.bankName) norm.bankName = row.bank_name;
+    if (row.account_number && !norm.accountNo) norm.accountNo = row.account_number;
+    if (row.accountNo && !norm.accountNo) norm.accountNo = row.accountNo;
+    if (row.owner && !norm.owner_id) norm.owner_id = row.owner;
+    if (row.account_type && !norm.accountType) norm.accountType = row.account_type;
+    if (row.interest_rate !== undefined && norm.interestRate === undefined) norm.interestRate = row.interest_rate;
+  }
+  if (tbl === 'fixed_deposits' || tbl === 'fd') {
+    if (row.bank_name && !norm.bankName) norm.bankName = row.bank_name;
+    if (row.fd_number && !norm.fdNo) norm.fdNo = row.fd_number;
+    if (row.fdNumber && !norm.fdNo) norm.fdNo = row.fdNumber;
+    if (row.owner && !norm.owner_id) norm.owner_id = row.owner;
+    if (row.interest_rate !== undefined && norm.rate === undefined) norm.rate = row.interest_rate;
+    if (row.interestRate !== undefined && norm.rate === undefined) norm.rate = row.interestRate;
+    if (row.maturity_amount !== undefined && norm.maturityAmt === undefined) norm.maturityAmt = row.maturity_amount;
+    if (row.maturity_date && !norm.maturityDate) norm.maturityDate = row.maturity_date;
+    if (row.maturityDate && !norm.maturityDate) norm.maturityDate = row.maturityDate;
+    if (row.start_date && !norm.investedDate) norm.investedDate = row.start_date;
+    if (row.startDate && !norm.investedDate) norm.investedDate = row.startDate;
+    if (row.investedDate && !norm.investedDate) norm.investedDate = row.investedDate;
+    if (row.tenure_months !== undefined && norm.tenureMonths === undefined) norm.tenureMonths = row.tenure_months;
+    if (row.category && !norm.category) norm.category = row.category;
+  }
+  if (tbl === 'family_members' || tbl === 'owners') {
+    if (row.relation && !norm.relationship) norm.relationship = row.relation;
+    if (row.is_primary === undefined) norm.is_primary = (row.relation === 'Self' || row.relationship === 'Self') ? 1 : 0;
+  }
+  if (tbl === 'mutual_funds' || tbl === 'mf') {
+    if (row.fund_name && !norm.schemeName) norm.schemeName = row.fund_name;
+    if (row.folio_number && !norm.folioNo) norm.folioNo = row.folio_number;
+    if (row.current_nav !== undefined && norm.nav === undefined) norm.nav = row.current_nav;
+    if (row.avg_nav !== undefined && norm.avgPurchaseNav === undefined) norm.avgPurchaseNav = row.avg_nav;
+  }
+  if (norm.id !== undefined && norm.id !== null) {
+    norm.id = String(norm.id);
+  }
+  return norm;
+}
+
+function migrateLegacyDataIfPresent(targetUserDb, userId, username) {
+  try {
+    // Check if target user db already has records in primary asset tables
+    const tableChecks = ['stocks', 'savings', 'fd', 'mf', 'retirals', 'bonds', 'commodities', 'pms', 'property', 'loans', 'insurance'];
+    let currentRecordCount = 0;
+    for (const tbl of tableChecks) {
+      try {
+        const row = targetUserDb.prepare(`SELECT count(*) as cnt FROM ${tbl}`).get();
+        if (row && row.cnt > 0) currentRecordCount += row.cnt;
+      } catch {}
+    }
+
+    if (currentRecordCount > 0) {
+      return false; // Target user db already has data
+    }
+
+    const legacyPaths = findLegacyDatabasePaths();
+    if (legacyPaths.length === 0) {
+      return false;
+    }
+
+    console.log(`[Migration] Checking ${legacyPaths.length} legacy database candidate(s) for user ${username || userId}...`);
+
+    for (const legacyPath of legacyPaths) {
+      let legacyDb = null;
+      try {
+        legacyDb = new Database(legacyPath, { readonly: true });
+        const tables = legacyDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
+
+        if (tables.length === 0) {
+          legacyDb.close();
+          continue;
+        }
+
+        let migratedCount = 0;
+        const allTablesToMigrate = [
+          'owners', 'savings', 'fd', 'stocks', 'mf', 'retirals',
+          'bonds', 'commodities', 'pms', 'property', 'loans',
+          'insurance', 'snapshots', 'app_settings',
+          'family_members', 'savings_accounts', 'fixed_deposits', 'mutual_funds'
+        ];
+
+        for (const tbl of allTablesToMigrate) {
+          if (!tables.includes(tbl)) continue;
+
+          try {
+            const rows = legacyDb.prepare(`SELECT * FROM ${tbl}`).all();
+            if (!rows || rows.length === 0) continue;
+
+            let targetTable = tbl;
+            if (tbl === 'savings_accounts') targetTable = 'savings';
+            else if (tbl === 'fixed_deposits') targetTable = 'fd';
+            else if (tbl === 'family_members') targetTable = 'owners';
+            else if (tbl === 'mutual_funds') targetTable = 'mf';
+
+            const targetTableInfo = targetUserDb.pragma(`table_info(${targetTable})`);
+            const allowedCols = new Set(targetTableInfo.map(col => col.name));
+
+            targetUserDb.transaction(() => {
+              for (const r of rows) {
+                const norm = normalizeLegacyRow(tbl, r);
+                const cols = Object.keys(norm).filter(c => allowedCols.has(c));
+                if (cols.length === 0) continue;
+                const ph = cols.map(() => '?').join(', ');
+                targetUserDb.prepare(`INSERT OR REPLACE INTO ${targetTable} (${cols.join(', ')}) VALUES (${ph})`)
+                  .run(cols.map(c => norm[c]));
+                migratedCount++;
+              }
+            })();
+
+            console.log(`[Migration] Migrated ${rows.length} rows from legacy table '${tbl}' into '${targetTable}'`);
+          } catch (tblErr) {
+            console.error(`[Migration] Error migrating table ${tbl}:`, tblErr.message);
+          }
+        }
+
+        legacyDb.close();
+
+        if (migratedCount > 0) {
+          console.log(`[Migration] Successfully restored ${migratedCount} total records from ${legacyPath} into user ${username || userId}!`);
+          return true;
+        }
+      } catch (err) {
+        if (legacyDb) try { legacyDb.close(); } catch {}
+        console.error(`[Migration] Error checking legacy database ${legacyPath}:`, err.message);
+      }
+    }
+  } catch (globalErr) {
+    console.error('[Migration] Global migration exception:', globalErr);
+  }
+  return false;
+}
+
 // ─── User Database Initialization ────────────────────────────────────────────
-function initializeUserDatabase(userId) {
+function initializeUserDatabase(userId, username = null) {
   const userDbDir = path.join(usersDir, userId);
   if (!fs.existsSync(userDbDir)) {
     fs.mkdirSync(userDbDir, { recursive: true });
@@ -320,16 +476,32 @@ function initializeUserDatabase(userId) {
     CREATE TABLE IF NOT EXISTS loans (
       id TEXT PRIMARY KEY,
       owner_id TEXT,
+      name TEXT,
+      loan_name TEXT,
       loanType TEXT,
       lender TEXT,
       accountNo TEXT,
+      sanctionedAmount REAL DEFAULT 0,
+      sanctioned_amount REAL DEFAULT 0,
+      original_principal REAL DEFAULT 0,
       principal REAL DEFAULT 0,
       outstanding REAL DEFAULT 0,
+      current_outstanding REAL DEFAULT 0,
       rate REAL DEFAULT 0,
+      interest_rate REAL DEFAULT 0,
       emi REAL DEFAULT 0,
+      EMI REAL DEFAULT 0,
+      dueDate INTEGER DEFAULT 5,
       tenure INTEGER DEFAULT 0,
       startDate TEXT,
-      endDate TEXT
+      disbursement_date TEXT,
+      endDate TEXT,
+      maturity_date TEXT,
+      status TEXT DEFAULT 'Active',
+      collateral TEXT,
+      notes TEXT,
+      is_secured INTEGER DEFAULT 0,
+      frequency TEXT DEFAULT 'Monthly'
     );
 
     CREATE TABLE IF NOT EXISTS snapshots (
@@ -349,7 +521,11 @@ function initializeUserDatabase(userId) {
       pms REAL,
       property REAL,
       loans REAL,
-      notes TEXT
+      notes TEXT,
+      totals_json TEXT,
+      by_owner_json TEXT,
+      data_json TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -357,12 +533,54 @@ function initializeUserDatabase(userId) {
       value TEXT
     );
 
-    CREATE TABLE IF NOT EXISTS auth (
-      username TEXT PRIMARY KEY,
-      passwordHash TEXT,
-      secretQuestion TEXT,
-      secretAnswer TEXT,
-      createdAt TEXT DEFAULT CURRENT_TIMESTAMP
+    CREATE TABLE IF NOT EXISTS insurance_policies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      policy_name TEXT,
+      policy_type TEXT,
+      owner TEXT,
+      sum_assured REAL DEFAULT 0,
+      premium_amount REAL DEFAULT 0,
+      premium_frequency TEXT DEFAULT 'Annual',
+      start_date TEXT,
+      maturity_date TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS life_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_name TEXT,
+      target_year INTEGER,
+      estimated_cost REAL DEFAULT 0,
+      owner TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS income_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_name TEXT,
+      amount REAL DEFAULT 0,
+      frequency TEXT DEFAULT 'Monthly',
+      owner TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS expense_categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category_name TEXT,
+      monthly_budget REAL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS retirement_assumptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      current_age INTEGER DEFAULT 35,
+      retirement_age INTEGER DEFAULT 60,
+      life_expectancy INTEGER DEFAULT 85,
+      monthly_expense REAL DEFAULT 100000,
+      inflation_rate REAL DEFAULT 6.0,
+      pre_retirement_roi REAL DEFAULT 12.0,
+      post_retirement_roi REAL DEFAULT 8.0,
+      created_at TEXT DEFAULT (datetime('now'))
     );
   `);
 
@@ -380,6 +598,10 @@ function initializeUserDatabase(userId) {
   try { userDb.prepare("ALTER TABLE owners ADD COLUMN age INTEGER DEFAULT 35").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN imageData TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN date_formatted TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN totals_json TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN by_owner_json TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN data_json TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN created_at TEXT DEFAULT (datetime('now'))").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN owner_name TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN lowRiskPct REAL").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN modRiskPct REAL").run(); } catch(e){}
@@ -391,13 +613,49 @@ function initializeUserDatabase(userId) {
   try { userDb.prepare("ALTER TABLE property ADD COLUMN taxAmount REAL DEFAULT 0").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE savings ADD COLUMN interestRate REAL DEFAULT 3.5").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE loans ADD COLUMN name TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN loan_name TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN sanctionedAmount REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN sanctioned_amount REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN original_principal REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN current_outstanding REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN interest_rate REAL DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN EMI REAL DEFAULT 0").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE loans ADD COLUMN status TEXT DEFAULT 'Active'").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE loans ADD COLUMN dueDate INTEGER DEFAULT 5").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN disbursement_date TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN maturity_date TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE loans ADD COLUMN collateral TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE loans ADD COLUMN notes TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN is_secured INTEGER DEFAULT 0").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE loans ADD COLUMN frequency TEXT DEFAULT 'Monthly'").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE insurance ADD COLUMN maturityValue REAL DEFAULT 0").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE insurance ADD COLUMN status TEXT DEFAULT 'Active'").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE insurance ADD COLUMN notes TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN category TEXT DEFAULT 'Bank FD'").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN nominee TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN cumulative INTEGER DEFAULT 1").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN investedDate TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN maturityDate TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN notes TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE fd ADD COLUMN tenureMonths INTEGER").run(); } catch(e){}
+
+  // Check and automatically migrate legacy database records if user is empty
+  try {
+    migrateLegacyDataIfPresent(userDb, userId, username);
+  } catch (mErr) {
+    console.error('Error during legacy data migration:', mErr);
+  }
+
+  if (username) {
+    try {
+      const existing = userDb.prepare('SELECT count(*) as cnt FROM owners').get();
+      if (!existing || existing.cnt === 0) {
+        userDb.prepare("INSERT INTO owners (id, name, relationship, is_primary, age) VALUES (?, ?, 'Self', 1, 35)").run('owner_1', username);
+      }
+    } catch (e) {
+      console.error('Error initializing default owner in user db:', e);
+    }
+  }
 
   return userDb;
 }
@@ -413,15 +671,33 @@ function queryRun(sql, params = []) {
   activeSession.userDb.prepare(sql).run(params);
 }
 
+// ─── Table Name Whitelist for SQL Security ──────────────────────────────────
+const VALID_TABLES = new Set([
+  'owners', 'family_members', 'savings', 'savings_accounts', 'fd', 'fixed_deposits',
+  'stocks', 'mf', 'mutual_funds', 'retirals', 'bonds', 'commodities',
+  'pms', 'pms_alternatives', 'property', 'loans', 'insurance', 'insurance_policies',
+  'snapshots', 'app_settings', 'life_events', 'income_sources', 'expense_categories',
+  'retirement_assumptions', 'auth'
+]);
+
+function isValidTable(table) {
+  return typeof table === 'string' && VALID_TABLES.has(table.toLowerCase().trim());
+}
+
 // ─── IPC Handlers ──────────────────────────────────────────────────────────────
 ipcMain.handle('db:getAll', (event, table) => {
   if (!activeSession.userDb) return [];
+  if (!isValidTable(table)) {
+    console.error('db:getAll rejected invalid table name:', table);
+    return [];
+  }
   try { return queryAll(`SELECT * FROM ${table}`); }
   catch (e) { console.error('db:getAll error', table, e.message); return []; }
 });
 
 ipcMain.handle('db:upsert', (event, { table, row }) => {
   if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  if (!isValidTable(table)) return { success: false, error: 'Invalid table name' };
   try {
     const tableInfo = activeSession.userDb.pragma(`table_info(${table})`);
     const allowedCols = new Set(tableInfo.map(col => col.name));
@@ -438,24 +714,38 @@ ipcMain.handle('db:upsert', (event, { table, row }) => {
 
 ipcMain.handle('db:delete', (event, { table, id }) => {
   if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  if (!isValidTable(table)) return { success: false, error: 'Invalid table name' };
   try { queryRun(`DELETE FROM ${table} WHERE id = ?`, [id]); return { success: true }; }
   catch (e) { return { success: false, error: e.message }; }
 });
 
 ipcMain.handle('db:bulkInsert', (event, { table, rows }) => {
   if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  if (!isValidTable(table)) return { success: false, error: 'Invalid table name' };
   try {
-    if (!rows.length) return { success: true, count: 0 };
+    if (!rows || !rows.length) return { success: true, count: 0 };
     const tableInfo = activeSession.userDb.pragma(`table_info(${table})`);
     const allowedCols = new Set(tableInfo.map(col => col.name));
-    const cols = Object.keys(rows[0]).filter(c => allowedCols.has(c));
+    
+    // Find all distinct valid columns across all objects in rows
+    const colsSet = new Set();
+    for (const r of rows) {
+      if (r && typeof r === 'object') {
+        Object.keys(r).forEach(k => {
+          if (allowedCols.has(k)) colsSet.add(k);
+        });
+      }
+    }
+    const cols = Array.from(colsSet);
     if (!cols.length) return { success: true, count: 0 };
     const ph = cols.map(() => '?').join(', ');
     const sql = `INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES (${ph})`;
     activeSession.userDb.transaction(() => {
       const stmt = activeSession.userDb.prepare(sql);
       for (const row of rows) {
-        stmt.run(cols.map(c => row[c]));
+        if (!row || typeof row !== 'object') continue;
+        const vals = cols.map(c => row[c] !== undefined ? row[c] : null);
+        stmt.run(vals);
       }
     })();
     return { success: true, count: rows.length };
@@ -556,6 +846,336 @@ ipcMain.handle('net:fetchUrl', async (event, { url, options = {} }) => {
   }
 });
 
+// ─── Location & Geolocation Detection ──────────────────────────────────────────
+ipcMain.handle('geo:getUserLocation', async () => {
+  try {
+    const res = await fetch('https://ipapi.co/json/', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        success: true,
+        city: data.city || 'Bengaluru',
+        region: data.region || 'Karnataka',
+        country: data.country_name || 'India',
+        countryCode: data.country_code || 'IN',
+        currency: data.currency || 'INR',
+        ip: data.ip
+      };
+    }
+  } catch (err) {
+    console.warn('Geolocation lookup via ipapi fallback:', err.message);
+  }
+
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  const isIndia = tz.includes('Kolkata') || tz.includes('Calcutta') || tz.includes('India') || !tz;
+  return {
+    success: true,
+    city: isIndia ? 'Bengaluru' : 'New York',
+    region: isIndia ? 'Karnataka' : 'New York',
+    country: isIndia ? 'India' : 'United States',
+    countryCode: isIndia ? 'IN' : 'US',
+    currency: isIndia ? 'INR' : 'USD'
+  };
+});
+
+// ─── Commodities Live Pricing (Yahoo Finance) ──────────────────────────────────
+const COMMODITY_TICKERS = {
+  Gold: { yahooSymbol: 'GC=F', unit: 'USD_PER_TROY_OZ' },
+  Silver: { yahooSymbol: 'SI=F', unit: 'USD_PER_TROY_OZ' },
+  Platinum: { yahooSymbol: 'PL=F', unit: 'USD_PER_TROY_OZ' },
+  Palladium: { yahooSymbol: 'PA=F', unit: 'USD_PER_TROY_OZ' },
+  Copper: { yahooSymbol: 'HG=F', unit: 'USD_PER_LB' },
+  'WTI Crude': { yahooSymbol: 'CL=F', unit: 'USD_PER_BARREL' },
+  Brent: { yahooSymbol: 'BZ=F', unit: 'USD_PER_BARREL' },
+  'Natural Gas': { yahooSymbol: 'NG=F', unit: 'USD_PER_MMBTU' }
+};
+
+const FX_TICKERS = {
+  INR: 'USDINR=X',
+  AED: 'USDAED=X',
+  EUR: 'EURUSD=X',
+  GBP: 'GBPUSD=X',
+  SGD: 'USDSGD=X',
+  CAD: 'USDCAD=X',
+  AUD: 'USDAUD=X'
+};
+
+const TROY_OZ_TO_GRAMS = 31.1035;
+const LB_TO_KG = 0.45359237;
+
+let commodityPriceCache = { data: null, fxRates: null, timestamp: 0 };
+const COMMODITY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function fetchYahooQuote(symbol) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}`;
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    }
+  });
+  if (!response.ok) throw new Error(`Yahoo Finance HTTP error ${response.status} for ${symbol}`);
+  const json = await response.json();
+  const result = json.chart.result[0];
+  const price = result.meta.regularMarketPrice;
+  const previousClose = result.meta.chartPreviousClose || price;
+  const changePercent = previousClose !== 0 ? ((price - previousClose) / previousClose) * 100 : 0;
+  return {
+    price,
+    previousClose,
+    changePercent
+  };
+}
+
+ipcMain.handle('commodities:fetchLivePrices', async (_event, params = {}) => {
+  const now = Date.now();
+  const targetCurrency = params.currency || 'INR';
+
+  if (commodityPriceCache.data && (now - commodityPriceCache.timestamp) < COMMODITY_CACHE_TTL_MS) {
+    return {
+      success: true,
+      data: commodityPriceCache.data,
+      fxRates: commodityPriceCache.fxRates,
+      targetCurrency,
+      cached: true
+    };
+  }
+
+  try {
+    // Fetch FX rates
+    const fxRates = { USD: 1.0, INR: 86.5, AED: 3.6725, EUR: 0.92, GBP: 0.79, SGD: 1.34, CAD: 1.37, AUD: 1.52 };
+    
+    try {
+      const inrQ = await fetchYahooQuote('USDINR=X');
+      if (inrQ.price) fxRates.INR = inrQ.price;
+    } catch {}
+
+    try {
+      const aedQ = await fetchYahooQuote('USDAED=X');
+      if (aedQ.price) fxRates.AED = aedQ.price;
+    } catch {}
+
+    try {
+      const eurQ = await fetchYahooQuote('EURUSD=X');
+      if (eurQ.price) fxRates.EUR = 1 / eurQ.price;
+    } catch {}
+
+    try {
+      const gbpQ = await fetchYahooQuote('GBPUSD=X');
+      if (gbpQ.price) fxRates.GBP = 1 / gbpQ.price;
+    } catch {}
+
+    try {
+      const sgdQ = await fetchYahooQuote('USDSGD=X');
+      if (sgdQ.price) fxRates.SGD = sgdQ.price;
+    } catch {}
+
+    const results = {};
+    const usdInrRate = fxRates.INR || 86.5;
+
+    for (const [name, config] of Object.entries(COMMODITY_TICKERS)) {
+      try {
+        const quote = await fetchYahooQuote(config.yahooSymbol);
+        let pricePerGramINR;
+        let unitLabel = 'per gram';
+
+        if (config.unit === 'USD_PER_TROY_OZ') {
+          pricePerGramINR = (quote.price * usdInrRate) / TROY_OZ_TO_GRAMS;
+          unitLabel = 'per gram';
+        } else if (config.unit === 'USD_PER_LB') {
+          pricePerGramINR = (quote.price * usdInrRate) / (LB_TO_KG * 1000);
+          unitLabel = 'per gram';
+        } else if (config.unit === 'USD_PER_BARREL') {
+          pricePerGramINR = quote.price * usdInrRate;
+          unitLabel = 'per barrel';
+        } else if (config.unit === 'USD_PER_MMBTU') {
+          pricePerGramINR = quote.price * usdInrRate;
+          unitLabel = 'per MMBtu';
+        } else {
+          pricePerGramINR = quote.price * usdInrRate;
+        }
+
+        results[name] = {
+          currentPriceINR: Math.round(pricePerGramINR * 100) / 100,
+          changePercent: Math.round(quote.changePercent * 100) / 100,
+          unit: unitLabel,
+          usdPrice: quote.price,
+          unitType: config.unit,
+          fetchedAt: new Date().toISOString()
+        };
+      } catch (err) {
+        console.warn(`Failed to fetch quote for ${name} (${config.yahooSymbol}):`, err.message);
+        if (commodityPriceCache.data && commodityPriceCache.data[name]) {
+          results[name] = commodityPriceCache.data[name];
+        }
+      }
+    }
+
+    if (Object.keys(results).length > 0) {
+      commodityPriceCache = { data: results, fxRates, timestamp: now };
+      return { success: true, data: results, fxRates, targetCurrency, cached: false };
+    }
+    throw new Error('No commodity quotes could be fetched');
+  } catch (err) {
+    console.error('commodities:fetchLivePrices error:', err.message);
+    if (commodityPriceCache.data) {
+      return {
+        success: true,
+        data: commodityPriceCache.data,
+        fxRates: commodityPriceCache.fxRates,
+        targetCurrency,
+        cached: true,
+        stale: true,
+        error: 'Live fetch failed, showing cached quotes'
+      };
+    }
+    return { success: false, error: 'Unable to fetch live commodity prices. Check your connection.' };
+  }
+});
+
+// ─── GoodReturns City Gold & Silver Pricing ────────────────────────────────────
+const GOODRETURNS_CITY_SLUGS = {
+  'bengaluru': 'bangalore',
+  'bangalore': 'bangalore',
+  'mumbai': 'mumbai',
+  'delhi': 'delhi',
+  'delhi / ncr': 'delhi',
+  'chennai': 'chennai',
+  'hyderabad': 'hyderabad',
+  'kolkata': 'kolkata',
+  'ahmedabad': 'ahmedabad',
+  'kochi': 'kerala',
+  'kerala': 'kerala',
+  'pune': 'pune',
+  'jaipur': 'jaipur',
+  'coimbatore': 'coimbatore',
+  'surat': 'surat',
+  'lucknow': 'lucknow',
+  'patna': 'patna',
+  'chandigarh': 'chandigarh',
+  'vijayawada': 'vijayawada',
+  'national': ''
+};
+
+let goodReturnsCache = {};
+
+ipcMain.handle('commodities:fetchGoodReturnsRates', async (_event, params = {}) => {
+  const city = (params.city || 'bengaluru').toLowerCase().trim();
+  const citySlug = GOODRETURNS_CITY_SLUGS[city] ?? 'bangalore';
+  const now = Date.now();
+
+  if (goodReturnsCache[citySlug] && (now - goodReturnsCache[citySlug].timestamp) < COMMODITY_CACHE_TTL_MS) {
+    return { success: true, data: goodReturnsCache[citySlug].data, cached: true };
+  }
+
+  const goldUrl = citySlug ? `https://www.goodreturns.in/gold-rates/${citySlug}.html` : 'https://www.goodreturns.in/gold-rates/';
+  const silverUrl = citySlug ? `https://www.goodreturns.in/silver-rates/${citySlug}.html` : 'https://www.goodreturns.in/silver-rates/';
+
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+  };
+
+  const results = {
+    city: params.city || 'Bengaluru',
+    citySlug,
+    source: 'GoodReturns',
+    gold: {
+      purity24K: { per1g: 0, per8g: 0, per10g: 0, per100g: 0, perTola: 0 },
+      purity22K: { per1g: 0, per8g: 0, per10g: 0, per100g: 0, perTola: 0 },
+      purity18K: { per1g: 0, per8g: 0, per10g: 0, per100g: 0 },
+      change24K: 0,
+      change22K: 0
+    },
+    silver: {
+      per1g: 0,
+      per10g: 0,
+      per100g: 0,
+      per1kg: 0,
+      change: 0
+    },
+    fetchedAt: new Date().toISOString()
+  };
+
+  try {
+    const [goldRes, silverRes] = await Promise.all([
+      fetch(goldUrl, { headers }),
+      fetch(silverUrl, { headers })
+    ]);
+
+    if (goldRes.ok) {
+      const goldHtml = await goldRes.text();
+      const goldTable = (goldHtml.match(/<table[\s\S]*?<\/table>/gi) || [])[0];
+      if (goldTable) {
+        const rows = goldTable.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+        for (const row of rows) {
+          const cells = (row.match(/<td[\s\S]*?<\/td>/gi) || []).map(td => td.replace(/<[^>]+>/g, '').replace(/&#x20b9;|\u20B9|₹|,|\s/g, '').trim());
+          if (cells.length >= 4) {
+            const grams = cells[0];
+            const p24k = parseFloat(cells[1]);
+            const p22k = parseFloat(cells[2]);
+            const p18k = parseFloat(cells[3]);
+
+            if (grams === '1') {
+              results.gold.purity24K.per1g = p24k;
+              results.gold.purity22K.per1g = p22k;
+              results.gold.purity18K.per1g = p18k;
+              results.gold.purity24K.perTola = Math.round(p24k * 11.6638);
+              results.gold.purity22K.perTola = Math.round(p22k * 11.6638);
+            } else if (grams === '8') {
+              results.gold.purity24K.per8g = p24k;
+              results.gold.purity22K.per8g = p22k;
+              results.gold.purity18K.per8g = p18k;
+            } else if (grams === '10') {
+              results.gold.purity24K.per10g = p24k;
+              results.gold.purity22K.per10g = p22k;
+              results.gold.purity18K.per10g = p18k;
+            } else if (grams === '100') {
+              results.gold.purity24K.per100g = p24k;
+              results.gold.purity22K.per100g = p22k;
+              results.gold.purity18K.per100g = p18k;
+            }
+          }
+        }
+      }
+    }
+
+    if (silverRes.ok) {
+      const silverHtml = await silverRes.text();
+      const silverTable = (silverHtml.match(/<table[\s\S]*?<\/table>/gi) || [])[0];
+      if (silverTable) {
+        const rows = silverTable.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+        for (const row of rows) {
+          const cells = (row.match(/<td[\s\S]*?<\/td>/gi) || []).map(td => td.replace(/<[^>]+>/g, '').replace(/&#x20b9;|\u20B9|₹|,|\s/g, '').trim());
+          if (cells.length >= 2) {
+            const grams = cells[0];
+            const todayPrice = parseFloat(cells[1]);
+            if (grams === '1') results.silver.per1g = todayPrice;
+            else if (grams === '10') results.silver.per10g = todayPrice;
+            else if (grams === '100') results.silver.per100g = todayPrice;
+            else if (grams === '1000') results.silver.per1kg = todayPrice;
+          }
+        }
+      }
+    }
+
+    if (results.gold.purity24K.per1g > 0) {
+      goodReturnsCache[citySlug] = { data: results, timestamp: now };
+      return { success: true, data: results, cached: false };
+    }
+    throw new Error('Could not parse GoodReturns data');
+  } catch (err) {
+    console.error('GoodReturns fetch error:', err.message);
+    if (goodReturnsCache[citySlug]) {
+      return { success: true, data: goodReturnsCache[citySlug].data, cached: true, stale: true };
+    }
+    return { success: false, error: err.message };
+  }
+});
+
 
 // ─── Window ────────────────────────────────────────────────────────────────────
 let mainWindow;
@@ -567,6 +1187,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -625,6 +1246,54 @@ ipcMain.handle('notify:exportIcs', (event, { title, description, dtstart }) => {
   } catch (e) { return { success: false, error: e.message }; }
 });
 
+// ─── PDF & CAS Statement Parsing Handlers ─────────────────────────────────────
+ipcMain.handle('pdf:checkEncrypted', async (event, data) => {
+  try {
+    let buffer;
+    if (typeof data === 'string') {
+      buffer = fs.readFileSync(data);
+    } else if (data && data.filePath) {
+      buffer = fs.readFileSync(data.filePath);
+    } else if (data && data.buffer) {
+      buffer = Buffer.from(data.buffer);
+    } else if (Buffer.isBuffer(data)) {
+      buffer = data;
+    } else {
+      return false;
+    }
+    return await checkPdfEncrypted(buffer);
+  } catch (err) {
+    console.error('checkPdfEncrypted error:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('pdf:parseCAS', async (event, { filePath, password }) => {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { success: false, error: 'PDF file not found on disk.' };
+    }
+    const buffer = fs.readFileSync(filePath);
+    return await parseCASBuffer(buffer, password);
+  } catch (err) {
+    console.error('parseCAS error:', err);
+    return { success: false, error: err.message || 'Failed to process CAS PDF.' };
+  }
+});
+
+ipcMain.handle('pdf:parseCASBuffer', async (event, { buffer, password }) => {
+  try {
+    if (!buffer) {
+      return { success: false, error: 'No PDF data received.' };
+    }
+    const buf = Buffer.from(buffer);
+    return await parseCASBuffer(buf, password);
+  } catch (err) {
+    console.error('parseCASBuffer error:', err);
+    return { success: false, error: err.message || 'Failed to process CAS PDF.' };
+  }
+});
+
 // ─── Auth IPC Handlers ────────────────────────────────────────────────────────
 const failedAttempts = new Map();
 
@@ -648,8 +1317,8 @@ ipcMain.handle('auth:register', async (event, { username, password }) => {
     const userId = generateUserId();
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Initialize user DB folder and schema
-    const userDb = initializeUserDatabase(userId);
+    // Initialize user DB folder and schema with user's initial owner
+    const userDb = initializeUserDatabase(userId, trimmedUsername);
     userDb.close(); // Close it immediately after initializing schema
 
     // Insert user into registry.db
@@ -679,7 +1348,7 @@ ipcMain.handle('auth:login', async (event, { username, password }) => {
     }
 
     // Look up username in registry.db
-    const user = registryDb.prepare('SELECT * FROM users WHERE username = ?').get(trimmedUsername);
+    const user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(trimmedUsername);
     if (!user) {
       failedData.count += 1;
       if (failedData.count >= 3) {
@@ -707,7 +1376,7 @@ ipcMain.handle('auth:login', async (event, { username, password }) => {
     }
 
     // Open user's mycfo.db (ensuring all schemas are up-to-date)
-    const userDb = initializeUserDatabase(user.id);
+    const userDb = initializeUserDatabase(user.id, user.username);
 
     activeSession = {
       userId: user.id,
@@ -774,6 +1443,22 @@ ipcMain.handle('auth:activity', () => {
     activeSession.lastActivity = Date.now();
   }
   return { success: true };
+});
+
+ipcMain.handle('auth:getSession', () => {
+  if (activeSession.userId && activeSession.userDb) {
+    const isExpired = (Date.now() - activeSession.lastActivity > 30 * 60000);
+    if (isExpired) {
+      activeSession.isLocked = true;
+    }
+    return {
+      authenticated: true,
+      isLocked: activeSession.isLocked,
+      userId: activeSession.userId,
+      username: activeSession.username
+    };
+  }
+  return { authenticated: false };
 });
 
 // ─── Session Auto-Lock Timer ────────────────────────────────────────────────

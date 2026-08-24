@@ -1,5 +1,12 @@
 import { describe, test, expect } from 'vitest';
-import { parseCAMSTextDirect } from '../casparser';
+import { 
+  parseCAMSTextDirect, 
+  extractCASData, 
+  inferCategoryFromName, 
+  inferAMCOrFundHouse, 
+  cleanFolioNumber,
+  generateCandidatePasswords
+} from '../casparser';
 
 describe('casParser - parseCAMSTextDirect', () => {
   test('accurately parses standard CAMS statement with transaction rows and summary', () => {
@@ -110,3 +117,69 @@ describe('casParser - parseCAMSTextDirect', () => {
     expect(record.investedAmount).toBe(848.04);
   });
 });
+
+describe('casParser - extractCASData & Classifications', () => {
+  test('extracts full statement structure with investor metadata and rich columns', () => {
+    const raw = `
+    Consolidated Account Statement
+    Investor Name: Vikram Malhotra
+    PAN: ABCDE1234F
+    Statement Period: 01-Apr-2025 To 31-Mar-2026
+    
+    Folio No: 40192837/99
+    Scheme: Parag Parikh Flexi Cap Fund - Direct Growth
+    ISIN: INF879O01018
+    Registrar: CAMS
+    Closing Balance Units: 500.000 NAV: 75.5000 Value: 37,750.00 Cost Value: 30,000.00
+    `;
+
+    const result = extractCASData(raw);
+    expect(result.isValidCAS).toBe(true);
+    expect(result.investorName).toBe('Vikram Malhotra');
+    expect(result.pan).toBe('ABCDE1234F');
+    expect(result.schemes.length).toBe(1);
+
+    const s = result.schemes[0];
+    expect(s.schemeName).toBe('Parag Parikh Flexi Cap Fund - Direct Growth');
+    expect(s.fundHouse).toBe('PPFAS Mutual Fund');
+    expect(s.fundSubType).toBe('Flexi Cap');
+    expect(s.unitBalance).toBe(500);
+    expect(s.nav).toBe(75.5);
+    expect(s.costValue).toBe(30000);
+    expect(s.marketValue).toBe(37750);
+    expect(s.gain).toBe(7750);
+  });
+
+  test('correctly infers AMCs across fund houses', () => {
+    expect(inferAMCOrFundHouse('HDFC Top 100 Fund')).toBe('HDFC Mutual Fund');
+    expect(inferAMCOrFundHouse('ICICI Prudential Bluechip Fund')).toBe('ICICI Prudential Mutual Fund');
+    expect(inferAMCOrFundHouse('Mirae Asset Large Cap Fund')).toBe('Mirae Asset Mutual Fund');
+    expect(inferAMCOrFundHouse('Kotak Emerging Equity Fund')).toBe('Kotak Mahindra Mutual Fund');
+    expect(inferAMCOrFundHouse('PPFAS Flexi Cap Fund')).toBe('PPFAS Mutual Fund');
+    expect(inferAMCOrFundHouse('Quant Small Cap Fund')).toBe('Quant Mutual Fund');
+  });
+
+  test('correctly infers categories and fund types', () => {
+    expect(inferCategoryFromName('SBI Small Cap Fund')).toEqual({ fundType: 'Equity', fundSubType: 'Small Cap' });
+    expect(inferCategoryFromName('Mirae Asset Midcap Fund')).toEqual({ fundType: 'Equity', fundSubType: 'Mid Cap' });
+    expect(inferCategoryFromName('Axis ELSS Tax Saver Fund')).toEqual({ fundType: 'Equity', fundSubType: 'ELSS (Tax Saver)' });
+    expect(inferCategoryFromName('HDFC Liquid Fund Direct Plan')).toEqual({ fundType: 'Debt', fundSubType: 'Liquid' });
+    expect(inferCategoryFromName('ICICI Prudential Balanced Advantage Fund')).toEqual({ fundType: 'Hybrid', fundSubType: 'Balanced Advantage' });
+    expect(inferCategoryFromName('Nippon India Silver ETF')).toEqual({ fundType: 'Commodity', fundSubType: 'Silver ETF / Fund' });
+  });
+
+  test('cleans and normalizes folios', () => {
+    expect(cleanFolioNumber('Folio No: 12345678/90')).toBe('12345678/90');
+    expect(cleanFolioNumber('  /9102938472/ ')).toBe('9102938472');
+    expect(cleanFolioNumber('')).toBe('N/A');
+  });
+
+  test('generates candidate passwords for PAN and DOB variations', () => {
+    const list = generateCandidatePasswords('abcde1234f', '1990-03-19');
+    expect(list).toContain('ABCDE1234F');
+    expect(list).toContain('abcde1234f');
+    expect(list).toContain('19031990');
+    expect(list).toContain('ABCDE1234F19031990');
+  });
+});
+

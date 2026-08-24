@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DB } from '../utils/db';
 import { fmtCurr } from '../utils/formatters';
 import { theme } from '../utils/constants';
+import { calculateActiveDebt } from '../utils/financeEngines';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -150,7 +151,7 @@ export default function FinancialHealthScore({ owners = [], compact = false }) {
       retirals: retirals.reduce((sum, row) => sum + Number(row.currentAmount || 0), 0),
       bonds: bonds.reduce((sum, row) => sum + Number(row.valueAtMarket || 0), 0),
       property: property.reduce((sum, row) => sum + Number(row.marketValue || 0), 0),
-      loans: loans.reduce((sum, row) => sum + Number(row.outstanding || 0), 0),
+      loans: calculateActiveDebt(loans),
       commodities: commodities.reduce((sum, row) => sum + Number(row.amount || 0), 0),
       pms: pms.reduce((sum, row) => sum + Number(row.currentAmount || 0), 0),
     };

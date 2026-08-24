@@ -24,12 +24,14 @@ import SavingsSection from './components/SavingsSection';
 import LoansSection from './components/LoansSection';
 import InsuranceSection from './components/InsuranceSection';
 
+import OwnersSection from './components/OwnersSection';
+import SnapshotsSection from './components/SnapshotsSection';
+
 // Import remaining sections from MyCFO.jsx
 import {
   StocksSection,
   RetiralsSection,
-  SnapshotsSection,
-  OwnersSection, SettingsSection
+  SettingsSection
 } from './MyCFO';
 import RetirementSection from './components/RetirementSection';
 import BondsSection from './components/BondsSection';
@@ -42,11 +44,21 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [dbReady, setDbReady] = useState(!isElectronApp);
-  const [active, setActive] = useState('dashboard');
+  const [active, setActiveState] = useState(() => sessionStorage.getItem('mycfo_active_section') || 'dashboard');
   const [collapsed, setCollapsed] = useState(false);
-  const [topTab, setTopTab] = useState('portfolio');
-  const [owners, setOwners] = useState([]);  // ← FIXED: Added this line
+  const [topTab, setTopTabState] = useState(() => sessionStorage.getItem('mycfo_active_tab') || 'portfolio');
+  const [owners, setOwners] = useState([]);
   const { toast, showToast, hideToast } = useToast();
+
+  const setActive = (section) => {
+    setActiveState(section);
+    sessionStorage.setItem('mycfo_active_section', section);
+  };
+
+  const setTopTab = (tab) => {
+    setTopTabState(tab);
+    sessionStorage.setItem('mycfo_active_tab', tab);
+  };
 
   const [authPage, setAuthPage] = useState('login');
   const [isLocked, setIsLocked] = useState(false);
@@ -61,28 +73,54 @@ export default function App() {
   // Check auth & load DB on mount
   useEffect(() => {
     const init = async () => {
-      // Clear session on Electron startup since main process memory is cleared
-      if (isElectronApp) {
-        sessionStorage.removeItem('mycfo_session');
+      try {
+        if (isElectronApp && window.api && window.api.getSession) {
+          const session = await window.api.getSession();
+          if (session && session.authenticated) {
+            const username = session.username || 'CFO Executive';
+            setCurrentUser(username);
+            sessionStorage.setItem('mycfo_session', 'true');
+            DB.setCurrentUser(username);
+            await DB.loadAll(username);
+            const ownersData = DB.get('owners');
+            setOwners(ownersData);
+            if (session.isLocked) {
+              setIsLocked(true);
+            }
+            setIsAuthenticated(true);
+            setDbReady(true);
+            setCheckingAuth(false);
+            return;
+          } else {
+            sessionStorage.removeItem('mycfo_session');
+            setIsAuthenticated(false);
+            setDbReady(true);
+            setCheckingAuth(false);
+            return;
+          }
+        }
+
+        // Web mode fallback
+        const auth = await DB.getAuth();
+        const hasSession = sessionStorage.getItem('mycfo_session') === 'true';
+        if (auth && hasSession) {
+          const savedUser = localStorage.getItem('mycfo_current_user') || 'CFO Executive';
+          setCurrentUser(savedUser);
+          DB.setCurrentUser(savedUser);
+          await DB.loadAll(savedUser);
+          const ownersData = DB.get("owners");
+          setOwners(ownersData);
+          setIsAuthenticated(true);
+        } else {
+          setIsAuthenticated(false);
+        }
+      } catch (err) {
+        console.error('Auth initialization error:', err);
         setIsAuthenticated(false);
-        setDbReady(true);
+      } finally {
         setCheckingAuth(false);
-        return;
+        setDbReady(true);
       }
-
-      // Check if auth exists
-      const auth = await DB.getAuth();
-      const hasSession = sessionStorage.getItem('mycfo_session') === 'true';
-      if (auth && hasSession) {
-        setIsAuthenticated(true);
-      } else {
-        setIsAuthenticated(false);
-      }
-
-      const ownersData = DB.get("owners");
-      setOwners(ownersData);
-      console.log("📊 Loaded owners on mount:", ownersData);
-      setCheckingAuth(false);
     };
 
     init();
@@ -116,15 +154,14 @@ export default function App() {
   const handleAuthenticated = async (username) => {
     const finalUsername = username || 'CFO Executive';
     setCurrentUser(finalUsername);
-    localStorage.setItem('mycfo_current_user', finalUsername);
     sessionStorage.setItem('mycfo_session', 'true');
-    if (isElectronApp) {
-      setDbReady(false);
-      await DB.loadAll();
-      setDbReady(true);
-    }
+    setDbReady(false);
+    DB.setCurrentUser(finalUsername);
+    await DB.loadAll(finalUsername);
+    const loadedOwners = DB.get('owners');
+    setOwners(loadedOwners);
+    setDbReady(true);
     setIsAuthenticated(true);
-    setOwners(DB.get('owners'));
   };
 
   // Loading splash
@@ -247,7 +284,8 @@ export default function App() {
 
   const sections = {
     dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
-    profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} />,
+    assets: <AssetWorkspace onNavigateToSection={setActive} />,
+    profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
     savings: <SavingsSection {...commonProps} />,
     fd: <FDSection {...commonProps} />,
     stocks: <StocksSection {...commonProps} />,
@@ -266,7 +304,7 @@ export default function App() {
       showToast={showToast} 
     />,
     retirement: <RetirementSection {...commonProps} />,
-    owners: <OwnersSection owners={owners} setOwners={setOwners} showToast={showToast} />,
+    owners: <OwnersSection owners={owners} setOwners={setOwners} showToast={showToast} onNavigateToSection={setActive} onNavigateToTab={setTopTab} />,
     settings: <SettingsSection {...commonProps} />,
   };
 
@@ -368,7 +406,13 @@ export default function App() {
             } catch (err) {
               console.error('Logout IPC failed:', err);
             }
+            DB.clearMemoryCache();
             sessionStorage.removeItem('mycfo_session');
+            sessionStorage.removeItem('mycfo_active_section');
+            sessionStorage.removeItem('mycfo_active_tab');
+            localStorage.removeItem('mycfo_current_user');
+            setCurrentUser('');
+            setOwners([]);
             setActive('dashboard');
             setTopTab('portfolio');
             setAuthPage('login');

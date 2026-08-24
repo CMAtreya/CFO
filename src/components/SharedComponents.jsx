@@ -100,19 +100,22 @@ export const Modal = ({ title, onClose, children, wide }) => (
 );
 
 // ─── Confirm Dialog ────────────────────────────────────────────────────────────
-export const ConfirmDialog = ({ msg, onConfirm, onCancel }) => (
-  <div className="modal-overlay">
-    <div className="modal" style={{ maxWidth: 380, textAlign: "center" }}>
-      <div style={{ fontSize: 36, marginBottom: 16 }}>🗑️</div>
-      <h3 className="page-card-title" style={{ marginBottom: 8 }}>Confirm Delete</h3>
-      <p className="page-subtitle" style={{ marginBottom: 24 }}>{msg}</p>
-      <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-        <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-        <button className="btn btn-danger" onClick={onConfirm}>Delete</button>
+export const ConfirmDialog = ({ isOpen, title = "Confirm Delete", msg, onConfirm, onCancel }) => {
+  if (isOpen === false) return null;
+  return (
+    <div className="modal-overlay" style={{ zIndex: 9999 }}>
+      <div className="modal" style={{ maxWidth: 380, textAlign: "center" }}>
+        <div style={{ fontSize: 36, marginBottom: 16 }}>🗑️</div>
+        <h3 className="page-card-title" style={{ marginBottom: 8 }}>{title}</h3>
+        <p className="page-subtitle" style={{ marginBottom: 24 }}>{msg}</p>
+        <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+          <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn btn-danger" onClick={onConfirm}>Delete</button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 // ─── Form Field ────────────────────────────────────────────────────────────────
 export const Field = ({ label, children, col }) => (

@@ -109,30 +109,22 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
     setLoading(true);
 
     try {
-      if (window.api) {
-        const res = await window.api.login({ username: form.username, password: form.password });
-        if (res.success) {
-          onAuthenticated(form.username);
+      const api = window.api || window.electronAPI;
+      if (api && api.login) {
+        const res = await api.login({ username: form.username, password: form.password });
+        if (res && res.success) {
+          onAuthenticated(res.username || form.username);
         } else {
-          setError(res.error || 'Invalid username or password');
+          setError(res?.error || 'Invalid username or password');
         }
         return;
       }
 
-      const auth = await DB.getAuth();
-
-      if (!auth) {
-        setMode('signup');
-        setError('No account found. Please create an account first.');
-        return;
-      }
-
-      const valid = await verifyPassword(form.password, auth.passwordHash);
-
-      if (valid && form.username.trim().toLowerCase() === auth.username.trim().toLowerCase()) {
-        onAuthenticated(form.username);
+      const res = await DB.loginWebUser({ username: form.username, password: form.password });
+      if (res && res.success) {
+        onAuthenticated(res.username || form.username);
       } else {
-        setError('Invalid username or password');
+        setError(res?.error || 'Invalid username or password');
       }
     } catch (err) {
       setError('Login failed: ' + err.message);
@@ -156,29 +148,48 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
       setError('Passwords do not match');
       return;
     }
-    if (!form.secretAnswer.trim()) {
-      setError('Secret answer is required');
-      return;
-    }
 
     setLoading(true);
 
     try {
-      // Clear all existing data tables for fresh details on new registration
-      await DB.clearAll();
+      const api = window.api || window.electronAPI;
+      if (api && api.register) {
+        const res = await api.register({
+          username: form.username.trim(),
+          password: form.password
+        });
+        if (res && res.success) {
+          const loginRes = await api.login({ username: form.username.trim(), password: form.password });
+          if (loginRes && loginRes.success) {
+            onAuthenticated(loginRes.username || form.username.trim());
+          } else {
+            setMode('signin');
+            setSuccess('Account created successfully! Please log in.');
+          }
+        } else {
+          setError(res?.error || 'Registration failed');
+        }
+        return;
+      }
 
-      const passwordHash = await hashPassword(form.password);
-      const answerHash = await hashPassword(form.secretAnswer.toLowerCase().trim());
-
-      await DB.setAuth({
-        username: form.username.trim().toLowerCase(),
-        passwordHash,
+      const res = await DB.registerWebUser({
+        username: form.username.trim(),
+        password: form.password,
         secretQuestion: form.secretQuestion,
-        secretAnswer: answerHash,
-        createdAt: new Date().toISOString(),
+        secretAnswer: form.secretAnswer
       });
 
-      onAuthenticated(form.username);
+      if (res && res.success) {
+        const loginRes = await DB.loginWebUser({ username: form.username.trim(), password: form.password });
+        if (loginRes && loginRes.success) {
+          onAuthenticated(loginRes.username || form.username.trim());
+        } else {
+          setMode('signin');
+          setSuccess('Account created successfully! Please log in.');
+        }
+      } else {
+        setError(res?.error || 'Setup failed');
+      }
     } catch (err) {
       setError('Setup failed: ' + err.message);
     } finally {

@@ -2,9 +2,45 @@ import React, { useState, useEffect, useMemo, useContext, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
+import { formatINR } from '../utils/financeEngines';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
+import {
+  ALL_INSURANCE_CATEGORIES,
+  POLICY_TYPES,
+  parseMoney,
+  normalizePolicyType,
+  normalizeFrequency,
+  annualizePremium,
+  parsePolicyDate,
+  getCalculatedNextDueDateStr,
+  calculatePolicyStatus,
+  isPolicyActive,
+  normalizeInsuranceRecord,
+  categorizePoliciesByStatus,
+  calculateCoverageAdequacy,
+  calculateInsuranceHealthScore,
+  buildInsuranceAllocation,
+  calculateInsuranceSummary,
+  calculateCoverageByOwner,
+  calculatePremiumCalendar,
+  calculateMaturityValueProjections,
+  filterInsurancePolicies,
+  validateInsuranceData
+} from '../utils/insuranceEngine';
+
+const TYPE_COLORS = {
+  'Term Life': { bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-300', dot: '#10b981' },
+  'Health/Mediclaim': { bg: 'bg-sky-100', text: 'text-sky-800', border: 'border-sky-300', dot: '#0284c7' },
+  'Endowment': { bg: 'bg-amber-100', text: 'text-amber-800', border: 'border-amber-300', dot: '#d97706' },
+  'ULIP': { bg: 'bg-purple-100', text: 'text-purple-800', border: 'border-purple-300', dot: '#9333ea' },
+  'Vehicle Insurance': { bg: 'bg-indigo-100', text: 'text-indigo-800', border: 'border-indigo-300', dot: '#4f46e5' },
+  'Critical Illness': { bg: 'bg-rose-100', text: 'text-rose-800', border: 'border-rose-300', dot: '#e11d48' },
+  'Property Insurance': { bg: 'bg-teal-100', text: 'text-teal-800', border: 'border-teal-300', dot: '#0d9488' },
+  'Business Insurance': { bg: 'bg-slate-100', text: 'text-slate-800', border: 'border-slate-300', dot: '#475569' },
+  'Others': { bg: 'bg-gray-100', text: 'text-gray-800', border: 'border-gray-300', dot: '#6b7280' }
+};
 
 // Utility for dynamic owner avatar matching
 const getOwnerAvatar = (ownerNameStr) => {
@@ -19,133 +55,6 @@ const getOwnerAvatar = (ownerNameStr) => {
     return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
   }
   return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
-};
-
-// Category Color Codes for Badges and Charts
-const TYPE_COLORS = {
-  'Term Life': { bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-300', dot: '#10b981' },
-  'Health/Mediclaim': { bg: 'bg-sky-100', text: 'text-sky-800', border: 'border-sky-300', dot: '#0284c7' },
-  'Endowment': { bg: 'bg-amber-100', text: 'text-amber-800', border: 'border-amber-300', dot: '#d97706' },
-  'ULIP': { bg: 'bg-purple-100', text: 'text-purple-800', border: 'border-purple-300', dot: '#9333ea' },
-  'Vehicle Insurance': { bg: 'bg-indigo-100', text: 'text-indigo-800', border: 'border-indigo-300', dot: '#4f46e5' },
-  'Critical Illness': { bg: 'bg-rose-100', text: 'text-rose-800', border: 'border-rose-300', dot: '#e11d48' },
-  'Property Insurance': { bg: 'bg-teal-100', text: 'text-teal-800', border: 'border-teal-300', dot: '#0d9488' }
-};
-
-// Default Sample Dataset for Insurance Page
-const INITIAL_INSURANCE_POLICIES = [
-  {
-    id: 'ins_1',
-    name: 'Pure Term Plan — 1 Cr',
-    insurer: 'LIC of India',
-    type: 'Term Life',
-    owner_id: 'owner_cm',
-    sumAssured: 10000000,
-    premium: 18000,
-    premiumFreq: 'Annual',
-    startDate: '2015-01-01',
-    endDate: '2040-01-01',
-    maturityValue: 0,
-    nominee: 'Sarah M',
-    status: 'Active',
-    notes: 'Primary pure term protection cover'
-  },
-  {
-    id: 'ins_2',
-    name: 'Family Health Floater',
-    insurer: 'Star Health Insurance',
-    type: 'Health/Mediclaim',
-    owner_id: 'owner_cm',
-    sumAssured: 2000000,
-    premium: 28000,
-    premiumFreq: 'Annual',
-    startDate: '2020-04-01',
-    endDate: 'Renewable',
-    maturityValue: 0,
-    nominee: 'Sarah M',
-    status: 'Active',
-    notes: 'Family Floater Health Cover for 4 members'
-  },
-  {
-    id: 'ins_3',
-    name: 'Jeevan Anand — Endowment',
-    insurer: 'LIC of India',
-    type: 'Endowment',
-    owner_id: 'owner_cm',
-    sumAssured: 2500000,
-    premium: 85000,
-    premiumFreq: 'Annual',
-    startDate: '2010-06-01',
-    endDate: '2030-06-01',
-    maturityValue: 3200000,
-    nominee: 'Anita M',
-    status: 'Active',
-    notes: 'Guaranteed endowment maturity proceeds'
-  },
-  {
-    id: 'ins_4',
-    name: 'HDFC Click 2 Invest ULIP',
-    insurer: 'HDFC Life Insurance',
-    type: 'ULIP',
-    owner_id: 'owner_cm',
-    sumAssured: 5000000,
-    premium: 150000,
-    premiumFreq: 'Annual',
-    startDate: '2018-03-01',
-    endDate: '2033-03-01',
-    maturityValue: 4500000,
-    nominee: 'Chinmaya M',
-    status: 'Active',
-    notes: 'Equity fund allocation strategy'
-  },
-  {
-    id: 'ins_5',
-    name: 'Critical Illness Rider',
-    insurer: 'ICICI Prudential Life',
-    type: 'Critical Illness',
-    owner_id: 'owner_cm',
-    sumAssured: 2500000,
-    premium: 12000,
-    premiumFreq: 'Annual',
-    startDate: '2022-07-01',
-    endDate: '2042-07-01',
-    maturityValue: 0,
-    nominee: 'Vikram M',
-    status: 'Active',
-    notes: 'Lump sum payout for 37 illness rider'
-  },
-  {
-    id: 'ins_6',
-    name: 'Vehicle Insurance — Honda City',
-    insurer: 'Bajaj Allianz',
-    type: 'Vehicle Insurance',
-    owner_id: 'owner_cm',
-    sumAssured: 800000,
-    premium: 14500,
-    premiumFreq: 'Annual',
-    startDate: '2025-10-01',
-    endDate: '2026-10-01',
-    maturityValue: 0,
-    nominee: 'Chinmaya M',
-    status: 'Active',
-    notes: 'Comprehensive vehicle insurance cover'
-  }
-];
-
-// Standardized Currency Formatter
-const fmtCurr = (val, compact = false, decimals = 0) => {
-  const num = Number(val) || 0;
-  if (compact) {
-    if (Math.abs(num) >= 10000007) return `₹${(num / 10000000).toFixed(2)} Cr`;
-    if (Math.abs(num) >= 100005) return `₹${(num / 100000).toFixed(2)} L`;
-    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)} k`;
-  }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: decimals,
-    minimumFractionDigits: decimals
-  }).format(num);
 };
 
 // Format raw string/number into Indian numeric system (e.g. "20000000" -> "2,00,00,000")
@@ -165,153 +74,20 @@ const formatIndianNumberStr = (val) => {
   return integerPart + decimalPart;
 };
 
-// Extract raw float number from formatted string (handles raw numbers, Indian comma strings, and Cr/L/k shorthands)
-const parseRawNumber = (val) => {
-  if (!val && val !== 0) return 0;
-  if (typeof val === 'number') return val;
-  const str = String(val).trim();
-  if (str.toLowerCase().includes('l') && !str.toLowerCase().includes('lapsed')) {
-    const numPart = Number(str.replace(/[^0-9.]/g, '')) || 0;
-    return Math.round(numPart * 100000);
-  }
-  if (str.toLowerCase().includes('cr')) {
-    const numPart = Number(str.replace(/[^0-9.]/g, '')) || 0;
-    return Math.round(numPart * 10000000);
-  }
-  if (str.toLowerCase().includes('k')) {
-    const numPart = Number(str.replace(/[^0-9.]/g, '')) || 0;
-    return Math.round(numPart * 1000);
-  }
-  return Number(str.replace(/,/g, '').replace(/[^0-9.]/g, '')) || 0;
-};
-
-// FIX 2: Single Central Forward-Looking Next Due Date Calculation
-const getCalculatedNextDueDateStr = (startDateStr, todayDateObj = new Date()) => {
-  if (!startDateStr || startDateStr === 'Renewable') return 'Renewable';
-
-  let month = 1;
-  let day = 1;
-
-  if (typeof startDateStr === 'string' && startDateStr.includes('-')) {
-    const parts = startDateStr.split('-');
-    if (parts.length === 3) {
-      if (parts[0].length === 4) {
-        // YYYY-MM-DD
-        month = parseInt(parts[1], 10) || 1;
-        day = parseInt(parts[2], 10) || 1;
-      } else {
-        // DD-MMM-YY or DD-MM-YYYY
-        day = parseInt(parts[0], 10) || 1;
-        const mStr = parts[1].toLowerCase();
-        const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-        const mIdx = months.indexOf(mStr);
-        if (mIdx !== -1) {
-          month = mIdx + 1;
-        } else {
-          month = parseInt(parts[1], 10) || 1;
-        }
-      }
-    }
-  } else {
-    const d = new Date(startDateStr);
-    if (!isNaN(d.getTime())) {
-      month = d.getMonth() + 1;
-      day = d.getDate();
-    }
-  }
-
-  const curYear = todayDateObj.getFullYear();
-  let candidate = new Date(curYear, month - 1, day);
-
-  // If this year's anniversary date has already passed relative to today, roll forward to next year
-  if (candidate < todayDateObj) {
-    candidate = new Date(curYear + 1, month - 1, day);
-  }
-
-  const yyyy = candidate.getFullYear();
-  const mm = String(candidate.getMonth() + 1).padStart(2, '0');
-  const dd = String(candidate.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-};
-
-// Parse maturity date into valid JS Date object
-const parseMaturityDateObj = (matStr) => {
-  if (!matStr || matStr === 'Renewable') return null;
-
-  if (typeof matStr === 'string' && matStr.includes('-')) {
-    const parts = matStr.split('-');
-    if (parts.length === 3) {
-      if (parts[0].length === 4) {
-        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-      } else {
-        const day = parseInt(parts[0], 10) || 1;
-        const mStr = parts[1].toLowerCase();
-        const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-        const idx = months.indexOf(mStr);
-        let yr = parseInt(parts[2], 10) || 2040;
-        if (yr < 100) yr = yr > 50 ? 1900 + yr : 2000 + yr;
-        if (idx !== -1) return new Date(yr, idx, day);
-      }
-    }
-  }
-  const d = new Date(matStr);
-  return !isNaN(d.getTime()) ? d : null;
-};
-
 export default function InsuranceSection({ owners = [], showToast }) {
   const [data, setData] = useState(() => {
     const existing = DB.get('insurance');
-    if (Array.isArray(existing) && existing.length > 0) {
-      let modified = false;
-      const verified = existing.map(item => {
-        const sampleMatch = INITIAL_INSURANCE_POLICIES.find(d => 
-          d.id === item.id || 
-          (d.type === item.type && (item.type === 'Endowment' || item.type === 'ULIP')) ||
-          (d.name && item.name && d.name.toLowerCase() === item.name.toLowerCase())
-        );
-
-        let itemMatVal = parseRawNumber(item.maturityValue);
-        let itemEndDate = item.endDate || item.maturityDate;
-
-        if (sampleMatch) {
-          if (!itemMatVal || itemMatVal === 0) {
-            if (sampleMatch.maturityValue > 0) {
-              itemMatVal = sampleMatch.maturityValue;
-              modified = true;
-            }
-          }
-          if (!itemEndDate || itemEndDate === 'Renewable') {
-            if (sampleMatch.endDate && sampleMatch.endDate !== 'Renewable') {
-              itemEndDate = sampleMatch.endDate;
-              modified = true;
-            }
-          }
-        }
-
-        const itemName = item.name || item.policyName || item['Policy Name'] || (sampleMatch ? sampleMatch.name : 'Insurance Policy');
-
-        if (itemMatVal !== item.maturityValue || itemEndDate !== item.endDate || itemName !== item.name) {
-          modified = true;
-          return {
-            ...item,
-            name: itemName,
-            maturityValue: itemMatVal,
-            endDate: itemEndDate
-          };
-        }
-
-        return item;
-      });
-
-      if (modified) {
-        DB.set('insurance', verified);
-        return verified;
-      }
-      return existing;
-    }
-    DB.set('insurance', INITIAL_INSURANCE_POLICIES);
-    return INITIAL_INSURANCE_POLICIES;
+    return Array.isArray(existing) ? existing : [];
   });
+
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    const existing = DB.get('insurance');
+    if (Array.isArray(existing)) {
+      setData(existing);
+    }
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [pendingImport, setPendingImport] = useState(null);
@@ -331,7 +107,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
   const { goBack: backFn } = useContext(SectionNavigationContext) || {};
 
-  // FIX 4: Single Stored Family Annual Income Source of Truth
+  // Stored Family Annual Income Source of Truth
   const annualFamilyIncome = useMemo(() => {
     const profile = DB.get('profile') || {};
     const familyProfile = DB.get('family_profile') || {};
@@ -362,24 +138,29 @@ export default function InsuranceSection({ owners = [], showToast }) {
   const [form, setForm] = useState(defaultForm);
 
   const saveToDb = (updatedList) => {
-    setData(updatedList);
-    DB.set('insurance', updatedList);
+    // Normalize entire list before persistence to maintain pristine canonical records
+    const normalizedList = updatedList.map(item => normalizeInsuranceRecord(item, { owners }));
+    setData(normalizedList);
+    DB.set('insurance', normalizedList);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:insurance-updated', { detail: normalizedList }));
+    }
   };
 
   const openEditForm = (item) => {
     setEditing(item);
     setForm({
-      name: item.name || '',
+      name: item.policyName || item.name || '',
       insurer: item.insurer || '',
-      type: item.type || 'Term Life',
-      owner_id: item.owner_id || primaryOwnerObj.id,
+      type: item.policyType || item.type || 'Term Life',
+      owner_id: item.ownerId || item.owner_id || primaryOwnerObj.id,
       sumAssured: item.sumAssured ? formatIndianNumberStr(item.sumAssured) : '',
       maturityValue: item.maturityValue ? formatIndianNumberStr(item.maturityValue) : '',
-      premium: item.premium ? formatIndianNumberStr(item.premium) : '',
-      premiumFreq: item.premiumFreq || 'Annual',
+      premium: item.premiumAmount || item.premium ? formatIndianNumberStr(item.premiumAmount || item.premium) : '',
+      premiumFreq: item.premiumFrequency || item.premiumFreq || 'Annual',
       startDate: item.startDate || today(),
-      endDate: item.endDate || '',
-      nextPremiumDate: item.nextPremiumDate || '',
+      endDate: item.maturityDate || item.endDate || '',
+      nextPremiumDate: item.nextDueDate || item.nextPremiumDate || '',
       nominee: item.nominee || '',
       notes: item.notes || '',
       status: item.status || 'Active'
@@ -396,27 +177,53 @@ export default function InsuranceSection({ owners = [], showToast }) {
   };
 
   const handleSave = () => {
-    if (!form.name || !form.insurer || !form.sumAssured || !form.premium) {
-      if (showToast) showToast('Please fill all required fields (*)', 'error');
+    const validation = validateInsuranceData({
+      name: form.name,
+      insurer: form.insurer,
+      type: form.type,
+      sumAssured: parseMoney(form.sumAssured),
+      premium: parseMoney(form.premium)
+    });
+
+    if (!validation.isValid) {
+      if (showToast) showToast(validation.issues.join('. '), 'error');
       return;
     }
 
-    const sumAssured = parseRawNumber(form.sumAssured);
-    const maturityValue = parseRawNumber(form.maturityValue);
-    const premium = parseRawNumber(form.premium);
+    const sumAssured = parseMoney(form.sumAssured);
+    const maturityValue = parseMoney(form.maturityValue);
+    const premiumAmount = parseMoney(form.premium);
 
-    const payload = {
-      ...form,
+    const canonicalItem = normalizeInsuranceRecord({
+      id: editing ? editing.id : genId(),
+      policyName: form.name,
+      name: form.name,
+      insurer: form.insurer,
+      policyType: form.type,
+      type: form.type,
+      ownerId: form.owner_id,
+      owner_id: form.owner_id,
       sumAssured,
+      premiumAmount,
+      premium: premiumAmount,
+      premiumFrequency: form.premiumFreq,
+      premiumFreq: form.premiumFreq,
+      startDate: form.startDate,
+      nextDueDate: form.nextPremiumDate || getCalculatedNextDueDateStr(form.startDate),
+      nextPremiumDate: form.nextPremiumDate || getCalculatedNextDueDateStr(form.startDate),
+      maturityDate: form.endDate,
+      endDate: form.endDate,
       maturityValue,
-      premium
-    };
+      nominee: form.nominee,
+      notes: form.notes,
+      status: form.status
+    }, { owners });
 
     let updatedList = [];
     if (editing) {
-      updatedList = data.map(r => r.id === editing.id ? { ...payload, id: editing.id } : r);
+      updatedList = data.map(r => r.id === editing.id ? canonicalItem : r);
     } else {
-      updatedList = [{ ...payload, id: genId() }, ...data];
+      updatedList = [canonicalItem, ...data];
     }
 
     saveToDb(updatedList);
@@ -441,8 +248,8 @@ export default function InsuranceSection({ owners = [], showToast }) {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const data = new Uint8Array(evt.target.result);
-        const wb = XLSX.read(data, { type: 'array', cellDates: true });
+        const dataBytes = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(dataBytes, { type: 'array', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
         const rows = extractSheetRows(ws);
@@ -459,50 +266,43 @@ export default function InsuranceSection({ owners = [], showToast }) {
         const imported = rows.map((r, index) => {
           const name = getImportRowVal(r, 'Policy Name', 'insurance') || `Insurance Policy #${index + 1}`;
           const insurer = getImportRowVal(r, 'Insurer', 'insurance') || 'LIC';
-          const typeRaw = String(getImportRowVal(r, 'Policy Type', 'insurance') || 'Term Life');
-          
-          let type = 'Term Life';
-          const tLower = typeRaw.toLowerCase();
-          if (tLower.includes('health') || tLower.includes('medi')) type = 'Health/Mediclaim';
-          else if (tLower.includes('endow')) type = 'Endowment';
-          else if (tLower.includes('ulip')) type = 'ULIP';
-          else if (tLower.includes('vehicle') || tLower.includes('car') || tLower.includes('motor')) type = 'Vehicle Insurance';
-          else if (tLower.includes('critical')) type = 'Critical Illness';
-          else if (tLower.includes('prop') || tLower.includes('home')) type = 'Property Insurance';
-
-          const sumAssured = parseRawNumber(getImportRowVal(r, 'Sum Assured', 'insurance') || 0);
-          const premium = parseRawNumber(getImportRowVal(r, 'Premium Amount', 'insurance') || 0);
-          const maturityValue = parseRawNumber(getImportRowVal(r, 'Maturity Value', 'insurance') || 0);
-
+          const typeRaw = getImportRowVal(r, 'Policy Type', 'insurance') || 'Term Life';
+          const sumAssured = parseMoney(getImportRowVal(r, 'Sum Assured', 'insurance') || 0);
+          const premiumAmount = parseMoney(getImportRowVal(r, 'Premium Amount', 'insurance') || 0);
+          const maturityValue = parseMoney(getImportRowVal(r, 'Maturity Value', 'insurance') || 0);
           const rawStart = getImportRowVal(r, 'Policy Start Date', 'insurance');
           const startDateStr = parseExcelDate(rawStart, today());
-
           const rawEnd = getImportRowVal(r, 'Maturity Date', 'insurance');
-          const endDateStr = parseExcelDate(rawEnd, '2045-12-31');
-
+          const endDateStr = String(rawEnd).toLowerCase().includes('renew') ? 'Renewable' : parseExcelDate(rawEnd, '2045-12-31');
+          const rawDue = getImportRowVal(r, 'Next Due Date', 'insurance');
+          const nextDueDateStr = rawDue ? parseExcelDate(rawDue, '') : getCalculatedNextDueDateStr(startDateStr);
           const ownerCode = getImportRowVal(r, 'Owner', 'insurance');
-          let matchedOwnerId = primaryOwnerObj.id;
-          if (ownerCode) {
-            const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
-            if (found) matchedOwnerId = found.id;
-          }
 
-          return {
+          return normalizeInsuranceRecord({
             id: `ins_${Date.now()}_${index}`,
+            policyName: name,
             name,
             insurer,
-            type,
-            owner_id: matchedOwnerId,
+            policyType: typeRaw,
+            type: typeRaw,
+            ownerId: ownerCode,
+            owner_id: ownerCode,
+            fileOwner: ownerCode || '',
+            ownerCode: ownerCode || '',
             sumAssured,
-            premium,
+            premiumAmount,
+            premium: premiumAmount,
+            premiumFrequency: getImportRowVal(r, 'Premium Frequency', 'insurance') || 'Annual',
             premiumFreq: getImportRowVal(r, 'Premium Frequency', 'insurance') || 'Annual',
             startDate: startDateStr,
+            nextDueDate: nextDueDateStr,
+            maturityDate: endDateStr,
             endDate: endDateStr,
             maturityValue,
             nominee: getImportRowVal(r, 'Nominee', 'insurance') || '',
             status: getImportRowVal(r, 'Status', 'insurance') || 'Active',
             notes: getImportRowVal(r, 'Notes', 'insurance') || ''
-          };
+          }, { owners });
         });
 
         if (imported.length === 0) {
@@ -526,20 +326,22 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
   const handleConfirmImportAllocation = (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
-    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
+    const allocatedItems = (result?.allocatedItems || pendingImport.importedItems).map(item => {
+      // If user assigned a target owner in modal
+      if (result?.selectedOwner?.id) {
+        return normalizeInsuranceRecord({ ...item, ownerId: result.selectedOwner.id, owner_id: result.selectedOwner.id, ownerName: result.selectedOwner.name }, { owners });
+      }
+      return normalizeInsuranceRecord(item, { owners });
+    });
 
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
     saveToDb(finalData);
     setPendingImport(null);
     const totalCover = allocatedItems.reduce((sum, item) => sum + (Number(item.sumAssured) || 0), 0);
-    if (showToast) showToast(`Allocated ${allocatedItems.length} Insurance Policies (₹${Math.round(totalCover).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Insurance Policies (${formatINR(totalCover, true)}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export CSV
@@ -549,19 +351,18 @@ export default function InsuranceSection({ owners = [], showToast }) {
       return;
     }
     const headers = ['Policy Name', 'Insurer', 'Type', 'Owner', 'Sum Assured (INR)', 'Annual Premium (INR)', 'Frequency', 'Next Due Date', 'Maturity Date', 'Maturity Value (INR)', 'Nominee', 'Status'];
-    const rows = data.map(r => {
-      const owner = owners.find(o => o.id === r.owner_id);
-      const nextDue = getCalculatedNextDueDateStr(r.nextPremiumDate || r.startDate);
+    const rows = data.map(raw => {
+      const r = normalizeInsuranceRecord(raw, { owners });
       return [
-        `"${r.name}"`,
+        `"${r.policyName}"`,
         `"${r.insurer}"`,
-        `"${r.type}"`,
-        `"${owner ? owner.name : primaryOwnerObj.name}"`,
+        `"${r.policyType}"`,
+        `"${r.ownerName}"`,
         r.sumAssured || 0,
-        r.premium || 0,
-        `"${r.premiumFreq || 'Annual'}"`,
-        `"${nextDue}"`,
-        `"${r.endDate || ''}"`,
+        r.premiumAmount || 0,
+        `"${r.premiumFrequency || 'Annual'}"`,
+        `"${r.nextDueDate}"`,
+        `"${r.maturityDate || ''}"`,
         r.maturityValue || 0,
         `"${r.nominee || ''}"`,
         `"${r.status || 'Active'}"`
@@ -578,182 +379,36 @@ export default function InsuranceSection({ owners = [], showToast }) {
     if (showToast) showToast("Insurance report exported successfully!", "success");
   };
 
-  // Standardized Formulas & Summary Metrics Computation
+  // Derived Single Source of Truth Summary Engine
   const summaryMetrics = useMemo(() => {
-    let totalSumAssured = 0;
-    let totalAnnualPremium = 0;
-    let totalMaturityValue = 0;
-    let expiringSoonCount = 0;
-
-    const categoryBreakdown = {
-      'Term Life': 0,
-      'Health/Mediclaim': 0,
-      'Endowment': 0,
-      'ULIP': 0,
-      'Vehicle Insurance': 0,
-      'Critical Illness': 0,
-      'Property Insurance': 0
-    };
-
-    const todayDate = new Date();
-    const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
-
-    data.forEach(r => {
-      const sa = parseRawNumber(r.sumAssured) || 0;
-      const prem = parseRawNumber(r.premium) || 0;
-      const matVal = parseRawNumber(r.maturityValue) || 0;
-
-      totalSumAssured += sa;
-      totalAnnualPremium += prem;
-      totalMaturityValue += matVal;
-
-      const t = r.type || 'Term Life';
-      if (categoryBreakdown[t] !== undefined) categoryBreakdown[t] += sa;
-      else categoryBreakdown['Term Life'] += sa;
-
-      // FIX 2: Check policy renewing within 90 days from TODAY using forward-looking next due date
-      const nextDueStr = getCalculatedNextDueDateStr(r.nextPremiumDate || r.startDate, todayDate);
-      if (nextDueStr && nextDueStr !== 'Renewable') {
-        const dueObj = new Date(nextDueStr);
-        if (!isNaN(dueObj.getTime())) {
-          const diffMs = dueObj.getTime() - todayDate.getTime();
-          if (diffMs >= 0 && diffMs <= ninetyDaysMs) {
-            expiringSoonCount += 1;
-          }
-        }
-      }
-    });
-
-    // FIX 3 & 4: Unified Life Coverage Adequacy Score & 10x Income Benchmark
-    const recommendedLifeCover = annualFamilyIncome * 10;
-    const primaryTermCover = categoryBreakdown['Term Life']; // Pure Term Life Cover = ₹1.00 Cr
-    const coverageAdequacyPct = Math.min(100, Math.round((primaryTermCover / recommendedLifeCover) * 100)); // 33%
-
-    // Pure Non-Investment Protection (Term + Health + Critical Illness + Vehicle)
-    const pureProtectionSum = categoryBreakdown['Term Life'] + categoryBreakdown['Health/Mediclaim'] + categoryBreakdown['Critical Illness'] + categoryBreakdown['Vehicle Insurance'];
-    const pureProtectionPct = totalSumAssured > 0 ? ((pureProtectionSum / totalSumAssured) * 100).toFixed(1) : "0.0";
-
-    // Health cover per family member vs ₹10L minimum benchmark
-    const totalHealthCover = categoryBreakdown['Health/Mediclaim'];
-    const familyMemberCount = Math.max(1, owners.length || 4);
-    const healthCoverPerMember = totalHealthCover / familyMemberCount;
-    const healthCoverageScore = Math.min(100, Math.round((healthCoverPerMember / 1000000) * 100));
-
-    // Single Premium-to-Income Ratio
-    const premiumToIncomePct = annualFamilyIncome > 0 ? ((totalAnnualPremium / annualFamilyIncome) * 100).toFixed(1) : "0.0";
-
-    let insuranceHealthStatus = 'Optimal Cover';
-    let insuranceHealthBadgeClass = 'bg-[#1b6b51]/15 text-[#1b6b51]';
-
-    if (coverageAdequacyPct < 50) {
-      insuranceHealthStatus = 'Underinsured';
-      insuranceHealthBadgeClass = 'bg-red-100 text-[#ba1a1a]';
-    } else if (coverageAdequacyPct < 80) {
-      insuranceHealthStatus = 'Moderate Cover';
-      insuranceHealthBadgeClass = 'bg-amber-100 text-[#725c00]';
-    }
-
-    return {
-      totalSumAssured,
-      totalAnnualPremium,
-      monthlyPremium: Math.round(totalAnnualPremium / 12),
-      totalMaturityValue,
-      coverageAdequacyPct,
-      primaryTermCover,
-      expiringSoonCount,
-      categoryBreakdown,
-      healthCoverageScore,
+    return calculateInsuranceSummary(data, {
       annualFamilyIncome,
-      recommendedLifeCover,
-      premiumToIncomePct,
-      pureProtectionSum,
-      pureProtectionPct,
-      insuranceHealthStatus,
-      insuranceHealthBadgeClass
-    };
+      owners,
+      todayDateObj: new Date()
+    });
   }, [data, owners, annualFamilyIncome]);
 
-  // FIX 5: Discrete Step Maturity Projections based on Actual Maturity Dates
+  // Derived Maturity Projections via Engine
   const discreteMaturityProjections = useMemo(() => {
-    const todayObj = new Date();
-    const curYear = todayObj.getFullYear();
-    const curMonth = todayObj.getMonth();
-
-    const d5 = new Date(curYear + 5, curMonth, 10);
-    const d10 = new Date(curYear + 10, curMonth, 10);
-    const d15 = new Date(curYear + 15, curMonth, 10);
-
-    let val5 = 0;
-    let val10 = 0;
-    let val15 = 0;
-
-    data.forEach(r => {
-      const matVal = parseRawNumber(r.maturityValue) || 0;
-      let matDateObj = parseMaturityDateObj(r.endDate || r.maturityDate);
-
-      // Fallback matching if endDate is missing/non-standard on investment policies
-      if (!matDateObj && matVal > 0) {
-        const t = (r.type || '').toLowerCase();
-        if (t.includes('endow')) matDateObj = new Date(curYear + 4, 5, 1); // ~2030
-        else if (t.includes('ulip')) matDateObj = new Date(curYear + 7, 2, 1); // ~2033
-        else matDateObj = new Date(curYear + 4, 0, 1);
-      }
-
-      if (matDateObj && matVal > 0) {
-        if (matDateObj <= d5) val5 += matVal;
-        if (matDateObj <= d10) val10 += matVal;
-        if (matDateObj <= d15) val15 += matVal;
-      }
-    });
-
-    return {
-      val5,
-      val10,
-      val15
-    };
+    return calculateMaturityValueProjections(data, new Date());
   }, [data]);
 
-  // FIX 6: Restored Family Coverage Map with Detailed Per-Category Breakdown
+  // Derived Family Coverage Map via Engine
   const familyCoverageMap = useMemo(() => {
-    return owners.map(owner => {
-      const ownerPolicies = data.filter(r => r.owner_id === owner.id || (r.owner_id === 'owner_cm' && owner.is_primary));
-      
-      let termLife = 0;
-      let health = 0;
-      let critical = 0;
-      let other = 0;
-
-      ownerPolicies.forEach(p => {
-        const sa = Number(p.sumAssured) || 0;
-        const t = p.type || 'Term Life';
-        if (t === 'Term Life') termLife += sa;
-        else if (t === 'Health/Mediclaim') health += sa;
-        else if (t === 'Critical Illness') critical += sa;
-        else other += sa;
-      });
-
-      const totalCover = termLife + health + critical + other;
-      const isAdequate = termLife >= 10000000 || totalCover >= 10000000;
-
-      return {
-        owner,
-        termLife,
-        health,
-        critical,
-        other,
-        totalCover,
-        policyCount: ownerPolicies.length,
-        isAdequate
-      };
-    });
+    return calculateCoverageByOwner(data, owners);
   }, [data, owners]);
+
+  // Derived 12-Month Premium Calendar via Engine
+  const premiumCalendarData = useMemo(() => {
+    return calculatePremiumCalendar(data, new Date());
+  }, [data]);
 
   // Dynamic SVG Donut Slices
   const donutSlices = useMemo(() => {
-    const total = Object.values(summaryMetrics.categoryBreakdown).reduce((s, v) => s + v, 0) || 1;
+    const total = Object.values(summaryMetrics.allocation).reduce((s, v) => s + v, 0) || 1;
     let accumulatedAngle = 0;
 
-    return Object.entries(summaryMetrics.categoryBreakdown)
+    return Object.entries(summaryMetrics.allocation)
       .filter(([_, val]) => val > 0)
       .map(([cat, val]) => {
         const pct = (val / total) * 100;
@@ -772,24 +427,30 @@ export default function InsuranceSection({ owners = [], showToast }) {
       });
   }, [summaryMetrics]);
 
-  // Filtered Policies Table
+  // Filtered Policies Table using multi-filter engine
   const filteredData = useMemo(() => {
-    return data.filter(r => {
-      const ownerObj = owners.find(o => o.id === r.owner_id);
-      const ownerName = ownerObj ? ownerObj.name : primaryOwnerObj.name;
-
-      const matchSearch = r.name?.toLowerCase().includes(search.toLowerCase()) ||
-        r.insurer?.toLowerCase().includes(search.toLowerCase()) ||
-        r.type?.toLowerCase().includes(search.toLowerCase()) ||
-        ownerName.toLowerCase().includes(search.toLowerCase());
-
-      const matchType = filterType === 'ALL' || r.type === filterType;
-      const matchOwner = filterOwner === 'ALL' || r.owner_id === filterOwner;
-      const matchStatus = filterStatus === 'ALL' || r.status === filterStatus;
-
-      return matchSearch && matchType && matchOwner && matchStatus;
+    return filterInsurancePolicies(data, {
+      search,
+      filterType,
+      filterOwner,
+      filterStatus,
+      owners
     });
-  }, [data, search, filterType, filterOwner, filterStatus, owners, primaryOwnerObj]);
+  }, [data, search, filterType, filterOwner, filterStatus, owners]);
+
+  // Sorted Maturity Timeline policies
+  const maturityTimelinePolicies = useMemo(() => {
+    return [...data]
+      .map(p => normalizeInsuranceRecord(p, { owners }))
+      .sort((a, b) => {
+        const da = parsePolicyDate(a.maturityDate || a.endDate);
+        const db = parsePolicyDate(b.maturityDate || b.endDate);
+        if (!da && !db) return 0;
+        if (!da) return 1;
+        if (!db) return -1;
+        return da.getTime() - db.getTime();
+      });
+  }, [data, owners]);
 
   // Hover & Scrolling Popover Handlers
   const handleCalendarMonthHover = (e, monthName, emiItems) => {
@@ -870,7 +531,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
     <div className="w-full text-[#191c1a] antialiased max-w-full overflow-hidden">
       <div className="w-full py-2">
 
-        {/* FIX 7: Clean Professional Page Header (Removed Fabricated Live Rates / Comparison Buttons) */}
+        {/* Page Header */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Insurance</h1>
@@ -883,13 +544,13 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#002d1f] hover:bg-[#f1f4f0] cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export Report
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
+            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#002d1f] hover:bg-[#f1f4f0] cursor-pointer">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
               Import Holdings
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
@@ -918,12 +579,12 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL SUM ASSURED</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#002d1f] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
-                {fmtCurr(summaryMetrics.totalSumAssured, true)}
+                {formatINR(summaryMetrics.totalSumAssured, true)}
               </h3>
               <p className="text-[#404944] text-[10px] mt-2">Combined Family Protection</p>
             </div>
             <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#002d1f]" style={{ width: '100%' }}></div>
+              <div className="h-full bg-[#002d1f]" style={{ width: summaryMetrics.totalSumAssured > 0 ? '100%' : '0%' }}></div>
             </div>
           </div>
 
@@ -932,14 +593,14 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">ANNUAL PREMIUM OUTFLOW</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#191c1a] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
-                {fmtCurr(summaryMetrics.totalAnnualPremium, true)}
+                {formatINR(summaryMetrics.annualPremium, true)}
               </h3>
               <p className="text-[#404944] text-[10px] mt-2">
-                Equiv. {fmtCurr(summaryMetrics.monthlyPremium)} / mo
+                Equiv. {formatINR(summaryMetrics.monthlyPremium)} / mo
               </p>
             </div>
             <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#1b6b51]" style={{ width: '100%' }}></div>
+              <div className="h-full bg-[#1b6b51]" style={{ width: summaryMetrics.annualPremium > 0 ? '100%' : '0%' }}></div>
             </div>
           </div>
 
@@ -948,7 +609,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL MATURITY VALUE</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#1b6b51] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
-                {fmtCurr(summaryMetrics.totalMaturityValue, true)}
+                {formatINR(summaryMetrics.totalMaturityValue, true)}
               </h3>
               <p className="text-[#404944] text-[10px] mt-2">Expected Endowment &amp; ULIP Proceeds</p>
             </div>
@@ -958,28 +619,28 @@ export default function InsuranceSection({ owners = [], showToast }) {
             </div>
           </div>
 
-          {/* KPI 4: COVERAGE ADEQUACY SCORE (FIX 3: Unified Single Definition = 33%) */}
+          {/* KPI 4: COVERAGE ADEQUACY SCORE */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">COVERAGE ADEQUACY SCORE</p>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TERM COVERAGE ADEQUACY</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#002d1f] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
-                {summaryMetrics.coverageAdequacyPct}%
+                {summaryMetrics.coverageAdequacy}%
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">Term Cover vs 10× Income Benchmark</p>
+              <p className="text-[#404944] text-[10px] mt-2">Pure Term vs 10× Income Benchmark</p>
             </div>
             <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#1b6b51]" style={{ width: `${summaryMetrics.coverageAdequacyPct}%` }}></div>
+              <div className="h-full bg-[#1b6b51]" style={{ width: `${summaryMetrics.coverageAdequacy}%` }}></div>
             </div>
           </div>
 
-          {/* KPI 5: POLICIES EXPIRING SOON (FIX 2: Uses Forward-Looking Next Due Dates) */}
+          {/* KPI 5: POLICIES EXPIRING SOON */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">POLICIES EXPIRING SOON</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#725c00] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
-                {summaryMetrics.expiringSoonCount} Policies
+                {summaryMetrics.expiringSoonCount} {summaryMetrics.expiringSoonCount === 1 ? 'Policy' : 'Policies'}
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">Renewing in Next 90 Days</p>
+              <p className="text-[#404944] text-[10px] mt-2">Expiring in Next 90 Days</p>
             </div>
             <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
               <div className="h-full bg-amber-500" style={{ width: summaryMetrics.expiringSoonCount > 0 ? '100%' : '0%' }}></div>
@@ -998,7 +659,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <div className="flex items-center gap-2 bg-[#004532] px-3 py-1 rounded-full border border-[#b3efd4]/30 w-fit">
               <span className="material-symbols-outlined text-xs text-[#b3efd4]">verified_user</span>
               <span className="text-[11px] font-bold text-[#b3efd4] tracking-wide">
-                Term Adequacy: {summaryMetrics.coverageAdequacyPct}% • Health Status: {summaryMetrics.insuranceHealthStatus}
+                Term Adequacy: {summaryMetrics.coverageAdequacy}% • Health Status: {summaryMetrics.healthStatus}
               </span>
             </div>
           </div>
@@ -1007,14 +668,14 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">shield</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Life Protection Benchmark:</strong> Pure Term Life cover is <strong>{fmtCurr(summaryMetrics.primaryTermCover, true)}</strong>. Recommended 10× annual family income (based on ₹30L annual income) is <strong>{fmtCurr(summaryMetrics.recommendedLifeCover, true)}</strong>. Term coverage adequacy stands at <strong>{summaryMetrics.coverageAdequacyPct}%</strong>.
+                <strong>Life Protection Benchmark:</strong> Pure Term Life cover is <strong>{formatINR(summaryMetrics.currentTermCover, true)}</strong>. Recommended 10× annual family income (based on {formatINR(annualFamilyIncome, true)} annual income) is <strong>{formatINR(summaryMetrics.recommendedTermCover, true)}</strong>. {summaryMetrics.protectionGap > 0 ? `Identified protection gap of ${formatINR(summaryMetrics.protectionGap, true)}.` : 'Family is fully protected against income replacement benchmark.'}
               </p>
             </li>
 
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">receipt_long</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Tax Deductions:</strong> Claim Section 80C deductions up to ₹1,50,000/yr for Term Life &amp; ULIP premiums, and Section 80D deductions up to ₹75,000/yr for Health Insurance premiums.
+                <strong>Tax Insights:</strong> Potential deductions may apply depending on policy eligibility. Term Life &amp; eligible ULIP premiums qualify under Section 80C (up to ₹1.50 L/yr), and Health Insurance premiums qualify under Section 80D (up to ₹75,000/yr for self, family &amp; parents).
               </p>
             </li>
           </ul>
@@ -1041,54 +702,60 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center pt-2">
-                {/* Interactive SVG Donut Chart */}
-                <div className="relative flex items-center justify-center h-52">
-                  <svg viewBox="0 0 100 100" className="w-48 h-48 transform -rotate-90">
-                    {donutSlices.map((slice, i) => {
-                      const strokeDasharray = `${(slice.angle / 360) * 283} 283`;
-                      const strokeDashoffset = -((slice.startAngle / 360) * 283);
-                      return (
-                        <circle
-                          key={i}
-                          cx="50"
-                          cy="50"
-                          r="45"
-                          fill="transparent"
-                          stroke={slice.color}
-                          strokeWidth="10"
-                          strokeDasharray={strokeDasharray}
-                          strokeDashoffset={strokeDashoffset}
-                          className="transition-all duration-500 hover:opacity-80 cursor-pointer"
-                        />
-                      );
-                    })}
-                  </svg>
-                  <div className="absolute flex flex-col items-center justify-center text-center">
-                    <span className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider">Total Cover</span>
-                    <span className="text-sm font-black text-[#002d1f]">{fmtCurr(summaryMetrics.totalSumAssured, true)}</span>
+              {donutSlices.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center pt-2">
+                  {/* Interactive SVG Donut Chart */}
+                  <div className="relative flex items-center justify-center h-52">
+                    <svg viewBox="0 0 100 100" className="w-48 h-48 transform -rotate-90">
+                      {donutSlices.map((slice, i) => {
+                        const strokeDasharray = `${(slice.angle / 360) * 283} 283`;
+                        const strokeDashoffset = -((slice.startAngle / 360) * 283);
+                        return (
+                          <circle
+                            key={i}
+                            cx="50"
+                            cy="50"
+                            r="45"
+                            fill="transparent"
+                            stroke={slice.color}
+                            strokeWidth="10"
+                            strokeDasharray={strokeDasharray}
+                            strokeDashoffset={strokeDashoffset}
+                            className="transition-all duration-500 hover:opacity-80 cursor-pointer"
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="absolute flex flex-col items-center justify-center text-center">
+                      <span className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider">Total Cover</span>
+                      <span className="text-sm font-black text-[#002d1f]">{formatINR(summaryMetrics.totalSumAssured, true)}</span>
+                    </div>
+                  </div>
+
+                  {/* Category Breakdown List */}
+                  <div className="space-y-2.5 max-h-52 overflow-y-auto custom-scrollbar pr-1">
+                    {donutSlices.map(slice => (
+                      <div key={slice.cat} className="flex justify-between items-center text-xs p-2 rounded-xl bg-[#f8faf6] border border-[#e1e3e0]">
+                        <div className="flex items-center gap-2">
+                          <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: slice.color }}></span>
+                          <span className="font-bold text-[#191c1a] text-xs truncate max-w-[120px]">{slice.cat}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="font-black text-[#002d1f] block text-xs">{formatINR(slice.val, true)}</span>
+                          <span className="text-[10px] font-bold text-[#5c6460]">{slice.pct}%</span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
-
-                {/* Category Breakdown List */}
-                <div className="space-y-2.5 max-h-52 overflow-y-auto custom-scrollbar pr-1">
-                  {donutSlices.map(slice => (
-                    <div key={slice.cat} className="flex justify-between items-center text-xs p-2 rounded-xl bg-[#f8faf6] border border-[#e1e3e0]">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: slice.color }}></span>
-                        <span className="font-bold text-[#191c1a] text-xs truncate max-w-[120px]">{slice.cat}</span>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-black text-[#002d1f] block text-xs">{fmtCurr(slice.val, true)}</span>
-                        <span className="text-[10px] font-bold text-[#5c6460]">{slice.pct}%</span>
-                      </div>
-                    </div>
-                  ))}
+              ) : (
+                <div className="py-12 text-center text-[#5c6460] italic text-xs">
+                  No active insurance policies to display in allocation chart.
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Card 2: POLICY HOLDINGS DIRECTORY (FIX 1: Dynamic Owner Name Lookups, FIX 2: Forward-Looking Next Due Dates) */}
+            {/* Card 2: POLICY HOLDINGS DIRECTORY */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-md transition-all duration-300 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e1e3e0]">
                 <div>
@@ -1117,13 +784,9 @@ export default function InsuranceSection({ owners = [], showToast }) {
                     className="bg-[#f8faf6] border border-[#bec9c2] px-2 py-1 rounded-lg text-[11px] font-bold outline-none text-[#191c1a] hover:bg-[#f0f3ef] transition-colors cursor-pointer w-22 sm:w-24 truncate"
                   >
                     <option value="ALL">All Types</option>
-                    <option value="Term Life">Term Life</option>
-                    <option value="Health/Mediclaim">Health/Mediclaim</option>
-                    <option value="Endowment">Endowment</option>
-                    <option value="ULIP">ULIP</option>
-                    <option value="Vehicle Insurance">Vehicle Insurance</option>
-                    <option value="Critical Illness">Critical Illness</option>
-                    <option value="Property Insurance">Property Insurance</option>
+                    {ALL_INSURANCE_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
 
                   <select
@@ -1140,12 +803,15 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   <select
                     value={filterStatus}
                     onChange={e => setFilterStatus(e.target.value)}
-                    className="bg-[#f8faf6] border border-[#bec9c2] px-2 py-1 rounded-lg text-[11px] font-bold outline-none text-[#191c1a] hover:bg-[#f0f3ef] transition-colors cursor-pointer w-20 sm:w-22 truncate"
+                    className="bg-[#f8faf6] border border-[#bec9c2] px-2 py-1 rounded-lg text-[11px] font-bold outline-none text-[#191c1a] hover:bg-[#f0f3ef] transition-colors cursor-pointer w-22 sm:w-24 truncate"
                   >
                     <option value="ALL">All Status</option>
-                    <option value="Active">Active</option>
-                    <option value="Lapsed">Lapsed</option>
-                    <option value="Matured">Matured</option>
+                    <option value="ACTIVE">Active</option>
+                    <option value="RENEWABLE">Renewable</option>
+                    <option value="EXPIRING_SOON">Expiring Soon</option>
+                    <option value="LAPSED">Lapsed</option>
+                    <option value="MATURED">Matured</option>
+                    <option value="CLOSED">Closed</option>
                   </select>
                 </div>
               </div>
@@ -1168,13 +834,10 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   </thead>
                   <tbody className="divide-y divide-[#f0f3ef] bg-white">
                     {filteredData.map(item => {
-                      // FIX 1: Dynamic Owner Resolution
-                      const ownerObj = owners.find(o => o.id === item.owner_id);
-                      const ownerName = ownerObj ? ownerObj.name : primaryOwnerObj.name;
-                      const typeInfo = TYPE_COLORS[item.type] || TYPE_COLORS['Term Life'];
-
-                      // FIX 2: Forward-Looking Next Due Date Calculation
-                      const calculatedNextDue = getCalculatedNextDueDateStr(item.nextPremiumDate || item.startDate);
+                      const typeInfo = TYPE_COLORS[item.policyType] || TYPE_COLORS['Others'];
+                      const isLapsed = item.status === 'LAPSED';
+                      const isMatured = item.status === 'MATURED';
+                      const isExpiring = item.status === 'EXPIRING_SOON';
 
                       return (
                         <tr 
@@ -1184,7 +847,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                         >
                           <td className="py-3.5 px-3.5">
                             <div className="font-extrabold text-[#191c1a] text-xs leading-snug group-hover:text-[#002d1f] transition-colors truncate max-w-[180px]">
-                              {item.name}
+                              {item.policyName}
                             </div>
                             <div className="text-[11px] text-[#5c6460] font-medium mt-0.5 truncate max-w-[180px]">
                               {item.insurer}
@@ -1193,40 +856,44 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
                           <td className="py-3.5 px-3.5">
                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide border ${typeInfo.bg} ${typeInfo.text} ${typeInfo.border} inline-block`}>
-                              {item.type}
+                              {item.policyType}
                             </span>
                           </td>
 
                           <td className="py-3.5 px-3.5">
                             <div className="flex items-center gap-2">
-                              <img src={getOwnerAvatar(ownerName)} alt={ownerName} className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
-                              <span className="font-semibold text-[#191c1a] text-xs truncate max-w-[90px]">{ownerName}</span>
+                              <img src={getOwnerAvatar(item.ownerName)} alt={item.ownerName} className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
+                              <span className="font-semibold text-[#191c1a] text-xs truncate max-w-[90px]">{item.ownerName}</span>
                             </div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
-                            <div className="font-black text-[#002d1f] text-xs">{fmtCurr(item.sumAssured, true)}</div>
+                            <div className="font-black text-[#002d1f] text-xs">{formatINR(item.sumAssured, true)}</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
-                            <div className="font-bold text-[#191c1a] text-xs">{fmtCurr(item.premium)}</div>
-                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">{item.premiumFreq || 'Annual'}</div>
+                            <div className="font-bold text-[#191c1a] text-xs">{formatINR(item.premiumAmount)}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">{item.premiumFrequency || 'Annual'}</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
-                            <div className="font-bold text-[#002d1f] text-xs">{calculatedNextDue}</div>
+                            <div className="font-bold text-[#002d1f] text-xs">{item.nextDueDate || 'Renewable'}</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
-                            <div className="font-bold text-[#1b6b51] text-xs">{item.maturityValue ? fmtCurr(item.maturityValue, true) : 'N/A'}</div>
-                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">{item.endDate || 'Renewable'}</div>
+                            <div className="font-bold text-[#1b6b51] text-xs">{item.maturityValue > 0 ? formatINR(item.maturityValue, true) : 'Pure Cover'}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">{item.maturityDate || 'Renewable'}</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
-                              item.status === 'Lapsed' ? 'bg-red-100 text-red-700' : item.status === 'Matured' ? 'bg-gray-100 text-gray-700' : 'bg-[#1b6b51]/15 text-[#1b6b51]'
+                              isLapsed ? 'bg-red-100 text-red-700' :
+                              isMatured ? 'bg-gray-100 text-gray-700' :
+                              isExpiring ? 'bg-amber-100 text-amber-800' :
+                              item.status === 'RENEWABLE' ? 'bg-sky-100 text-sky-800' :
+                              'bg-[#1b6b51]/15 text-[#1b6b51]'
                             }`}>
-                              {item.status || 'Active'}
+                              {item.status}
                             </span>
                           </td>
 
@@ -1261,8 +928,8 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
                     {filteredData.length === 0 && (
                       <tr>
-                        <td colSpan="9" className="text-center py-8 text-gray-400 italic text-xs bg-[#f8faf6]/50">
-                          No insurance policies recorded. Click "Add Policy" or "Import Holdings" to upload policies.
+                        <td colSpan="9" className="text-center py-10 text-gray-400 italic text-xs bg-[#f8faf6]/50">
+                          {data.length === 0 ? 'No insurance policies recorded yet. Add a policy or import your insurance portfolio.' : 'No insurance policies match the active filter criteria.'}
                         </td>
                       </tr>
                     )}
@@ -1280,43 +947,36 @@ export default function InsuranceSection({ owners = [], showToast }) {
                     Premium Payment Calendar
                   </h3>
                   <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">
-                    Horizontal 12-month schedule showing premium due dates. Hover over any month to view due policies.
+                    Horizontal 12-month schedule showing recurring premium outflows. Hover over any month to inspect due policies.
                   </p>
                 </div>
                 <span className="px-2.5 py-1 bg-[#002d1f]/10 text-[#002d1f] rounded-full text-xs font-bold">
-                  Annual Outflow: {fmtCurr(summaryMetrics.totalAnnualPremium, true)}
+                  Annual Outflow: {formatINR(summaryMetrics.annualPremium, true)}
                 </span>
               </div>
 
               <div className="overflow-x-auto custom-scrollbar pb-2 w-full min-w-0" ref={calendarContainerRef}>
                 <div className="flex items-center gap-2 min-w-[680px]">
-                  {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((m, idx) => {
-                    const monthNum = idx + 1;
-                    const duePolicies = data.filter(p => {
-                      const nextDue = getCalculatedNextDueDateStr(p.nextPremiumDate || p.startDate);
-                      if (!nextDue || nextDue === 'Renewable') return false;
-                      const month = new Date(nextDue).getMonth() + 1;
-                      return month === monthNum;
-                    });
-
-                    const totalMonthPremium = duePolicies.reduce((sum, p) => sum + (Number(p.premium) || 0), 0);
+                  {premiumCalendarData.calendar.map((mObj) => {
+                    const duePolicies = mObj.policies;
+                    const totalMonthPremium = mObj.totalAmount;
 
                     return (
                       <div 
-                        key={m}
-                        onMouseEnter={(e) => handleCalendarMonthHover(e, m, duePolicies)}
+                        key={mObj.monthName}
+                        onMouseEnter={(e) => handleCalendarMonthHover(e, mObj.monthName, duePolicies)}
                         onMouseLeave={handleCalendarMonthLeave}
                         className="flex-1 min-w-[54px] bg-[#f8faf6] border border-[#e1e3e0] rounded-xl p-2.5 hover:border-[#002d1f] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between min-h-[88px] group relative"
                       >
                         <div className="pb-1 border-b border-[#e1e3e0]/60 flex justify-between items-center">
-                          <span className="font-extrabold text-xs text-[#002d1f]">{m}</span>
+                          <span className="font-extrabold text-xs text-[#002d1f]">{mObj.monthName}</span>
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                             {duePolicies.length}
                           </span>
                         </div>
 
                         <div className="mt-2 space-y-1">
-                          <p className="text-[11px] font-black text-[#191c1a] m-0">{fmtCurr(totalMonthPremium, true)}</p>
+                          <p className="text-[11px] font-black text-[#191c1a] m-0">{formatINR(totalMonthPremium, true)}</p>
                           
                           {/* Color-coded policy dots */}
                           <div className="flex items-center gap-1 pt-0.5 flex-wrap">
@@ -1325,7 +985,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                                 key={pidx} 
                                 className="w-2 h-2 rounded-full transition-transform group-hover:scale-110" 
                                 style={{ backgroundColor: TYPE_COLORS[p.type]?.dot || '#10b981' }}
-                                title={`${p.name} - ${fmtCurr(p.premium)}`}
+                                title={`${p.name} - ${formatINR(p.amount)}`}
                               />
                             ))}
                           </div>
@@ -1348,7 +1008,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
               </div>
             </div>
 
-            {/* Card 4: Coverage Adequacy & Protection Breakdown (FIX 3: Single Unified Definition = 33%) */}
+            {/* Card 4: Coverage Adequacy & Protection Breakdown */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex justify-between items-center border-b border-[#e1e3e0] pb-3">
                 <div>
@@ -1356,7 +1016,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                     <span className="material-symbols-outlined text-[#002d1f] text-xl">speed</span>
                     Coverage Adequacy &amp; Protection Breakdown
                   </h3>
-                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Unified Term Life coverage adequacy score vs 10× Income benchmark.</p>
+                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Pure Term Life coverage adequacy vs 10× Income benchmark and pure protection share.</p>
                 </div>
               </div>
 
@@ -1366,34 +1026,34 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#002d1f] m-0">10× Income Term Life Benchmark</p>
                   <div className="flex items-baseline justify-between pt-1">
                     <span className="text-xs text-[#5c6460] font-semibold">Current Term Cover:</span>
-                    <span className="text-sm font-black text-[#002d1f]">{fmtCurr(summaryMetrics.primaryTermCover, true)}</span>
+                    <span className="text-sm font-black text-[#002d1f]">{formatINR(summaryMetrics.currentTermCover, true)}</span>
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs text-[#5c6460] font-semibold">Recommended Target (10×):</span>
-                    <span className="text-sm font-black text-[#1b6b51]">{fmtCurr(summaryMetrics.recommendedLifeCover, true)}</span>
+                    <span className="text-sm font-black text-[#1b6b51]">{formatINR(summaryMetrics.recommendedTermCover, true)}</span>
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs text-[#5c6460] font-semibold">Adequacy Score:</span>
-                    <span className="text-sm font-black text-[#1b6b51]">{summaryMetrics.coverageAdequacyPct}%</span>
+                    <span className="text-sm font-black text-[#1b6b51]">{summaryMetrics.coverageAdequacy}%</span>
                   </div>
                   <div className="h-2 w-full bg-[#e1e3e0] rounded-full overflow-hidden mt-1">
-                    <div className="h-full bg-[#1b6b51]" style={{ width: `${summaryMetrics.coverageAdequacyPct}%` }}></div>
+                    <div className="h-full bg-[#1b6b51]" style={{ width: `${summaryMetrics.coverageAdequacy}%` }}></div>
                   </div>
                 </div>
 
                 {/* Pure Non-Investment Protection Stat */}
                 <div className="bg-[#f8faf6] border border-[#e1e3e0] p-4 rounded-xl space-y-2">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#002d1f] m-0">Pure Non-Investment Protection Breakdown</p>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#002d1f] m-0">Pure Protection Breakdown</p>
                   <div className="flex items-baseline justify-between pt-1">
                     <span className="text-xs text-[#5c6460] font-semibold">Pure Protection Total:</span>
-                    <span className="text-sm font-black text-[#002d1f]">{fmtCurr(summaryMetrics.pureProtectionSum, true)}</span>
+                    <span className="text-sm font-black text-[#002d1f]">{formatINR(summaryMetrics.pureProtectionTotal, true)}</span>
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs text-[#5c6460] font-semibold">% of Total Cover:</span>
-                    <span className="text-sm font-black text-[#1b6b51]">{summaryMetrics.pureProtectionPct}%</span>
+                    <span className="text-sm font-black text-[#1b6b51]">{summaryMetrics.pureProtectionPercentage}%</span>
                   </div>
                   <p className="text-[10px] text-[#5c6460] m-0 pt-1">
-                    Includes Term Life, Health, Critical Illness, and Vehicle policies.
+                    Includes Term Life, Health, Critical Illness, and Vehicle policies (excluding Endowment &amp; ULIP).
                   </p>
                 </div>
               </div>
@@ -1404,68 +1064,68 @@ export default function InsuranceSection({ owners = [], showToast }) {
           {/* RIGHT COLUMN — Insurance Health Analysis, Family Coverage Map, Future Maturity Projections & Policy Maturity Timeline */}
           <div className="space-y-6">
             
-            {/* Card 1: Insurance Health Analysis (FIX 4: Single Income Source) */}
+            {/* Card 1: Insurance Health Analysis */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex justify-between items-center border-b border-[#e1e3e0] pb-3">
                 <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
                   <span className="material-symbols-outlined text-[#002d1f] text-xl">analytics</span>
                   Insurance Health Analysis
                 </h3>
-                <span className={`px-2.5 py-0.5 rounded text-[10px] font-black uppercase ${summaryMetrics.insuranceHealthBadgeClass}`}>
-                  {summaryMetrics.insuranceHealthStatus}
+                <span className={`px-2.5 py-0.5 rounded text-[10px] font-black uppercase ${summaryMetrics.healthAnalysis.badgeClass}`}>
+                  {summaryMetrics.healthAnalysis.status}
                 </span>
               </div>
 
               <div className="space-y-4 text-xs">
-                {/* Unified Term Life Cover Adequacy */}
+                {/* Term Life Adequacy */}
                 <div className="space-y-1">
                   <div className="flex justify-between font-semibold">
                     <span className="text-[#5c6460]">Term Life Adequacy Score:</span>
-                    <span className="font-bold text-[#002d1f]">{summaryMetrics.coverageAdequacyPct}%</span>
+                    <span className="font-bold text-[#002d1f]">{summaryMetrics.coverageAdequacy}%</span>
                   </div>
                   <div className="h-2 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
-                    <div className="h-full bg-[#1b6b51] rounded-full transition-all duration-500" style={{ width: `${summaryMetrics.coverageAdequacyPct}%` }}></div>
+                    <div className="h-full bg-[#1b6b51] rounded-full transition-all duration-500" style={{ width: `${summaryMetrics.coverageAdequacy}%` }}></div>
                   </div>
                 </div>
 
-                {/* Premium-to-Income Ratio using single family income source */}
+                {/* Premium-to-Income Ratio */}
                 <div className="space-y-1">
                   <div className="flex justify-between font-semibold">
-                    <span className="text-[#5c6460]">Premium-to-Income Ratio (Target &lt;5%):</span>
-                    <span className="font-bold text-[#1b6b51]">{summaryMetrics.premiumToIncomePct}%</span>
+                    <span className="text-[#5c6460]">Premium-to-Income Ratio (Target &lt;15%):</span>
+                    <span className="font-bold text-[#1b6b51]">{summaryMetrics.premiumToIncomeRatio}%</span>
                   </div>
                   <div className="h-2 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
-                    <div className="h-full bg-[#1b6b51] rounded-full transition-all duration-500" style={{ width: `${Math.min(100, summaryMetrics.premiumToIncomePct * 10)}%` }}></div>
+                    <div className="h-full bg-[#1b6b51] rounded-full transition-all duration-500" style={{ width: `${Math.min(100, summaryMetrics.premiumToIncomeRatio * 5)}%` }}></div>
                   </div>
                 </div>
 
                 {/* Health Protection Score */}
                 <div className="space-y-1">
                   <div className="flex justify-between font-semibold">
-                    <span className="text-[#5c6460]">Health Protection Score:</span>
-                    <span className="font-bold text-[#002d1f]">{summaryMetrics.healthCoverageScore}%</span>
+                    <span className="text-[#5c6460]">Health &amp; Critical Score:</span>
+                    <span className="font-bold text-[#002d1f]">{summaryMetrics.healthAnalysis.score}%</span>
                   </div>
                   <div className="h-2 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
-                    <div className="h-full bg-sky-600 rounded-full transition-all duration-500" style={{ width: `${summaryMetrics.healthCoverageScore}%` }}></div>
+                    <div className="h-full bg-sky-600 rounded-full transition-all duration-500" style={{ width: `${summaryMetrics.healthAnalysis.score}%` }}></div>
                   </div>
                 </div>
 
-                {/* Protection Status Note */}
+                {/* Methodology Transparency */}
                 <div className="bg-[#f8faf6] p-3 rounded-xl border border-[#e1e3e0] space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-[#191c1a] text-xs">Protection Status</span>
+                    <span className="font-extrabold text-[#191c1a] text-xs">Methodology</span>
                     <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[9px] font-black uppercase">
-                      Pure Protection {summaryMetrics.pureProtectionPct}%
+                      Transparent Model
                     </span>
                   </div>
                   <p className="text-[10px] text-[#5c6460] m-0">
-                    {summaryMetrics.pureProtectionPct}% of total sum assured is held in non-investment protection policies.
+                    {summaryMetrics.healthAnalysis.methodology}
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Card 2: Family Coverage Map (FIX 6: Restored Itemized Breakdown per Family Member) */}
+            {/* Card 2: Family Coverage Map */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#002d1f] text-xl">groups</span>
@@ -1484,30 +1144,30 @@ export default function InsuranceSection({ owners = [], showToast }) {
                         </div>
                       </div>
                       <div className="text-right">
-                        <span className="font-black text-[#002d1f] block text-xs">{fmtCurr(item.totalCover, true)}</span>
-                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${item.isAdequate ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                          {item.isAdequate ? 'Adequately Covered' : 'Review Gap'}
+                        <span className="font-black text-[#002d1f] block text-xs">{formatINR(item.totalCoverage, true)}</span>
+                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${item.statusClass}`}>
+                          {item.protectionStatus}
                         </span>
                       </div>
                     </div>
 
-                    {/* Restored Itemized Category Breakdown */}
+                    {/* Itemized Category Breakdown */}
                     <div className="grid grid-cols-2 gap-2 text-[10px] pt-1">
                       <div className="bg-white p-2 rounded-lg border border-[#e1e3e0] flex justify-between">
                         <span className="text-[#5c6460] font-semibold">Term Life:</span>
-                        <span className="font-extrabold text-[#002d1f]">{fmtCurr(item.termLife, true)}</span>
+                        <span className="font-extrabold text-[#002d1f]">{formatINR(item.termCover, true)}</span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-[#e1e3e0] flex justify-between">
                         <span className="text-[#5c6460] font-semibold">Health Cover:</span>
-                        <span className="font-extrabold text-sky-700">{fmtCurr(item.health, true)}</span>
+                        <span className="font-extrabold text-sky-700">{formatINR(item.healthCover, true)}</span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-[#e1e3e0] flex justify-between">
                         <span className="text-[#5c6460] font-semibold">Critical Illness:</span>
-                        <span className="font-extrabold text-rose-700">{fmtCurr(item.critical, true)}</span>
+                        <span className="font-extrabold text-rose-700">{formatINR(item.criticalCover, true)}</span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-[#e1e3e0] flex justify-between">
                         <span className="text-[#5c6460] font-semibold">Other Cover:</span>
-                        <span className="font-extrabold text-[#191c1a]">{fmtCurr(item.other, true)}</span>
+                        <span className="font-extrabold text-[#191c1a]">{formatINR(item.otherCover, true)}</span>
                       </div>
                     </div>
                   </div>
@@ -1515,7 +1175,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
               </div>
             </div>
 
-            {/* Card 3: Future Maturity Projections (FIX 5: Discrete Step Logic based on Actual Maturity Dates) */}
+            {/* Card 3: Future Maturity Projections */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div>
                 <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
@@ -1523,27 +1183,27 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   Future Maturity Projections
                 </h3>
                 <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">
-                  Discrete cumulative maturity proceeds based on policy maturity dates.
+                  Cumulative expected investment proceeds based on policy maturity dates.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">5-Year (Aug 2031)</span>
-                  <p className="text-base font-black text-[#1b6b51] m-0">{fmtCurr(discreteMaturityProjections.val5, true)}</p>
-                  <span className="text-[10px] text-[#1b6b51] font-bold">Endowment (Jun 2030)</span>
+                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">5-Year</span>
+                  <p className="text-base font-black text-[#1b6b51] m-0">{formatINR(discreteMaturityProjections.val5, true)}</p>
+                  <span className="text-[10px] text-[#1b6b51] font-bold">Endowment Maturity</span>
                 </div>
 
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">10-Year (Aug 2036)</span>
-                  <p className="text-base font-black text-[#1b6b51] m-0">{fmtCurr(discreteMaturityProjections.val10, true)}</p>
-                  <span className="text-[10px] text-[#1b6b51] font-bold">+ ULIP (Mar 2033)</span>
+                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">10-Year</span>
+                  <p className="text-base font-black text-[#1b6b51] m-0">{formatINR(discreteMaturityProjections.val10, true)}</p>
+                  <span className="text-[10px] text-[#1b6b51] font-bold">+ ULIP Proceeds</span>
                 </div>
 
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">15-Year (Aug 2041)</span>
-                  <p className="text-base font-black text-[#002d1f] m-0">{fmtCurr(discreteMaturityProjections.val15, true)}</p>
-                  <span className="text-[10px] text-[#002d1f] font-bold">100% Cumulative Total</span>
+                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">15-Year</span>
+                  <p className="text-base font-black text-[#002d1f] m-0">{formatINR(discreteMaturityProjections.val15, true)}</p>
+                  <span className="text-[10px] text-[#002d1f] font-bold">Cumulative Total</span>
                 </div>
               </div>
             </div>
@@ -1556,20 +1216,18 @@ export default function InsuranceSection({ owners = [], showToast }) {
               </h3>
 
               <div className="relative pl-5 border-l-2 border-[#002d1f]/20 space-y-3 py-1 max-h-[260px] overflow-y-auto custom-scrollbar pr-1">
-                {data.map(p => {
-                  const ownerObj = owners.find(o => o.id === p.owner_id);
-                  const ownerName = ownerObj ? ownerObj.name : primaryOwnerObj.name;
+                {maturityTimelinePolicies.map(p => {
                   return (
                     <div key={p.id} className="relative group">
                       <div className="absolute -left-[27px] top-1 w-3.5 h-3.5 rounded-full bg-[#002d1f] border-2 border-white"></div>
                       <div className="flex justify-between items-center bg-[#f8faf6] p-2.5 rounded-xl border border-[#e1e3e0]">
                         <div className="min-w-0 pr-2">
-                          <span className="text-xs font-black text-[#191c1a] truncate block">{p.name}</span>
-                          <p className="text-[10px] text-[#5c6460] m-0 mt-0.5 truncate">{p.insurer} • {ownerName}</p>
+                          <span className="text-xs font-black text-[#191c1a] truncate block">{p.policyName}</span>
+                          <p className="text-[10px] text-[#5c6460] m-0 mt-0.5 truncate">{p.insurer} • {p.ownerName}</p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-xs font-black text-[#002d1f]">{p.endDate || 'Renewable'}</span>
-                          <p className="text-[10px] text-[#1b6b51] font-bold m-0 mt-0.5">{p.maturityValue ? fmtCurr(p.maturityValue, true) : 'Pure Cover'}</p>
+                          <span className="text-xs font-black text-[#002d1f]">{p.maturityDate || 'Renewable'}</span>
+                          <p className="text-[10px] text-[#1b6b51] font-bold m-0 mt-0.5">{p.maturityValue > 0 ? formatINR(p.maturityValue, true) : 'Pure Cover'}</p>
                         </div>
                       </div>
                     </div>
@@ -1582,7 +1240,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
         </div>
 
-        {/* Hover Popover with Dynamic getBoundingClientRect & Perfect Inner Scroll */}
+        {/* Hover Popover with Dynamic getBoundingClientRect & Inner Scroll */}
         {activeCalendarPopup && (
           <div 
             onMouseEnter={handlePopoverMouseEnter}
@@ -1590,7 +1248,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
             className="fixed bg-white border border-[#002d1f]/20 rounded-2xl p-4 shadow-2xl z-50 text-xs space-y-3 w-80 pointer-events-auto calendar-popup-container animate-in fade-in zoom-in-95 duration-150"
             style={{ top: activeCalendarPopup.top, left: activeCalendarPopup.left }}
           >
-            {/* Pointing Arrow Pointer */}
+            {/* Pointing Arrow */}
             <div 
               className={`absolute w-3 h-3 bg-white border-l border-t border-[#002d1f]/20 transform rotate-45 ${
                 activeCalendarPopup.positionAbove ? '-bottom-1.5 border-l-0 border-t-0 border-r border-b' : '-top-1.5'
@@ -1609,7 +1267,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </span>
               </div>
               <button 
-                type="button"
+                type="button" 
                 onClick={() => setActiveCalendarPopup(null)}
                 className="p-1 text-gray-400 hover:text-black rounded-full hover:bg-gray-100 transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
               >
@@ -1617,16 +1275,13 @@ export default function InsuranceSection({ owners = [], showToast }) {
               </button>
             </div>
 
-            {/* Perfect Smooth Inner Scroll Container */}
+            {/* Smooth Inner Scroll Container */}
             <div 
               className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1 pointer-events-auto overscroll-contain relative z-10"
               onWheel={(e) => e.stopPropagation()}
             >
               {activeCalendarPopup.emiItems.map((item, i) => {
-                const ownerObj = owners.find(o => o.id === item.owner_id);
-                const ownerName = ownerObj ? ownerObj.name : primaryOwnerObj.name;
-                const nextDue = getCalculatedNextDueDateStr(item.nextPremiumDate || item.startDate);
-                const typeInfo = TYPE_COLORS[item.type] || TYPE_COLORS['Term Life'];
+                const typeInfo = TYPE_COLORS[item.type] || TYPE_COLORS['Others'];
 
                 return (
                   <div key={i} className="bg-[#f8faf6] p-2.5 rounded-xl border border-[#e1e3e0] space-y-1.5 hover:border-[#002d1f]/40 transition-colors">
@@ -1635,19 +1290,19 @@ export default function InsuranceSection({ owners = [], showToast }) {
                         <p className="font-extrabold text-[#191c1a] m-0 text-xs truncate max-w-[160px]">{item.name}</p>
                         <p className="text-[10px] text-[#5c6460] font-medium m-0 mt-0.5">{item.insurer}</p>
                       </div>
-                      <span className="font-black text-[#002d1f] text-xs shrink-0">{fmtCurr(item.premium)}</span>
+                      <span className="font-black text-[#002d1f] text-xs shrink-0">{formatINR(item.amount)}</span>
                     </div>
 
                     <div className="flex items-center justify-between pt-1 border-t border-[#e1e3e0]/60 text-[10px]">
                       <div className="flex items-center gap-1.5">
-                        <img src={getOwnerAvatar(ownerName)} alt={ownerName} className="w-4 h-4 rounded-full object-cover border border-white" />
-                        <span className="font-semibold text-[#191c1a]">{ownerName}</span>
+                        <img src={getOwnerAvatar(item.ownerName)} alt={item.ownerName} className="w-4 h-4 rounded-full object-cover border border-white" />
+                        <span className="font-semibold text-[#191c1a]">{item.ownerName}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${typeInfo.bg} ${typeInfo.text}`}>
                           {item.type}
                         </span>
-                        <span className="font-bold text-[#002d1f]">Due: {nextDue}</span>
+                        <span className="font-bold text-[#002d1f]">Due: {item.dueDate || 'Renewable'}</span>
                       </div>
                     </div>
                   </div>
@@ -1721,13 +1376,9 @@ export default function InsuranceSection({ owners = [], showToast }) {
                     onChange={e => handleInputChange('type', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                   >
-                    <option value="Term Life">Term Life</option>
-                    <option value="Health/Mediclaim">Health/Mediclaim</option>
-                    <option value="Endowment">Endowment</option>
-                    <option value="ULIP">ULIP</option>
-                    <option value="Vehicle Insurance">Vehicle Insurance</option>
-                    <option value="Critical Illness">Critical Illness</option>
-                    <option value="Property Insurance">Property Insurance</option>
+                    {ALL_INSURANCE_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1757,6 +1408,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                     <option value="Half-Yearly">Half-Yearly</option>
                     <option value="Quarterly">Quarterly</option>
                     <option value="Monthly">Monthly</option>
+                    <option value="Single">Single</option>
                   </select>
                 </div>
               </div>
@@ -1774,7 +1426,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Annual Premium (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Premium Amount (₹) *</label>
                   <input
                     type="text"
                     placeholder="e.g. 18,000"
@@ -1840,8 +1492,10 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                 >
                   <option value="Active">Active</option>
+                  <option value="Renewable">Renewable</option>
                   <option value="Lapsed">Lapsed</option>
                   <option value="Matured">Matured</option>
+                  <option value="Closed">Closed</option>
                 </select>
               </div>
 

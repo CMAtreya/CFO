@@ -2,32 +2,50 @@ import { useState, useEffect, useMemo, useContext } from 'react';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
-import { fetchStockPrice } from '../utils/priceupdater';
+import { ConfirmDialog, SectionNavigationContext } from './SharedComponents';
+import { 
+  fetchLiveCommodityPrices, 
+  fetchGoodReturnsCityRates,
+  calculateLocalizedCommodityPrices, 
+  COMMODITY_TICKERS, 
+  TROY_OZ_TO_GRAMS 
+} from '../utils/priceUpdater';
+import { 
+  BULLION_HUBS, 
+  DEFAULT_LOCATION, 
+  detectUserLocation, 
+  saveUserLocation 
+} from '../utils/locationService';
+import { calculateYearsHeld } from '../utils/cagrCalculator';
+import { calculateActiveDebt } from '../utils/financeEngines';
 import * as XLSX from 'xlsx';
-import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { validateImportFile, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
-// Format currency using Indian number system (e.g. ₹10,21,250 or ₹23.14)
-const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
+// Localized Currency Formatter
+const formatCurrency = (value, currencySymbol = '₹', showSymbol = true, decimals = 0) => {
   const num = Number(value) || 0;
-  const formatted = num.toLocaleString('en-IN', {
+  const isINR = currencySymbol.trim() === '₹';
+  const formatted = num.toLocaleString(isINR ? 'en-IN' : 'en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-  return showSymbol ? `₹${formatted}` : formatted;
+  return showSymbol ? `${currencySymbol}${formatted}` : formatted;
 };
 
-// Compact Indian format (e.g. ₹1.50L or ₹2.40Cr)
-const formatIndianCurrencyCompact = (value) => {
+// Compact format (e.g. ₹1.50L or $150K)
+const formatCurrencyCompact = (value, currencySymbol = '₹') => {
   const num = Number(value) || 0;
-  if (Math.abs(num) >= 1e7) {
-    return `₹${(num / 1e7).toFixed(2)}Cr`;
+  const isINR = currencySymbol.trim() === '₹';
+  if (isINR) {
+    if (Math.abs(num) >= 1e7) return `${currencySymbol}${(num / 1e7).toFixed(2)}Cr`;
+    if (Math.abs(num) >= 1e5) return `${currencySymbol}${(num / 1e5).toFixed(2)}L`;
+    if (Math.abs(num) >= 1e3) return `${currencySymbol}${(num / 1e3).toFixed(1)}k`;
+  } else {
+    if (Math.abs(num) >= 1e6) return `${currencySymbol}${(num / 1e6).toFixed(2)}M`;
+    if (Math.abs(num) >= 1e3) return `${currencySymbol}${(num / 1e3).toFixed(1)}k`;
   }
-  if (Math.abs(num) >= 1e5) {
-    return `₹${(num / 1e5).toFixed(2)}L`;
-  }
-  return `₹${num.toLocaleString('en-IN')}`;
+  return `${currencySymbol}${num.toLocaleString(isINR ? 'en-IN' : 'en-US')}`;
 };
 
 const getOwnerAvatar = (ownerNameStr) => {
@@ -41,22 +59,23 @@ const getOwnerAvatar = (ownerNameStr) => {
   if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
     return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
   }
-  // Default/Aditya avatar
   return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
 };
 
-// Spot Price Configuration (in INR: precious metals per gram, crude per barrel)
-const SPOT_PRICES = {
-  "Gold": 5483.47,
-  "Silver": 62.11,
-  "Platinum": 2449.19,
-  "WTI Crude": 6531.37,
-  "Palladium": 2748.73,
-  "Brent": 6922.15
+// Fallback Baseline Spot Price Configuration (in INR: precious metals per gram, crude per barrel)
+const BASELINE_SPOT_PRICES = {
+  "Gold": 8450.00,
+  "Silver": 96.50,
+  "Platinum": 2720.00,
+  "Palladium": 2840.00,
+  "Copper": 0.85,
+  "WTI Crude": 6250.00,
+  "Brent": 6620.00,
+  "Natural Gas": 240.00
 };
 
-export default function CommoditiesSection({ owners, showToast }) {
-  const [data, setData] = useState([]);
+export default function CommoditiesSection({ owners = [], showToast }) {
+  const [data, setData] = useState(() => DB.get("commodities") || []);
   const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -64,130 +83,122 @@ export default function CommoditiesSection({ owners, showToast }) {
   const [errors, setErrors] = useState([]);
   const [search, setSearch] = useState("");
 
+  // Location & Currency State
+  const [userLocation, setUserLocation] = useState(() => {
+    try {
+      const stored = localStorage.getItem('mycfo_user_location');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && parsed.currencySymbol && parsed.city) return parsed;
+      }
+    } catch {}
+    return DEFAULT_LOCATION;
+  });
+  const [showLocationModal, setShowLocationModal] = useState(false);
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
+  const [selectedSpotTab, setSelectedSpotTab] = useState('precious'); // 'precious' | 'energy_metals'
+
+  // Live prices state from Yahoo Finance & GoodReturns
+  const [livePrices, setLivePrices] = useState(null);
+  const [goodReturnsRates, setGoodReturnsRates] = useState(null);
+  const [isLoadingPrices, setIsLoadingPrices] = useState(true);
+  const [priceWarning, setPriceWarning] = useState(null);
+  const [lastFetchedTime, setLastFetchedTime] = useState(null);
+
+  // Growth Projection Interactive State
+  const [projectionMode, setProjectionMode] = useState('historic'); // 'historic' | 'moderate' (10%) | 'bullish' (12.5%)
+  const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
+
   const [form, setForm] = useState({
     owner_id: "",
+    joint_owner_id: "",
     name: "",
-    category: "Precious Metal Bar",
+    category: "Gold Biscuits",
     commodityType: "Gold",
     grams: "",
     ratePerGram: "",
-    purchaseDate: "",
-    storageLocation: ""
+    purchaseDate: today(),
+    storageLocation: "Safe Vault"
   });
-
-  const [liveSpotPrices, setLiveSpotPrices] = useState(SPOT_PRICES);
-  const [spotHistory, setSpotHistory] = useState({
-    "Gold": [5470, 5475, 5480, 5478, 5483.47],
-    "Silver": [62.90, 62.60, 62.20, 62.10, 62.11],
-    "Platinum": [2430, 2435, 2440, 2445, 2449.19],
-    "WTI Crude": [6470, 6500, 6520, 6510, 6531.37],
-    "Palladium": [2730, 2735, 2740, 2745, 2748.73],
-    "Brent": [6850, 6890, 6900, 6910, 6922.15]
-  });
-  const [priceDirections, setPriceDirections] = useState({});
-
-  // Fetch daily commodity prices and convert to INR on mount
-  useEffect(() => {
-    const fetchDailyPrices = async () => {
-      const tickers = {
-        "Gold": "GC=F",
-        "Silver": "SI=F",
-        "Platinum": "PL=F",
-        "WTI Crude": "CL=F",
-        "Palladium": "PA=F",
-        "Brent": "BZ=F"
-      };
-
-      // Fetch exchange rate first
-      let exchangeRate = 83.5;
-      try {
-        const rateRes = await fetchStockPrice("USDINR=X");
-        if (rateRes.success && rateRes.data && rateRes.data.price) {
-          exchangeRate = Number(rateRes.data.price);
-        }
-      } catch (err) {
-        console.error("Failed to fetch USD/INR rate, using fallback 83.5", err);
-      }
-
-      const promises = Object.entries(tickers).map(async ([name, symbol]) => {
-        try {
-          const res = await fetchStockPrice(symbol);
-          return { name, res };
-        } catch (err) {
-          return { name, error: err.message };
-        }
-      });
-
-      const results = await Promise.all(promises);
-
-      setLiveSpotPrices(prev => {
-        const next = { ...prev };
-        const directions = {};
-        
-        results.forEach(({ name, res, error }) => {
-          if (!error && res && res.success && res.data && res.data.price) {
-            const usdPrice = Number(res.data.price);
-            let inrPrice;
-            if (["Gold", "Silver", "Platinum", "Palladium"].includes(name)) {
-              // Convert USD per troy ounce to INR per gram (1 troy oz = 31.1034768 grams)
-              inrPrice = (usdPrice / 31.1034768) * exchangeRate;
-            } else {
-              // Convert USD per barrel to INR per barrel
-              inrPrice = usdPrice * exchangeRate;
-            }
-
-            const priceVal = Number(inrPrice.toFixed(2));
-            next[name] = priceVal;
-            
-            const basePrice = SPOT_PRICES[name] || priceVal;
-            directions[name] = priceVal >= basePrice ? 'up' : 'down';
-          }
-        });
-        
-        setPriceDirections(directions);
-
-        // Update history
-        setSpotHistory(prevHist => {
-          const nextHist = { ...prevHist };
-          results.forEach(({ name, res, error }) => {
-            if (!error && res && res.success && res.data && res.data.price) {
-              const usdPrice = Number(res.data.price);
-              let inrPrice;
-              if (["Gold", "Silver", "Platinum", "Palladium"].includes(name)) {
-                inrPrice = (usdPrice / 31.1034768) * exchangeRate;
-              } else {
-                inrPrice = usdPrice * exchangeRate;
-              }
-              const priceVal = Number(inrPrice.toFixed(2));
-              if (nextHist[name]) {
-                const arr = [...nextHist[name]];
-                arr.push(priceVal);
-                if (arr.length > 5) {
-                  arr.shift();
-                }
-                nextHist[name] = arr;
-              }
-            }
-          });
-          return nextHist;
-        });
-
-        return next;
-      });
-    };
-
-    fetchDailyPrices();
-  }, []);
-
 
   const { goBack } = useContext(SectionNavigationContext) || {};
 
-  // Resolve Spot Price for an item
-  const getSpotPrice = (type) => {
-    return liveSpotPrices[type] || liveSpotPrices.Gold;
+  // Auto-detect Location on Initial Load if no manual override
+  useEffect(() => {
+    const initLocation = async () => {
+      const stored = localStorage.getItem('mycfo_user_location');
+      if (!stored) {
+        setIsDetectingLocation(true);
+        try {
+          const loc = await detectUserLocation();
+          if (loc) {
+            setUserLocation(loc);
+            saveUserLocation(loc);
+          }
+        } catch (e) {
+          console.warn('Auto location detect error:', e);
+        } finally {
+          setIsDetectingLocation(false);
+        }
+      }
+    };
+    initLocation();
+  }, []);
+
+  // ─── STEP 2 & 3: Live Price Fetch & Polling (Yahoo Finance + GoodReturns) ──
+  const loadCommodityPrices = async () => {
+    try {
+      const [yahooRes, grRes] = await Promise.allSettled([
+        fetchLiveCommodityPrices(userLocation),
+        (userLocation.countryCode === 'IN' || userLocation.currency === 'INR')
+          ? fetchGoodReturnsCityRates(userLocation.city)
+          : Promise.resolve(null)
+      ]);
+
+      if (grRes.status === 'fulfilled' && grRes.value && grRes.value.success) {
+        setGoodReturnsRates(grRes.value.data);
+      }
+
+      if (yahooRes.status === 'fulfilled' && yahooRes.value && yahooRes.value.success && yahooRes.value.data) {
+        setLivePrices(yahooRes.value);
+        setLastFetchedTime(new Date());
+        if (yahooRes.value.stale) {
+          setPriceWarning('Showing cached market prices — live feed unavailable');
+        } else {
+          setPriceWarning(null);
+        }
+      } else {
+        if (!livePrices) {
+          const fallbackData = {};
+          Object.entries(BASELINE_SPOT_PRICES).forEach(([name, price]) => {
+            fallbackData[name] = {
+              currentPriceINR: price,
+              changePercent: 0,
+              unit: ["WTI Crude", "Brent"].includes(name) ? "per barrel" : "per gram",
+              unitType: ["WTI Crude", "Brent"].includes(name) ? "USD_PER_BARREL" : "USD_PER_TROY_OZ",
+              fetchedAt: new Date().toISOString(),
+              isFallback: true
+            };
+          });
+          setLivePrices({ data: fallbackData, fxRates: { INR: 86.5, USD: 1.0 } });
+        }
+        setPriceWarning(yahooRes.value?.error || 'Unable to load live commodity prices. Showing estimated rates.');
+      }
+    } catch (err) {
+      console.error('Error fetching commodity prices:', err);
+      setPriceWarning('Unable to load live commodity prices. Values shown use cached/purchase rate.');
+    } finally {
+      setIsLoadingPrices(false);
+    }
   };
 
-  // Load commodities from database
+  useEffect(() => {
+    loadCommodityPrices();
+    const interval = setInterval(loadCommodityPrices, 5 * 60 * 1000); // 5 min polling
+    return () => clearInterval(interval);
+  }, [userLocation]);
+
+  // ─── DB Sync ───────────────────────────────────────────────────────────────
   const loadCommodities = () => {
     const rows = DB.get("commodities") || [];
     setData(rows);
@@ -195,8 +206,9 @@ export default function CommoditiesSection({ owners, showToast }) {
 
   useEffect(() => {
     loadCommodities();
-    const interval = setInterval(loadCommodities, 2000);
-    return () => clearInterval(interval);
+    const handleUpdate = () => loadCommodities();
+    window.addEventListener('mycfo:commodities-updated', handleUpdate);
+    return () => window.removeEventListener('mycfo:commodities-updated', handleUpdate);
   }, [owners]);
 
   // Auto-fill owner if only one exists
@@ -206,122 +218,379 @@ export default function CommoditiesSection({ owners, showToast }) {
     }
   }, [owners, editing, form.owner_id]);
 
-  // Live Dynamic Calculations
+  // ─── Localized Commodities Memo (Yahoo Finance + GoodReturns) ─────────────
+  const localizedCommodities = useMemo(() => {
+    const rawData = livePrices?.data || livePrices;
+    const fxRates = livePrices?.fxRates;
+    return calculateLocalizedCommodityPrices(rawData, fxRates, userLocation, goodReturnsRates);
+  }, [livePrices, userLocation, goodReturnsRates]);
+
+  // Helper to resolve live price per gram/barrel for an item in user's currency
+  const getLivePriceData = (commodityType, category = '', name = '') => {
+    let targetType = commodityType || "Gold";
+    const combinedStr = `${name} ${category} ${commodityType}`.toLowerCase();
+
+    if (combinedStr.includes('silver')) {
+      targetType = 'Silver';
+    } else if (combinedStr.includes('platinum')) {
+      targetType = 'Platinum';
+    } else if (combinedStr.includes('palladium')) {
+      targetType = 'Palladium';
+    } else if (combinedStr.includes('copper')) {
+      targetType = 'Copper';
+    } else if (combinedStr.includes('brent')) {
+      targetType = 'Brent';
+    } else if (combinedStr.includes('crude') || combinedStr.includes('wti') || combinedStr.includes('oil')) {
+      targetType = 'WTI Crude';
+    } else if (combinedStr.includes('gas')) {
+      targetType = 'Natural Gas';
+    } else if (combinedStr.includes('sgb') || combinedStr.includes('etf') || combinedStr.includes('gold') || combinedStr.includes('jewel') || combinedStr.includes('biscuit') || combinedStr.includes('coin')) {
+      targetType = 'Gold';
+    }
+
+    const item = localizedCommodities[targetType];
+    if (item) {
+      if (targetType === 'Gold' && (combinedStr.includes('22k') || combinedStr.includes('jewel') || combinedStr.includes('necklace') || combinedStr.includes('ring') || combinedStr.includes('bangle'))) {
+        const rate22k = localizedCommodities.GoldBreakdown?.purity22K?.per1g || Math.round((item.localPrice * (22 / 24)) * 100) / 100;
+        return {
+          ...item,
+          currentPrice: rate22k,
+          currentPriceINR: rate22k,
+          purity: '22K (916)'
+        };
+      }
+      return {
+        ...item,
+        currentPrice: item.localPrice,
+        currentPriceINR: item.localPrice,
+        purity: targetType === 'Gold' ? '24K (999)' : undefined
+      };
+    }
+
+    const baseline = BASELINE_SPOT_PRICES[targetType] || BASELINE_SPOT_PRICES.Gold;
+    return {
+      currentPrice: baseline,
+      currentPriceINR: baseline,
+      changePercent: 0,
+      unit: ["WTI Crude", "Brent"].includes(targetType) ? "per barrel" : (targetType === "Natural Gas" ? "per MMBtu" : "per gram"),
+      currencySymbol: userLocation?.currencySymbol || '₹'
+    };
+  };
+
+  // ─── STEP 4: Map Each Holding to Its Live Local Price ──────────────────────
+  const calculateHoldingCurrentValue = (holding) => {
+    const priceData = getLivePriceData(holding.commodityType, holding.category, holding.name);
+    const weight = Number(holding.grams ?? holding.weightGrams ?? holding.qty) || 0;
+    const purchaseRate = Number(holding.ratePerGram ?? holding.purchaseRatePerGram ?? holding.rate) || 0;
+
+    const currentPricePerGram = priceData?.currentPrice || priceData?.currentPriceINR || purchaseRate || 0;
+    const currentValue = weight * currentPricePerGram;
+    const purchaseValue = weight * purchaseRate;
+    const gain = currentValue - purchaseValue;
+    const gainPercent = purchaseValue > 0 ? (gain / purchaseValue) * 100 : 0;
+
+    return {
+      currentValue: Math.round(currentValue),
+      purchaseValue: Math.round(purchaseValue),
+      gain: Math.round(gain),
+      gainPercent: Math.round(gainPercent * 100) / 100,
+      currentPricePerGram,
+      weight,
+      purchaseRate,
+      purity: priceData?.purity,
+      commodityType: holding.commodityType || 'Gold'
+    };
+  };
+
+  // ─── STEP 5: Live Aggregations & KPI Metrics ───────────────────────────────
   const calculations = useMemo(() => {
-    let totalCost = 0;
-    let totalMarket = 0;
+    let totalPurchaseValue = 0;
+    let totalCommodityValue = 0;
+
+    // Gold tracking
     let goldWeight = 0;
     let goldCost = 0;
     let goldMarketVal = 0;
+    const goldCategoryMap = {};
+
+    // Silver tracking
     let silverWeight = 0;
     let silverCost = 0;
     let silverMarketVal = 0;
-
-    let goldBarWeight = 0;
-    let goldBarMarketVal = 0;
-    let goldJwlWeight = 0;
-    let goldJwlMarketVal = 0;
-
-    let silverBarWeight = 0;
-    let silverBarMarketVal = 0;
-    let silverJwlWeight = 0;
-    let silverJwlMarketVal = 0;
+    const silverCategoryMap = {};
 
     data.forEach(item => {
-      const weight = Number(item.grams) || 0;
-      const rate = Number(item.ratePerGram) || 0;
-      const cost = weight * rate;
-      const spot = getSpotPrice(item.commodityType);
-      const market = weight * spot;
+      const calc = calculateHoldingCurrentValue(item);
+      totalPurchaseValue += calc.purchaseValue;
+      totalCommodityValue += calc.currentValue;
 
-      totalCost += cost;
-      totalMarket += market;
+      const normType = (item.commodityType || 'Gold').toLowerCase();
+      const cat = item.category || (normType.includes('silver') ? 'Silver Bars' : 'Gold Biscuits');
 
-      if (item.commodityType === "Gold") {
-        goldWeight += weight;
-        goldCost += cost;
-        goldMarketVal += market;
-        if (item.category === "Jewellery") {
-          goldJwlWeight += weight;
-          goldJwlMarketVal += market;
-        } else {
-          goldBarWeight += weight;
-          goldBarMarketVal += market;
+      if (normType.includes('gold') || (!normType.includes('silver') && !normType.includes('platinum') && !normType.includes('crude') && !normType.includes('palladium') && !normType.includes('brent'))) {
+        goldWeight += calc.weight;
+        goldCost += calc.purchaseValue;
+        goldMarketVal += calc.currentValue;
+
+        if (!goldCategoryMap[cat]) {
+          goldCategoryMap[cat] = { category: cat, weight: 0, marketVal: 0 };
         }
-      } else if (item.commodityType === "Silver") {
-        silverWeight += weight;
-        silverCost += cost;
-        silverMarketVal += market;
-        if (item.category === "Jewellery") {
-          silverJwlWeight += weight;
-          silverJwlMarketVal += market;
-        } else {
-          silverBarWeight += weight;
-          silverBarMarketVal += market;
+        goldCategoryMap[cat].weight += calc.weight;
+        goldCategoryMap[cat].marketVal += calc.currentValue;
+      } else if (normType.includes('silver')) {
+        silverWeight += calc.weight;
+        silverCost += calc.purchaseValue;
+        silverMarketVal += calc.currentValue;
+
+        if (!silverCategoryMap[cat]) {
+          silverCategoryMap[cat] = { category: cat, weight: 0, marketVal: 0 };
         }
+        silverCategoryMap[cat].weight += calc.weight;
+        silverCategoryMap[cat].marketVal += calc.currentValue;
       }
     });
 
-    const totalGainLoss = totalMarket - totalCost;
-    const gainLossPct = totalCost > 0 ? (totalGainLoss / totalCost) * 100 : 0;
+    const totalGain = totalCommodityValue - totalPurchaseValue;
+    const overallGainPercent = totalPurchaseValue > 0 ? (totalGain / totalPurchaseValue) * 100 : 0;
 
-    // Portfolio Allocation Ratio
-    const allSavings = DB.get("savings").reduce((s, a) => s + Number(a.balance || 0), 0);
-    const allFD = DB.get("fd").reduce((s, a) => s + Number(a.principal || 0), 0);
-    const allStocks = DB.get("stocks").reduce((s, a) => s + Number(a.qty || 0) * Number(a.cmp || 0), 0);
-    const allMF = DB.get("mf").reduce((s, a) => s + Number(a.marketValue || 0), 0);
-    const allRetirals = DB.get("retirals").reduce((s, a) => s + Number(a.currentAmount || 0), 0);
-    const allBonds = DB.get("bonds").reduce((s, a) => s + Number(a.valueAtMarket || 0), 0);
-    const allPMS = DB.get("pms").reduce((s, a) => s + Number(a.currentAmount || 0), 0);
-    const allProperty = DB.get("property").reduce((s, a) => s + Number(a.marketValue || 0), 0);
-    const totalAssets = allSavings + allFD + allStocks + allMF + allRetirals + allBonds + totalMarket + allPMS + allProperty;
+    // Live denominator: Net worth across all asset tables
+    const allSavings = (DB.get("savings") || []).reduce((s, a) => s + Number(a.balance || 0), 0);
+    const allFD = (DB.get("fd") || []).reduce((s, a) => s + Number(a.principal || 0), 0);
+    const allStocks = (DB.get("stocks") || []).reduce((s, a) => s + (Number(a.valueAtMarket || 0) || (Number(a.qty || 0) * Number(a.cmp || 0))), 0);
+    const allMF = (DB.get("mf") || []).reduce((s, a) => s + Number(a.marketValue || 0), 0);
+    const allRetirals = (DB.get("retirals") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0);
+    const allBonds = (DB.get("bonds") || []).reduce((s, a) => s + Number(a.valueAtMarket || a.valueAtCost || 0), 0);
+    const allPMS = (DB.get("pms") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0);
+    const allProperty = (DB.get("property") || []).reduce((s, a) => s + Number(a.marketValue || 0), 0);
+    const allLoans = calculateActiveDebt(DB.get("loans") || []);
 
-    const allocationPct = totalAssets > 0 ? ((totalMarket / totalAssets) * 100).toFixed(1) : "0.0";
+    const totalAssets = allSavings + allFD + allStocks + allMF + allRetirals + allBonds + totalCommodityValue + allPMS + allProperty;
+    const netWorth = totalAssets - allLoans;
 
-    // Hedge Score based on proportion of Gold & Silver (perfect hedges)
-    const hedgeScore = totalMarket > 0 ? Math.min(100, Math.max(40, Math.round(((goldMarketVal + silverMarketVal) / totalMarket) * 100))) : 92;
+    const portfolioAllocationPercent = netWorth > 0 ? ((totalCommodityValue / netWorth) * 100) : 0;
+
+    // STEP 5: Hedge Score Calculation
+    const goldWeightPercent = totalCommodityValue > 0 ? (goldMarketVal / totalCommodityValue) * 100 : 0;
+    const silverWeightPercent = totalCommodityValue > 0 ? (silverMarketVal / totalCommodityValue) * 100 : 0;
+    const diversificationPenalty = goldWeightPercent > 85 ? (goldWeightPercent - 85) * 1.5 : 0;
+    const baseScore = totalCommodityValue > 0 ? (100 - diversificationPenalty) : 90;
+    const hedgeScore = Math.max(0, Math.min(100, Math.round(baseScore)));
+
+    let hedgeRatingLabel = "Good Protection";
+    if (hedgeScore >= 90) hedgeRatingLabel = "Excellent Protection";
+    else if (hedgeScore < 70) hedgeRatingLabel = "Needs Diversification";
+
+    const goldItems = data.filter(item => {
+      const t = (item.commodityType || 'Gold').toLowerCase();
+      return t.includes('gold') || (!t.includes('silver') && !t.includes('platinum') && !t.includes('crude') && !t.includes('palladium') && !t.includes('brent'));
+    });
+    const silverItems = data.filter(item => (item.commodityType || '').toLowerCase().includes('silver'));
 
     return {
-      totalCost,
-      totalMarket,
-      totalGainLoss,
-      gainLossPct,
+      totalPurchaseValue,
+      totalCommodityValue,
+      totalMarketVal: totalCommodityValue,
+      totalGain,
+      totalGainLoss: totalGain,
+      overallGainPercent,
+      totalGainLossPercent: overallGainPercent,
       goldWeight,
       goldCost,
       goldMarketVal,
+      goldCategories: Object.values(goldCategoryMap),
+      goldItems,
       silverWeight,
       silverCost,
       silverMarketVal,
-      goldBarWeight,
-      goldBarMarketVal,
-      goldJwlWeight,
-      goldJwlMarketVal,
-      silverBarWeight,
-      silverBarMarketVal,
-      silverJwlWeight,
-      silverJwlMarketVal,
-      allocationPct,
-      hedgeScore
+      silverCategories: Object.values(silverCategoryMap),
+      silverItems,
+      portfolioAllocationPercent,
+      hedgeScore,
+      hedgeRatingLabel,
+      goldWeightPercent,
+      silverWeightPercent
     };
-  }, [data]);
+  }, [data, livePrices]);
 
-  // Ownership shares
+  // ─── STEP 7: Optimization Alert (Intelligence) ────────────────────────────
+  const optimizationAlert = useMemo(() => {
+    if (data.length === 0) {
+      return {
+        title: 'Portfolio allocation is ready for initial assets.',
+        message: 'Add Gold, Silver, or precious metals to establish a robust inflation hedge.'
+      };
+    }
+    const goldPct = calculations.goldWeightPercent;
+    const silverPct = calculations.silverWeightPercent;
+
+    if (goldPct > 70) {
+      return {
+        title: 'Gold allocation exceeds recommended threshold of 70%.',
+        message: `Consider rebalancing a portion of your Gold holdings into Silver or Platinum to reduce asset concentration risk. Current Gold allocation: ${goldPct.toFixed(1)}%.`
+      };
+    }
+    if (silverPct < 10) {
+      return {
+        title: 'Silver is underweight in your commodity portfolio.',
+        message: `Silver is only ${silverPct.toFixed(1)}% of holdings. Consider increasing exposure for better diversification.`
+      };
+    }
+    return {
+      title: 'Portfolio allocation is well balanced.',
+      message: 'Your commodity mix is within healthy diversification ranges.'
+    };
+  }, [calculations, data.length]);
+
+  // ─── STEP 8: Portfolio Health Scores ──────────────────────────────────────
+  const healthScores = useMemo(() => {
+    // Allocation Score
+    const allocPct = calculations.portfolioAllocationPercent;
+    let allocationScore = 90;
+    if (allocPct >= 5 && allocPct <= 15) {
+      allocationScore = 90;
+    } else if (allocPct < 5) {
+      allocationScore = Math.round(60 + (allocPct / 5) * 30);
+    } else {
+      allocationScore = Math.max(40, Math.round(90 - (allocPct - 15) * 2));
+    }
+
+    // Diversification Score
+    const categories = [...new Set(data.map(h => h.category || 'Gold'))];
+    const categoryCount = categories.length;
+    const diversificationScore = Math.min(100, Math.round((categoryCount / 6) * 100)) || 75;
+
+    // Inflation Hedge Score
+    const goldSilverPercent = calculations.goldWeightPercent + calculations.silverWeightPercent;
+    const inflationHedgeScore = Math.min(100, Math.round((goldSilverPercent > 0 ? goldSilverPercent : 85) * 1.1));
+
+    return {
+      allocationScore: Math.min(100, Math.max(20, allocationScore)),
+      diversificationScore: Math.min(100, Math.max(20, diversificationScore)),
+      inflationHedgeScore: Math.min(100, Math.max(20, inflationHedgeScore))
+    };
+  }, [calculations, data]);
+
+  // ─── STEP 9: Commodity Growth Projection (Historical & Model CAGR Engine) ──────────
+  const growthProjection = useMemo(() => {
+    let weightedSum = 0;
+    let totalInvested = 0;
+
+    data.forEach(h => {
+      const calc = calculateHoldingCurrentValue(h);
+      if (!calc.currentValue || !calc.purchaseValue) return;
+      const years = calculateYearsHeld(h.purchaseDate || '2023-01-01');
+      if (years <= 0.05) return;
+      
+      const holdingCAGR = (Math.pow(calc.currentValue / calc.purchaseValue, 1 / years) - 1) * 100;
+      if (!isNaN(holdingCAGR) && isFinite(holdingCAGR)) {
+        weightedSum += holdingCAGR * calc.purchaseValue;
+        totalInvested += calc.purchaseValue;
+      }
+    });
+
+    const historicalCAGR = totalInvested > 0 ? (weightedSum / totalInvested) : 9.5;
+    const clampedHistoricCAGR = Math.max(1, Math.min(50, historicalCAGR));
+
+    let effectiveCAGR = clampedHistoricCAGR;
+    if (projectionMode === 'moderate') {
+      effectiveCAGR = 10.0;
+    } else if (projectionMode === 'bullish') {
+      effectiveCAGR = 12.5;
+    }
+
+    const currentYear = new Date().getFullYear();
+    const startVal = calculations.totalCommodityValue || 100000;
+    const val5y = Math.round(startVal * Math.pow(1 + effectiveCAGR / 100, 5));
+    const val10y = Math.round(startVal * Math.pow(1 + effectiveCAGR / 100, 10));
+    const val15y = Math.round(startVal * Math.pow(1 + effectiveCAGR / 100, 15));
+
+    const minVal = startVal * 0.88;
+    const maxVal = val15y * 1.08;
+    const valRange = maxVal - minVal || 1;
+
+    // Rich Milestone Points Definition
+    const milestones = [
+      {
+        index: 0,
+        x: 25,
+        year: currentYear,
+        horizon: "Current Baseline",
+        val: startVal,
+        gain: 0,
+        gainPct: 0,
+        badge: "Today"
+      },
+      {
+        index: 1,
+        x: 175,
+        year: currentYear + 5,
+        horizon: "5-Year Horizon",
+        val: val5y,
+        gain: val5y - startVal,
+        gainPct: ((val5y - startVal) / startVal) * 100,
+        badge: "+5 Years"
+      },
+      {
+        index: 2,
+        x: 325,
+        year: currentYear + 10,
+        horizon: "10-Year Horizon",
+        val: val10y,
+        gain: val10y - startVal,
+        gainPct: ((val10y - startVal) / startVal) * 100,
+        badge: "+10 Years"
+      },
+      {
+        index: 3,
+        x: 475,
+        year: currentYear + 15,
+        horizon: "15-Year Horizon",
+        val: val15y,
+        gain: val15y - startVal,
+        gainPct: ((val15y - startVal) / startVal) * 100,
+        badge: "+15 Years"
+      }
+    ];
+
+    const svgPoints = milestones.map(p => ({
+      ...p,
+      y: 130 - ((p.val - minVal) / valRange) * 105
+    }));
+
+    const pathD = `M ${svgPoints[0].x} ${svgPoints[0].y} ` +
+      `C ${(svgPoints[0].x + svgPoints[1].x)/2} ${(svgPoints[0].y + svgPoints[1].y)/2}, ` +
+      `${(svgPoints[1].x + svgPoints[2].x)/2} ${(svgPoints[1].y + svgPoints[2].y)/2}, ` +
+      `${svgPoints[2].x} ${svgPoints[2].y} ` +
+      `S ${(svgPoints[2].x + svgPoints[3].x)/2} ${(svgPoints[2].y + svgPoints[3].y)/2}, ` +
+      `${svgPoints[3].x} ${svgPoints[3].y}`;
+
+    const areaD = `${pathD} L ${svgPoints[3].x} 145 L ${svgPoints[0].x} 145 Z`;
+
+    return {
+      cagr: effectiveCAGR,
+      historicalCAGR: clampedHistoricCAGR,
+      val5y,
+      val10y,
+      val15y,
+      svgPoints,
+      pathD,
+      areaD
+    };
+  }, [data, calculations.totalCommodityValue, livePrices, projectionMode]);
+
+  // ─── STEP 10: Family Ownership ─────────────────────────────────────────────
   const ownershipData = useMemo(() => {
     const totals = {};
     data.forEach(item => {
-      const weight = Number(item.grams) || 0;
-      const spot = getSpotPrice(item.commodityType);
-      const marketVal = weight * spot;
-      
-      const primaryOwnerId = item.owner_id;
+      const calc = calculateHoldingCurrentValue(item);
+      const primaryOwnerId = item.owner_id || owners[0]?.id || 'owner_1';
       const jointOwnerId = item.joint_owner_id;
 
       if (jointOwnerId) {
-        // split 50/50 for joint ownership representation
-        totals[primaryOwnerId] = (totals[primaryOwnerId] || 0) + (marketVal / 2);
-        totals[jointOwnerId] = (totals[jointOwnerId] || 0) + (marketVal / 2);
+        totals[primaryOwnerId] = (totals[primaryOwnerId] || 0) + (calc.currentValue / 2);
+        totals[jointOwnerId] = (totals[jointOwnerId] || 0) + (calc.currentValue / 2);
       } else {
-        totals[primaryOwnerId] = (totals[primaryOwnerId] || 0) + marketVal;
+        totals[primaryOwnerId] = (totals[primaryOwnerId] || 0) + calc.currentValue;
       }
     });
 
@@ -338,101 +607,58 @@ export default function CommoditiesSection({ owners, showToast }) {
         pct
       };
     }).sort((a, b) => b.amt - a.amt);
-  }, [data, owners]);
+  }, [data, owners, livePrices]);
 
-  // Projections: 15-year SVG Growth Projection
-  const projectionPoints = useMemo(() => {
-    const startVal = calculations.totalMarket || 842500;
-    const cagr = 0.072; // 7.2% historical CAGR
-    
-    const val5y = startVal * Math.pow(1 + cagr, 5);
-    const val10y = startVal * Math.pow(1 + cagr, 10);
-    const val15y = startVal * Math.pow(1 + cagr, 15);
-
-    // map points to fits 500x150 SVG viewBox
-    // x ranges from 20 to 480
-    // y ranges from 130 (lower value) to 20 (higher value)
-    const points = [
-      { x: 20, val: startVal },
-      { x: 170, val: val5y },
-      { x: 320, val: val10y },
-      { x: 480, val: val15y }
-    ];
-
-    const minVal = startVal;
-    const maxVal = val15y * 1.05;
-    const valRange = maxVal - minVal || 1;
-
-    const svgPoints = points.map(p => ({
-      x: p.x,
-      y: 130 - ((p.val - minVal) / valRange) * 110,
-      val: p.val
-    }));
-
-    const pathD = `M ${svgPoints[0].x} ${svgPoints[0].y} ` +
-      `C ${(svgPoints[0].x + svgPoints[1].x)/2} ${(svgPoints[0].y + svgPoints[1].y)/2}, ` +
-      `${(svgPoints[1].x + svgPoints[2].x)/2} ${(svgPoints[1].y + svgPoints[2].y)/2}, ` +
-      `${svgPoints[2].x} ${svgPoints[2].y} ` +
-      `S ${(svgPoints[2].x + svgPoints[3].x)/2} ${(svgPoints[2].y + svgPoints[3].y)/2}, ` +
-      `${svgPoints[3].x} ${svgPoints[3].y}`;
-
-    return {
-      svgPoints,
-      pathD,
-      val5y,
-      val10y,
-      val15y
-    };
-  }, [calculations.totalMarket]);
-
-  // Search filter list
+  // ─── STEP 11: Filtered Holdings Table ───────────────────────────────────────
   const filteredHoldings = useMemo(() => {
     return data.filter(item => {
       const searchLower = search.toLowerCase();
       const nameMatch = (item.name || "").toLowerCase().includes(searchLower);
       const catMatch = (item.category || "").toLowerCase().includes(searchLower);
       const typeMatch = (item.commodityType || "").toLowerCase().includes(searchLower);
-      return nameMatch || catMatch || typeMatch;
+      const locMatch = (item.storageLocation || "").toLowerCase().includes(searchLower);
+      return nameMatch || catMatch || typeMatch || locMatch;
     });
   }, [data, search]);
 
-  // Export CSV
+  // ─── Export / Import Handlers ──────────────────────────────────────────────
   const handleExport = () => {
     if (data.length === 0) {
-      showToast("No commodities to export", "info");
+      if (showToast) showToast("No commodities to export", "info");
       return;
     }
-    const headers = ["Asset Name", "Category", "Commodity Type", "Owner ID", "Grams", "Purchase Rate per Gram", "Purchase Date", "Storage Location"];
+    const headers = ["Asset Name", "Category", "Commodity Type", "Primary Owner", "Weight (Grams)", "Purchase Rate/Gram", "Purchase Date", "Storage Location"];
     const csvContent = "data:text/csv;charset=utf-8," 
       + headers.join(",") + "\n"
-      + data.map(item => [
-          `"${item.name}"`,
-          `"${item.category}"`,
-          `"${item.commodityType}"`,
-          `"${item.owner_id}"`,
-          item.grams,
-          item.ratePerGram,
+      + data.map(item => {
+        const ownerObj = owners.find(o => o.id === item.owner_id);
+        return [
+          `"${item.name || ''}"`,
+          `"${item.category || ''}"`,
+          `"${item.commodityType || 'Gold'}"`,
+          `"${ownerObj?.name || item.owner_id || ''}"`,
+          item.grams ?? item.weightGrams ?? 0,
+          item.ratePerGram ?? item.purchaseRatePerGram ?? 0,
           item.purchaseDate || "",
           `"${item.storageLocation || ""}"`
-        ].join(",")).join("\n");
+        ].join(",");
+      }).join("\n");
+
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "MyCFO_Commodities.csv");
+    link.setAttribute("download", `MyCFO_Commodities_${today()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast("Commodities exported successfully!", "success");
+    if (showToast) showToast("Commodities exported successfully!", "success");
   };
 
-  // Import CSV / XLSX
   const handleImport = (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
 
-    const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
     const reader = new FileReader();
-
     reader.onload = async (event) => {
       try {
         const dataArray = new Uint8Array(event.target.result);
@@ -443,11 +669,8 @@ export default function CommoditiesSection({ owners, showToast }) {
 
         const validation = validateImportFile(rows, 'commodities');
         if (!validation.valid) {
-          showToast(validation.error, "error");
+          if (showToast) showToast(validation.error, "error");
           return;
-        }
-        if (validation.unrecognizedColumns.length > 0) {
-          showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, "warning");
         }
 
         const findOwnerId = (ownerStr) => {
@@ -455,20 +678,16 @@ export default function CommoditiesSection({ owners, showToast }) {
           const lowerStr = String(ownerStr).trim().toLowerCase();
           const found = owners.find(o => {
             const nameLower = o.name.toLowerCase();
-            if (nameLower === lowerStr) return true;
-            const initials = o.name.split(' ').map(w => w[0]).join('').toLowerCase();
-            if (initials === lowerStr) return true;
-            if (nameLower.includes(lowerStr)) return true;
-            return false;
+            return nameLower === lowerStr || nameLower.includes(lowerStr);
           });
           return found ? found.id : (owners[0]?.id || "");
         };
 
         const importedItems = rows.map((r, index) => {
           const name = getImportRowVal(r, 'Asset Name', 'commodities') || `Commodity #${index + 1}`;
-          const category = getImportRowVal(r, 'Category', 'commodities') || 'Precious Metal Bar';
+          const category = getImportRowVal(r, 'Category', 'commodities') || 'Gold Biscuits';
           const commodityType = getImportRowVal(r, 'Commodity Type', 'commodities') || 'Gold';
-          const ownerRaw = getImportRowVal(r, 'Primary Owner', 'commodities');
+          const ownerRaw = getImportRowVal(r, 'Primary Owner', 'commodities') || getImportRowVal(r, 'Owner', 'commodities');
           const grams = Number(String(getImportRowVal(r, 'Weight (Grams)', 'commodities') || 0).replace(/[^0-9.]/g, '')) || 0;
           const ratePerGram = Number(String(getImportRowVal(r, 'Purchase Rate/Gram', 'commodities') || 0).replace(/[^0-9.]/g, '')) || 0;
           const rawDate = getImportRowVal(r, 'Purchase Date', 'commodities');
@@ -481,6 +700,8 @@ export default function CommoditiesSection({ owners, showToast }) {
             category,
             commodityType,
             owner_id: findOwnerId(ownerRaw),
+            fileOwner: ownerRaw || '',
+            ownerCode: ownerRaw || '',
             grams,
             ratePerGram,
             purchaseDate,
@@ -490,17 +711,17 @@ export default function CommoditiesSection({ owners, showToast }) {
         });
 
         if (importedItems.length === 0) {
-          showToast("No valid records found in file", "error");
+          if (showToast) showToast("No valid records found in file", "error");
           return;
         }
 
         setPendingImport({
           fileName: file.name,
-          importedItems: importedItems,
+          importedItems,
           existingCount: data.length
         });
       } catch (err) {
-        showToast("Error parsing file: " + err.message, "error");
+        if (showToast) showToast("Error parsing file: " + err.message, "error");
       }
     };
     reader.readAsArrayBuffer(file);
@@ -509,23 +730,22 @@ export default function CommoditiesSection({ owners, showToast }) {
 
   const handleConfirmImportAllocation = async (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
     await DB.set("commodities", finalData);
     setData(finalData);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:commodities-updated', { detail: finalData }));
+    }
     setPendingImport(null);
     const totalVal = allocatedItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-    showToast(`Allocated ${allocatedItems.length} Commodities (₹${Math.round(totalVal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Commodities (${formatCurrency(totalVal, userLocation?.currencySymbol || '₹')}) to ${targetOwnerName}!`, "success");
   };
 
+  // ─── CRUD Handlers ─────────────────────────────────────────────────────────
   const openAddDrawer = () => {
     setEditing(null);
     setErrors([]);
@@ -533,12 +753,12 @@ export default function CommoditiesSection({ owners, showToast }) {
       owner_id: owners[0]?.id || "",
       joint_owner_id: "",
       name: "",
-      category: "Precious Metal Bar",
+      category: "Gold Biscuits",
       commodityType: "Gold",
       grams: "",
       ratePerGram: "",
       purchaseDate: today(),
-      storageLocation: ""
+      storageLocation: "Safe Vault"
     });
     setShowDrawer(true);
   };
@@ -548,6 +768,8 @@ export default function CommoditiesSection({ owners, showToast }) {
     setErrors([]);
     setForm({
       ...item,
+      grams: item.grams ?? item.weightGrams ?? "",
+      ratePerGram: item.ratePerGram ?? item.purchaseRatePerGram ?? "",
       joint_owner_id: item.joint_owner_id || ""
     });
     setShowDrawer(true);
@@ -561,14 +783,14 @@ export default function CommoditiesSection({ owners, showToast }) {
     const missing = requiredFields.filter(f => !form[f]);
     if (missing.length > 0) {
       setErrors(["Please fill in all required fields"]);
-      showToast("Missing required fields", "error");
+      if (showToast) showToast("Missing required fields", "error");
       return;
     }
 
     if (Number(form.grams) <= 0 || Number(form.ratePerGram) <= 0) {
       const isOil = ["WTI Crude", "Brent"].includes(form.commodityType);
-      setErrors([`${isOil ? "Quantity" : "Weight"} and Purchase Rate must be positive numbers greater than 0`]);
-      showToast("Invalid numeric values", "error");
+      setErrors([`${isOil ? "Quantity" : "Weight"} and Purchase Rate must be positive numbers`]);
+      if (showToast) showToast("Invalid numeric values", "error");
       return;
     }
 
@@ -598,8 +820,11 @@ export default function CommoditiesSection({ owners, showToast }) {
 
     await DB.set("commodities", updatedList);
     setData(updatedList);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:commodities-updated', { detail: updatedList }));
+    }
     setShowDrawer(false);
-    showToast(editing ? "Commodity updated successfully" : "Commodity added successfully", "success");
+    if (showToast) showToast(editing ? "Commodity updated successfully" : "Commodity added successfully", "success");
   };
 
   const handleDeleteConfirm = async (id) => {
@@ -607,10 +832,27 @@ export default function CommoditiesSection({ owners, showToast }) {
     const updatedList = currentList.filter(item => item.id !== id);
     await DB.set("commodities", updatedList);
     setData(updatedList);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:commodities-updated', { detail: updatedList }));
+    }
     setConfirmDeleteId(null);
     setShowDrawer(false);
-    showToast("Commodity deleted successfully", "success");
+    if (showToast) showToast("Commodity deleted successfully", "success");
   };
+
+  // 6 Mini Strip Price Cards data
+  const miniPriceCards = useMemo(() => {
+    const order = ['Gold', 'Silver', 'Platinum', 'WTI Crude', 'Palladium', 'Brent'];
+    return order.map(name => {
+      const pData = getLivePriceData(name);
+      return {
+        name,
+        price: pData?.currentPriceINR || BASELINE_SPOT_PRICES[name],
+        changePercent: pData?.changePercent || 0,
+        unit: pData?.unit || (["WTI Crude", "Brent"].includes(name) ? "per barrel" : "per gram")
+      };
+    });
+  }, [livePrices]);
 
   return (
     <div className="w-full text-[#191c1a] antialiased">
@@ -624,11 +866,6 @@ export default function CommoditiesSection({ owners, showToast }) {
           .bento-grid {
             grid-template-columns: 1fr;
           }
-        }
-        .progress-ring__circle {
-          transition: stroke-dashoffset 0.35s;
-          transform: rotate(-90deg);
-          transform-origin: 50% 50%;
         }
         .flash-ticker-up {
           animation: tickerFlashUp 0.8s ease-out;
@@ -647,13 +884,65 @@ export default function CommoditiesSection({ owners, showToast }) {
       `}</style>
 
       <div className="w-full py-2">
+        {/* Warning / Stale Banner */}
+        {priceWarning && (
+          <div className="mb-4 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-semibold flex items-center justify-between shadow-xs">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px] text-amber-700">wifi_off</span>
+              <span>{priceWarning}</span>
+            </div>
+            <button 
+              onClick={loadCommodityPrices}
+              className="px-2.5 py-1 bg-amber-200/70 hover:bg-amber-300 rounded text-[11px] font-bold cursor-pointer border-none"
+            >
+              Retry Live Sync
+            </button>
+          </div>
+        )}
+
         {/* Header Section */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Commodities</h1>
-            <p className="text-sm text-[#404944] mt-1">
-              Monitor precious metals, inflation hedges, and long-term wealth preservation assets.
-            </p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Commodities</h1>
+              <span className="px-2 py-0.5 bg-[#1b6b51]/10 text-[#1b6b51] rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1b6b51] animate-pulse"></span>
+                {goodReturnsRates ? 'GoodReturns + Yahoo Finance' : 'Yahoo Finance Live'}
+              </span>
+              {goodReturnsRates && (
+                <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300/60 rounded-full text-[10px] font-extrabold tracking-tight flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[12px] text-amber-700">verified</span>
+                  GoodReturns Verified: {userLocation.city}
+                </span>
+              )}
+            </div>
+            
+            <div className="flex flex-wrap items-center gap-2 mt-1.5">
+              <p className="text-sm text-[#404944]">
+                Live bullion retail rates & spot commodity prices localized to your market.
+              </p>
+              
+              {/* Location Pill Badge */}
+              <button 
+                type="button" 
+                onClick={() => setShowLocationModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-full text-xs font-bold text-[#002d1f] transition-all cursor-pointer shadow-2xs"
+                title="Click to switch city or currency"
+              >
+                <span className="material-symbols-outlined text-[15px] text-emerald-700">location_on</span>
+                <span>{userLocation.city}, {userLocation.country}</span>
+                <span className="bg-emerald-800/15 text-[#002d1f] px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider">
+                  {userLocation.currency} ({userLocation.currencySymbol.trim()})
+                </span>
+                <span className="material-symbols-outlined text-[13px] text-emerald-800/70">tune</span>
+              </button>
+
+              {lastFetchedTime && (
+                <span className="text-[11px] text-[#727974]">
+                  (Synced at {lastFetchedTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+                </span>
+              )}
+            </div>
           </div>
           
           <div className="flex items-center gap-3">
@@ -683,7 +972,7 @@ export default function CommoditiesSection({ owners, showToast }) {
           </div>
         </header>
 
-        {/* KPI Row */}
+        {/* STEP 5: KPI Row */}
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 mb-8">
           
           {/* Total Value */}
@@ -691,76 +980,68 @@ export default function CommoditiesSection({ owners, showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Commodity Value</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
-                {formatIndianCurrency(calculations.totalMarket)}
+                {formatCurrency(calculations.totalMarketVal, userLocation.currencySymbol)}
               </h3>
-              <p className={`${calculations.totalGainLoss >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} text-[10px] flex items-center mt-2 font-bold`}>
-                <span className="material-symbols-outlined text-[14px] mr-1">
-                  {calculations.totalGainLoss >= 0 ? 'trending_up' : 'trending_down'}
+              <div className="flex items-center gap-2 mt-2">
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${calculations.totalGainLoss >= 0 ? 'bg-growth-subtle text-growth-indicator' : 'bg-loss-subtle text-loss-indicator'}`}>
+                  {calculations.totalGainLoss >= 0 ? '+' : ''}{formatCurrency(calculations.totalGainLoss, userLocation.currencySymbol)}
                 </span>
-                {calculations.totalGainLoss >= 0 ? '+' : ''}{calculations.gainLossPct.toFixed(2)}%
+                <span className="text-[10px] text-[#727974]">
+                  ({calculations.totalGainLossPercent.toFixed(1)}%)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Gold Holdings Card */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[140px]">
+            <div className="flex justify-between items-start">
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Gold Holdings</p>
+              <span className="text-[10px] text-amber-700 bg-amber-50 font-extrabold px-1.5 py-0.5 rounded">
+                24K: {formatCurrency(localizedCommodities.GoldBreakdown?.purity24K?.per1g || localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold, userLocation.currencySymbol, true, 0)}/g
+              </span>
+            </div>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
+                {calculations.goldWeight.toFixed(1)}g
+              </h3>
+              <p className="text-[10px] text-[#727974] mt-0.5">
+                {(calculations.goldWeight / 8).toFixed(1)} Sovereigns • {(calculations.goldWeight / 11.6638).toFixed(1)} Tolas
               </p>
+              <div className="flex justify-between items-center mt-2 pt-2 border-t border-[#ecefeb]">
+                <span className="text-[10px] text-[#404944] font-bold">
+                  {formatCurrency(calculations.goldMarketVal, userLocation.currencySymbol)}
+                </span>
+                <span className="text-[10px] text-[#727974]">
+                  {calculations.totalMarketVal > 0 ? `${((calculations.goldMarketVal / calculations.totalMarketVal) * 100).toFixed(0)}%` : '0%'}
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Gold Holdings */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[160px]">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Gold Holdings</p>
-            <div className="w-full space-y-2 mt-2">
-              <div className="flex justify-between items-center border-b border-[#e1e3e0]/30 pb-2">
-                <div className="text-left">
-                  <div className="text-xs font-semibold text-[#002d1f]">Gold Biscuits</div>
-                  <div className="text-[10px] text-[#404944]">{calculations.goldBarWeight.toFixed(0)}g</div>
-                </div>
-                <div className="text-right text-xs text-[#002d1f] font-bold">
-                  {formatIndianCurrency(calculations.goldBarMarketVal)}
-                </div>
-              </div>
-              <div className="flex justify-between items-center pt-1">
-                <div className="text-left">
-                  <div className="text-xs font-semibold text-[#002d1f]">Jewellery</div>
-                  <div className="text-[10px] text-[#404944]">{calculations.goldJwlWeight.toFixed(0)}g</div>
-                </div>
-                <div className="text-right text-xs text-[#002d1f] font-bold">
-                  {formatIndianCurrency(calculations.goldJwlMarketVal)}
-                </div>
-              </div>
-            </div>
-            <div className="mt-3 pt-2 border-t border-[#002d1f]/10 w-full flex justify-between items-baseline">
-              <span className="font-bold text-[#002d1f] text-xs">{calculations.goldWeight.toFixed(0)}g Total</span>
-              <span className="text-[10px] text-[#404944]">
-                {formatIndianCurrency(calculations.goldMarketVal)}
+          {/* Silver Holdings Card */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[140px]">
+            <div className="flex justify-between items-start">
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Silver Holdings</p>
+              <span className="text-[10px] text-slate-700 bg-slate-100 font-extrabold px-1.5 py-0.5 rounded">
+                {formatCurrency(localizedCommodities.Silver?.localPrice || BASELINE_SPOT_PRICES.Silver, userLocation.currencySymbol, true, 1)}/g
               </span>
             </div>
-          </div>
-
-          {/* Silver Holdings */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[160px]">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Silver Holdings</p>
-            <div className="w-full space-y-2 mt-2">
-              <div className="flex justify-between items-center border-b border-[#e1e3e0]/30 pb-2">
-                <div className="text-left">
-                  <div className="text-xs font-semibold text-[#002d1f]">Silver Bars</div>
-                  <div className="text-[10px] text-[#404944]">{(calculations.silverBarWeight / 1000).toFixed(1)}kg</div>
-                </div>
-                <div className="text-right text-xs text-[#002d1f] font-bold">
-                  {formatIndianCurrency(calculations.silverBarMarketVal)}
-                </div>
+            <div className="flex flex-col mt-2">
+              <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
+                {calculations.silverWeight >= 1000 ? `${(calculations.silverWeight / 1000).toFixed(2)} kg` : `${calculations.silverWeight.toFixed(1)} g`}
+              </h3>
+              <p className="text-[10px] text-[#727974] mt-0.5">
+                {calculations.silverItems.length} Holding{calculations.silverItems.length === 1 ? '' : 's'}
+              </p>
+              <div className="flex justify-between items-center mt-2 pt-2 border-t border-[#ecefeb]">
+                <span className="text-[10px] text-[#404944] font-bold">
+                  {formatCurrency(calculations.silverMarketVal, userLocation.currencySymbol)}
+                </span>
+                <span className="text-[10px] text-[#727974]">
+                  {calculations.totalMarketVal > 0 ? `${((calculations.silverMarketVal / calculations.totalMarketVal) * 100).toFixed(0)}%` : '0%'}
+                </span>
               </div>
-              <div className="flex justify-between items-center pt-1">
-                <div className="text-left">
-                  <div className="text-xs font-semibold text-[#002d1f]">Silver Items</div>
-                  <div className="text-[10px] text-[#404944]">{(calculations.silverJwlWeight / 1000).toFixed(1)}kg</div>
-                </div>
-                <div className="text-right text-xs text-[#002d1f] font-bold">
-                  {formatIndianCurrency(calculations.silverJwlMarketVal)}
-                </div>
-              </div>
-            </div>
-            <div className="mt-3 pt-2 border-t border-[#002d1f]/10 w-full flex justify-between items-baseline">
-              <span className="font-bold text-[#002d1f] text-xs">{(calculations.silverWeight / 1000).toFixed(1)}kg Total</span>
-              <span className="text-[10px] text-[#404944]">
-                {formatIndianCurrency(calculations.silverMarketVal)}
-              </span>
             </div>
           </div>
 
@@ -769,12 +1050,13 @@ export default function CommoditiesSection({ owners, showToast }) {
             <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Portfolio Allocation</p>
             <div className="flex flex-col mt-2">
               <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">
-                {calculations.allocationPct}%
+                {calculations.portfolioAllocationPercent.toFixed(1)}%
               </h3>
+              <p className="text-[10px] text-[#727974] mt-0.5">Of total net worth</p>
               <div className="w-full bg-[#ecefeb] h-1.5 rounded-full mt-3 overflow-hidden">
                 <div 
                   className="bg-[#004532] h-full rounded-full transition-all duration-500" 
-                  style={{ width: `${Math.min(100, Number(calculations.allocationPct) * 4)}%` }} 
+                  style={{ width: `${Math.min(100, calculations.portfolioAllocationPercent * 5)}%` }} 
                 />
               </div>
             </div>
@@ -788,68 +1070,326 @@ export default function CommoditiesSection({ owners, showToast }) {
                 {calculations.hedgeScore}/100
               </h3>
               <p className="text-growth-indicator text-[10px] uppercase font-bold mt-2">
-                {calculations.hedgeScore >= 85 ? 'Excellent Protection' : calculations.hedgeScore >= 60 ? 'Good Protection' : 'Moderate Protection'}
+                {calculations.hedgeRatingLabel}
               </p>
             </div>
           </div>
 
         </div>
 
-        {/* Spot Prices Sparklines */}
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-4 mb-8">
-          {Object.entries(liveSpotPrices).map(([name, price]) => {
-            const basePrice = SPOT_PRICES[name] || price;
-            const changePct = ((price - basePrice) / basePrice) * 100;
-            const isUp = changePct >= 0;
-            const isDown = changePct < 0;
-            const changeText = `${isUp ? '+' : ''}${changePct.toFixed(2)}%`;
-            const direction = priceDirections[name] || '';
-
-            // Calculate heights for sparkline
-            const hist = spotHistory[name] || [price];
-            const min = Math.min(...hist);
-            const max = Math.max(...hist);
-            const range = max - min || 1;
-            const heights = hist.map(v => 20 + ((v - min) / range) * 80);
-
-            return (
-              <div key={name} className="bg-white p-4 rounded-xl border border-[#e1e3e0] flex flex-col justify-between premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 min-h-[110px]">
-                <div className="flex justify-between items-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
-                  <span>{name}</span>
-                  <span className={`${isUp ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
-                    {changeText}
+        {/* STEP 6: All Commodities Live Spot Rates & Bullion Board (Location-Aware) */}
+        <div className="bg-white rounded-xl border border-[#e1e3e0] p-5 mb-8 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-[#e1e3e0]">
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-extrabold text-lg text-[#002d1f] tracking-tight flex items-center gap-2">
+                  <span>Live Spot Rates in {userLocation.city}</span>
+                  <span className="text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-black">
+                    {userLocation.currency}
                   </span>
-                </div>
-                <h3 
-                  key={`${name}-${price}`}
-                  className={`font-black text-lg text-[#191c1a] tracking-tight mt-2 block ${
-                    direction === 'up' ? 'flash-ticker-up' : direction === 'down' ? 'flash-ticker-down' : ''
-                  }`}
-                >
-                  {formatIndianCurrency(price, true, 2)}
+                  {goodReturnsRates && (
+                    <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300/80 px-2 py-0.5 rounded font-black flex items-center gap-1">
+                      <span className="material-symbols-outlined text-[12px] text-amber-700">stars</span>
+                      GoodReturns City Retail Benchmark
+                    </span>
+                  )}
                 </h3>
-                
-                {/* Visual sparkline bars */}
-                <div className="h-6 flex items-end gap-1 mt-3">
-                  {heights.map((h, idx) => (
-                    <div 
-                      key={idx} 
-                      className={`flex-1 rounded-t-sm transition-all duration-500 ${
-                        isDown ? 'bg-loss-indicator/30' : 'bg-growth-indicator/30'
-                      }`}
-                      style={{ height: `${h}%` }}
-                    />
-                  ))}
+              </div>
+              <p className="text-xs text-[#727974] mt-0.5">
+                {goodReturnsRates 
+                  ? `Live jewellery & retail bullion rates sourced from GoodReturns for ${userLocation.city}, alongside global commodities from Yahoo Finance.`
+                  : 'Real-time bullion purity benchmarks, precious metals, and energy rates fetched from Yahoo Finance.'}
+              </p>
+            </div>
+
+            {/* Tab Switcher for Spot Categories */}
+            <div className="flex gap-1 bg-[#ecefeb] p-0.5 rounded-lg text-xs font-bold self-start sm:self-auto">
+              <button 
+                type="button"
+                onClick={() => setSelectedSpotTab('precious')}
+                className={`px-3 py-1.5 rounded transition-all cursor-pointer border-none ${
+                  selectedSpotTab === 'precious' 
+                    ? 'bg-[#002d1f] text-white shadow-xs' 
+                    : 'text-[#404944] bg-transparent hover:text-primary'
+                }`}
+              >
+                Precious Metals & Bullion
+              </button>
+              <button 
+                type="button"
+                onClick={() => setSelectedSpotTab('energy_metals')}
+                className={`px-3 py-1.5 rounded transition-all cursor-pointer border-none ${
+                  selectedSpotTab === 'energy_metals' 
+                    ? 'bg-[#002d1f] text-white shadow-xs' 
+                    : 'text-[#404944] bg-transparent hover:text-primary'
+                }`}
+              >
+                Energy & Industrial
+              </button>
+            </div>
+          </div>
+
+          {/* Precious Metals Grid with Purity Matrix */}
+          {selectedSpotTab === 'precious' ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              
+              {/* Gold 24K & 22K Purity Card */}
+              <div className="bg-gradient-to-br from-amber-50/70 via-white to-amber-50/30 rounded-xl border border-amber-200/80 p-4 flex flex-col justify-between">
+                <div>
+                  <div className="flex justify-between items-start mb-2">
+                    <div>
+                      <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded text-[10px] font-black uppercase tracking-wider">
+                        {goodReturnsRates ? 'GoodReturns Gold' : 'Gold Bullion'}
+                      </span>
+                      <h4 className="font-extrabold text-base text-[#191c1a] mt-1">24K (999) & 22K (916)</h4>
+                    </div>
+                    <span className={`${(localizedCommodities.Gold?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold text-xs flex items-center`}>
+                      {(localizedCommodities.Gold?.changePercent || 0) >= 0 ? '+' : ''}
+                      {(localizedCommodities.Gold?.changePercent || 0).toFixed(2)}%
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 my-3 text-xs">
+                    <div className="flex justify-between items-center py-1 border-b border-amber-100">
+                      <span className="text-[#404944] font-medium">24K Rate / 1 Gram:</span>
+                      <span className="font-bold text-[#002d1f]">
+                        {formatCurrency(localizedCommodities.GoldBreakdown?.purity24K?.per1g || localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold, userLocation.currencySymbol, true, 2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1 border-b border-amber-100">
+                      <span className="text-[#404944] font-medium">24K Rate / 10 Grams:</span>
+                      <span className="font-bold text-[#002d1f]">
+                        {formatCurrency(localizedCommodities.GoldBreakdown?.purity24K?.per10g || (localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold) * 10, userLocation.currencySymbol, true, 0)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1 border-b border-amber-100">
+                      <span className="text-[#404944] font-medium">22K (916 Jewellery) / 1g:</span>
+                      <span className="font-bold text-amber-900">
+                        {formatCurrency(localizedCommodities.GoldBreakdown?.purity22K?.per1g || (localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold) * 0.916, userLocation.currencySymbol, true, 2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1 border-b border-amber-100">
+                      <span className="text-[#404944] font-medium">22K / 8g (1 Sovereign):</span>
+                      <span className="font-bold text-amber-900">
+                        {formatCurrency(localizedCommodities.GoldBreakdown?.purity22K?.per8g || (localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold) * 0.916 * 8, userLocation.currencySymbol, true, 0)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1 border-b border-amber-100">
+                      <span className="text-[#404944] font-medium">18K Jewellery / 1g:</span>
+                      <span className="font-bold text-amber-800">
+                        {formatCurrency(localizedCommodities.GoldBreakdown?.purity18K?.per1g || (localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold) * 0.75, userLocation.currencySymbol, true, 2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1">
+                      <span className="text-[#404944] font-medium">1 Tola (11.66g):</span>
+                      <span className="font-bold text-[#002d1f]">
+                        {formatCurrency(localizedCommodities.GoldBreakdown?.purity24K?.perTola || (localizedCommodities.Gold?.localPrice || BASELINE_SPOT_PRICES.Gold) * 11.6638, userLocation.currencySymbol, true, 0)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[10px] text-amber-800/80 font-semibold bg-amber-100/50 p-1.5 rounded text-center">
+                  Live spot rate in {userLocation.city}
                 </div>
               </div>
-            );
-          })}
+
+              {/* Silver 999 Purity Card */}
+              <div className="bg-gradient-to-br from-slate-50 via-white to-slate-50 rounded-xl border border-slate-200 p-4 flex flex-col justify-between">
+                <div>
+                  <div className="flex justify-between items-start mb-2">
+                    <div>
+                      <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded text-[10px] font-black uppercase tracking-wider">
+                        Silver Bullion
+                      </span>
+                      <h4 className="font-extrabold text-base text-[#191c1a] mt-1">Silver (999 Fine)</h4>
+                    </div>
+                    <span className={`${(localizedCommodities.Silver?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold text-xs flex items-center`}>
+                      {(localizedCommodities.Silver?.changePercent || 0) >= 0 ? '+' : ''}
+                      {(localizedCommodities.Silver?.changePercent || 0).toFixed(2)}%
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 my-3 text-xs">
+                    <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                      <span className="text-[#404944] font-medium">Silver Rate / 1 Gram:</span>
+                      <span className="font-bold text-[#002d1f]">
+                        {formatCurrency(localizedCommodities.Silver?.localPrice || BASELINE_SPOT_PRICES.Silver, userLocation.currencySymbol, true, 2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                      <span className="text-[#404944] font-medium">Silver Rate / 10 Grams:</span>
+                      <span className="font-bold text-[#002d1f]">
+                        {formatCurrency((localizedCommodities.Silver?.localPrice || BASELINE_SPOT_PRICES.Silver) * 10, userLocation.currencySymbol, true, 2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                      <span className="text-[#404944] font-medium">Silver Rate / 100 Grams:</span>
+                      <span className="font-bold text-[#002d1f]">
+                        {formatCurrency((localizedCommodities.Silver?.localPrice || BASELINE_SPOT_PRICES.Silver) * 100, userLocation.currencySymbol, true, 0)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center py-1">
+                      <span className="text-[#404944] font-bold text-slate-900">Silver 1 Kilogram (1kg):</span>
+                      <span className="font-black text-sm text-[#002d1f]">
+                        {formatCurrency((localizedCommodities.Silver?.localPrice || BASELINE_SPOT_PRICES.Silver) * 1000, userLocation.currencySymbol, true, 0)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[10px] text-slate-700 font-semibold bg-slate-100/70 p-1.5 rounded text-center">
+                  Live benchmark per gram / kg
+                </div>
+              </div>
+
+              {/* Platinum & Palladium Card */}
+              <div className="bg-gradient-to-br from-cyan-50/50 via-white to-sky-50/30 rounded-xl border border-sky-200/80 p-4 flex flex-col justify-between">
+                <div>
+                  <div className="flex justify-between items-start mb-2">
+                    <div>
+                      <span className="px-2 py-0.5 bg-sky-100 text-sky-900 rounded text-[10px] font-black uppercase tracking-wider">
+                        Noble Metals
+                      </span>
+                      <h4 className="font-extrabold text-base text-[#191c1a] mt-1">Platinum & Palladium</h4>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 my-3 text-xs">
+                    <div className="bg-white/80 p-2.5 rounded-lg border border-sky-100">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="font-bold text-[#002d1f]">Platinum Spot</span>
+                        <span className={`${(localizedCommodities.Platinum?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
+                          {(localizedCommodities.Platinum?.changePercent || 0) >= 0 ? '+' : ''}
+                          {(localizedCommodities.Platinum?.changePercent || 0).toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="text-base font-black text-[#191c1a] mt-1">
+                        {formatCurrency(localizedCommodities.Platinum?.localPrice || BASELINE_SPOT_PRICES.Platinum, userLocation.currencySymbol, true, 2)} <span className="text-[10px] font-normal text-[#727974]">/ gram</span>
+                      </div>
+                    </div>
+
+                    <div className="bg-white/80 p-2.5 rounded-lg border border-sky-100">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="font-bold text-[#002d1f]">Palladium Spot</span>
+                        <span className={`${(localizedCommodities.Palladium?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
+                          {(localizedCommodities.Palladium?.changePercent || 0) >= 0 ? '+' : ''}
+                          {(localizedCommodities.Palladium?.changePercent || 0).toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="text-base font-black text-[#191c1a] mt-1">
+                        {formatCurrency(localizedCommodities.Palladium?.localPrice || BASELINE_SPOT_PRICES.Palladium, userLocation.currencySymbol, true, 2)} <span className="text-[10px] font-normal text-[#727974]">/ gram</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[10px] text-sky-800/80 font-semibold bg-sky-100/50 p-1.5 rounded text-center">
+                  Catalytic & jewellery investment metals
+                </div>
+              </div>
+
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              
+              {/* Copper Card */}
+              <div className="bg-white rounded-xl border border-[#e1e3e0] p-4 flex flex-col justify-between">
+                <div className="flex justify-between items-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
+                  <span>Copper</span>
+                  <span className={`${(localizedCommodities.Copper?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
+                    {(localizedCommodities.Copper?.changePercent || 0) >= 0 ? '+' : ''}
+                    {(localizedCommodities.Copper?.changePercent || 0).toFixed(2)}%
+                  </span>
+                </div>
+                <div className="my-2">
+                  <h3 className="font-black text-xl text-[#191c1a] tracking-tight">
+                    {formatCurrency((localizedCommodities.Copper?.localPrice || BASELINE_SPOT_PRICES.Copper) * 1000, userLocation.currencySymbol, true, 2)}
+                  </h3>
+                  <p className="text-[10px] text-[#727974] mt-0.5">per Kilogram (1 kg)</p>
+                </div>
+                <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
+                  <span>Per Pound:</span>
+                  <span className="font-bold text-[#002d1f]">
+                    {formatCurrency(localizedCommodities.Copper?.usdPrice ? (localizedCommodities.Copper.usdPrice * (livePrices?.fxRates?.[userLocation.currency] || 86.5)) : 750, userLocation.currencySymbol, true, 2)}
+                  </span>
+                </div>
+              </div>
+
+              {/* WTI Crude */}
+              <div className="bg-white rounded-xl border border-[#e1e3e0] p-4 flex flex-col justify-between">
+                <div className="flex justify-between items-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
+                  <span>WTI Crude Oil</span>
+                  <span className={`${(localizedCommodities['WTI Crude']?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
+                    {(localizedCommodities['WTI Crude']?.changePercent || 0) >= 0 ? '+' : ''}
+                    {(localizedCommodities['WTI Crude']?.changePercent || 0).toFixed(2)}%
+                  </span>
+                </div>
+                <div className="my-2">
+                  <h3 className="font-black text-xl text-[#191c1a] tracking-tight">
+                    {formatCurrency(localizedCommodities['WTI Crude']?.localPrice || BASELINE_SPOT_PRICES['WTI Crude'], userLocation.currencySymbol, true, 0)}
+                  </h3>
+                  <p className="text-[10px] text-[#727974] mt-0.5">per Barrel (bbl)</p>
+                </div>
+                <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
+                  <span>USD Quote:</span>
+                  <span className="font-bold text-[#002d1f]">
+                    ${(localizedCommodities['WTI Crude']?.usdPrice || 72.5).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Brent Crude */}
+              <div className="bg-white rounded-xl border border-[#e1e3e0] p-4 flex flex-col justify-between">
+                <div className="flex justify-between items-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
+                  <span>Brent Crude Oil</span>
+                  <span className={`${(localizedCommodities.Brent?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
+                    {(localizedCommodities.Brent?.changePercent || 0) >= 0 ? '+' : ''}
+                    {(localizedCommodities.Brent?.changePercent || 0).toFixed(2)}%
+                  </span>
+                </div>
+                <div className="my-2">
+                  <h3 className="font-black text-xl text-[#191c1a] tracking-tight">
+                    {formatCurrency(localizedCommodities.Brent?.localPrice || BASELINE_SPOT_PRICES.Brent, userLocation.currencySymbol, true, 0)}
+                  </h3>
+                  <p className="text-[10px] text-[#727974] mt-0.5">per Barrel (bbl)</p>
+                </div>
+                <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
+                  <span>USD Quote:</span>
+                  <span className="font-bold text-[#002d1f]">
+                    ${(localizedCommodities.Brent?.usdPrice || 76.8).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Natural Gas */}
+              <div className="bg-white rounded-xl border border-[#e1e3e0] p-4 flex flex-col justify-between">
+                <div className="flex justify-between items-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
+                  <span>Natural Gas</span>
+                  <span className={`${(localizedCommodities['Natural Gas']?.changePercent || 0) >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} font-bold`}>
+                    {(localizedCommodities['Natural Gas']?.changePercent || 0) >= 0 ? '+' : ''}
+                    {(localizedCommodities['Natural Gas']?.changePercent || 0).toFixed(2)}%
+                  </span>
+                </div>
+                <div className="my-2">
+                  <h3 className="font-black text-xl text-[#191c1a] tracking-tight">
+                    {formatCurrency(localizedCommodities['Natural Gas']?.localPrice || BASELINE_SPOT_PRICES['Natural Gas'], userLocation.currencySymbol, true, 2)}
+                  </h3>
+                  <p className="text-[10px] text-[#727974] mt-0.5">per MMBtu</p>
+                </div>
+                <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
+                  <span>USD Quote:</span>
+                  <span className="font-bold text-[#002d1f]">
+                    ${(localizedCommodities['Natural Gas']?.usdPrice || 2.85).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+            </div>
+          )}
         </div>
 
-        {/* AI Optimization & Health Meters */}
+        {/* STEP 7 & 8: Intelligence Alert & Portfolio Health */}
         <section className="grid grid-cols-1 md:grid-cols-[1fr_1.618fr] gap-6 mb-10">
           
-          {/* Optimization Alert card */}
+          {/* Dynamic Optimization Alert */}
           <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md relative overflow-hidden flex flex-col justify-between min-h-[220px]">
             <div className="relative z-10">
               <div className="flex items-center gap-2 mb-3 text-[#b3efd4]">
@@ -857,20 +1397,15 @@ export default function CommoditiesSection({ owners, showToast }) {
                 <span className="font-label-sm text-[10px] uppercase font-black tracking-widest">Optimization Alert</span>
               </div>
               <h4 className="font-headline-md text-lg font-bold leading-tight mb-2">
-                {calculations.goldMarketVal > calculations.totalMarket * 0.7 
-                  ? "Gold allocation exceeds recommended threshold of 70%."
-                  : "Commodities allocation is well within safe diversification limits."}
+                {optimizationAlert.title}
               </h4>
-              <p className="text-white/70 text-xs leading-normal">
-                {calculations.goldMarketVal > calculations.totalMarket * 0.7
-                  ? "Consider rebalancing a portion of your Gold holdings into Silver or Platinum to reduce asset concentration risk."
-                  : "Maintain steady monthly investment plans to build a consistent inflation hedge over a 15-year wealth preservation window."}
+              <p className="text-white/75 text-xs leading-normal">
+                {optimizationAlert.message}
               </p>
             </div>
             
-            {/* background icon */}
             <div className="absolute right-[-20px] top-[-20px] opacity-10 pointer-events-none">
-              <span className="material-symbols-outlined text-[140px]">trending_up</span>
+              <span className="material-symbols-outlined text-[140px]">shield</span>
             </div>
           </div>
 
@@ -887,11 +1422,11 @@ export default function CommoditiesSection({ owners, showToast }) {
                     <circle cx="50" cy="50" r="38" stroke="#ecefeb" strokeWidth="7" fill="transparent" />
                     <circle cx="50" cy="50" r="38" stroke="#1b6b51" strokeWidth="7.5" fill="transparent"
                       strokeDasharray={2 * Math.PI * 38}
-                      strokeDashoffset={(2 * Math.PI * 38) * (1 - 0.85)}
+                      strokeDashoffset={(2 * Math.PI * 38) * (1 - healthScores.allocationScore / 100)}
                       strokeLinecap="round"
                     />
                   </svg>
-                  <span className="absolute font-numeric-data text-lg font-black text-primary">85</span>
+                  <span className="absolute font-numeric-data text-lg font-black text-primary">{healthScores.allocationScore}</span>
                 </div>
                 <span className="font-caption-xs text-[9px] text-[#404944] uppercase font-bold tracking-wider">Allocation</span>
               </div>
@@ -901,13 +1436,13 @@ export default function CommoditiesSection({ owners, showToast }) {
                 <div className="relative w-20 h-20 flex items-center justify-center mb-2">
                   <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                     <circle cx="50" cy="50" r="38" stroke="#ecefeb" strokeWidth="7" fill="transparent" />
-                    <circle cx="50" cy="50" r="38" stroke="#ffe080" strokeWidth="7.5" fill="transparent"
+                    <circle cx="50" cy="50" r="38" stroke="#eab308" strokeWidth="7.5" fill="transparent"
                       strokeDasharray={2 * Math.PI * 38}
-                      strokeDashoffset={(2 * Math.PI * 38) * (1 - 0.75)}
+                      strokeDashoffset={(2 * Math.PI * 38) * (1 - healthScores.diversificationScore / 100)}
                       strokeLinecap="round"
                     />
                   </svg>
-                  <span className="absolute font-numeric-data text-lg font-black text-primary">75</span>
+                  <span className="absolute font-numeric-data text-lg font-black text-primary">{healthScores.diversificationScore}</span>
                 </div>
                 <span className="font-caption-xs text-[9px] text-[#404944] uppercase font-bold tracking-wider">Diversification</span>
               </div>
@@ -917,13 +1452,13 @@ export default function CommoditiesSection({ owners, showToast }) {
                 <div className="relative w-20 h-20 flex items-center justify-center mb-2">
                   <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                     <circle cx="50" cy="50" r="38" stroke="#ecefeb" strokeWidth="7" fill="transparent" />
-                    <circle cx="50" cy="50" r="38" stroke="#bec9c2" strokeWidth="7.5" fill="transparent"
+                    <circle cx="50" cy="50" r="38" stroke="#0284c7" strokeWidth="7.5" fill="transparent"
                       strokeDasharray={2 * Math.PI * 38}
-                      strokeDashoffset={(2 * Math.PI * 38) * (1 - 0.94)}
+                      strokeDashoffset={(2 * Math.PI * 38) * (1 - healthScores.inflationHedgeScore / 100)}
                       strokeLinecap="round"
                     />
                   </svg>
-                  <span className="absolute font-numeric-data text-lg font-black text-primary">94</span>
+                  <span className="absolute font-numeric-data text-lg font-black text-primary">{healthScores.inflationHedgeScore}</span>
                 </div>
                 <span className="font-caption-xs text-[9px] text-[#404944] uppercase font-bold tracking-wider">Inflation Hedge</span>
               </div>
@@ -933,76 +1468,251 @@ export default function CommoditiesSection({ owners, showToast }) {
 
         </section>
 
-        {/* Bento Grid Analytics */}
+        {/* STEP 9 & 10: Bento Grid Growth Projections & Family Ownership */}
         <section className="bento-grid mb-10">
           
           {/* Growth Projection Line Chart */}
-          <div className="bg-white rounded-xl shadow-sm border border-outline-variant p-6 flex flex-col justify-between">
+          <div className="bg-white rounded-xl shadow-sm border border-outline-variant p-6 flex flex-col justify-between relative overflow-hidden">
             <div>
-              <div className="flex justify-between items-start mb-2">
-                <h3 className="font-headline-md text-headline-md text-primary text-xl font-bold tracking-tight">Commodity Growth Projection</h3>
-                <div className="flex gap-1 bg-[#ecefeb] p-0.5 rounded-lg text-[9px] font-bold uppercase tracking-wider">
-                  <button className="px-2.5 py-1 bg-[#002d1f] text-white border-none rounded shadow-sm">Historic</button>
-                  <button className="px-2.5 py-1 text-[#404944] bg-transparent border-none">Projected</button>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                <div>
+                  <h3 className="font-headline-md text-headline-md text-primary text-xl font-bold tracking-tight flex items-center gap-2">
+                    <span>Commodity Growth Projection</span>
+                    <span className="px-2 py-0.5 bg-[#1b6b51]/10 text-[#1b6b51] rounded text-[10px] font-black uppercase tracking-wider">
+                      {growthProjection.cagr.toFixed(1)}% CAGR
+                    </span>
+                  </h3>
+                  <p className="text-on-surface-variant font-label-sm text-xs mt-0.5">
+                    {projectionMode === 'historic' 
+                      ? `Compounded from real weighted purchase history (${growthProjection.historicalCAGR.toFixed(1)}% p.a.)` 
+                      : `Compounded using ${growthProjection.cagr.toFixed(1)}% p.a. growth model`}
+                  </p>
+                </div>
+
+                {/* Projection Mode Selector */}
+                <div className="flex gap-1 bg-[#ecefeb] p-0.5 rounded-lg text-[9px] font-bold uppercase tracking-wider self-start sm:self-auto">
+                  <button 
+                    onClick={() => setProjectionMode('historic')}
+                    className={`px-2.5 py-1 rounded transition-all cursor-pointer border-none ${
+                      projectionMode === 'historic' 
+                        ? 'bg-[#002d1f] text-white shadow-xs' 
+                        : 'text-[#404944] bg-transparent hover:text-primary'
+                    }`}
+                  >
+                    Historic ({growthProjection.historicalCAGR.toFixed(1)}%)
+                  </button>
+                  <button 
+                    onClick={() => setProjectionMode('moderate')}
+                    className={`px-2.5 py-1 rounded transition-all cursor-pointer border-none ${
+                      projectionMode === 'moderate' 
+                        ? 'bg-[#002d1f] text-white shadow-xs' 
+                        : 'text-[#404944] bg-transparent hover:text-primary'
+                    }`}
+                  >
+                    10.0%
+                  </button>
+                  <button 
+                    onClick={() => setProjectionMode('bullish')}
+                    className={`px-2.5 py-1 rounded transition-all cursor-pointer border-none ${
+                      projectionMode === 'bullish' 
+                        ? 'bg-[#002d1f] text-white shadow-xs' 
+                        : 'text-[#404944] bg-transparent hover:text-primary'
+                    }`}
+                  >
+                    12.5%
+                  </button>
                 </div>
               </div>
-              <p className="text-on-surface-variant font-label-sm text-xs mb-8">
-                Projected valuation based on 10-year historical CAGR (7.2%)
-              </p>
             </div>
 
-            {/* SVG line chart */}
-            <div className="relative h-44 w-full bg-gradient-to-t from-[#1b6b51]/5 to-transparent rounded-lg border-b border-l border-[#bec9c2] flex items-end">
-              <svg className="absolute inset-0 w-full h-full" viewBox="0 0 500 150" preserveAspectRatio="none">
-                {/* Curved Path */}
+            {/* Interactive SVG Line Chart */}
+            <div 
+              className="relative h-48 w-full bg-gradient-to-t from-[#1b6b51]/8 via-[#1b6b51]/2 to-transparent rounded-lg border-b border-l border-[#bec9c2] flex items-end mt-4 mb-2 select-none"
+              onMouseLeave={() => setHoveredPointIndex(null)}
+            >
+              <svg 
+                className="absolute inset-0 w-full h-full cursor-crosshair overflow-visible" 
+                viewBox="0 0 500 150" 
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient id="commodityGrowthGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1b6b51" stopOpacity="0.25" />
+                    <stop offset="100%" stopColor="#1b6b51" stopOpacity="0.0" />
+                  </linearGradient>
+                  <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="3" result="blur" />
+                    <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                  </filter>
+                </defs>
+
+                {/* Filled gradient area under curve */}
                 <path 
-                  d={projectionPoints.pathD} 
+                  d={growthProjection.areaD} 
+                  fill="url(#commodityGrowthGrad)" 
+                />
+
+                {/* Curved line path */}
+                <path 
+                  d={growthProjection.pathD} 
                   fill="none" 
                   stroke="#1b6b51" 
                   strokeLinecap="round" 
                   strokeWidth="3.5" 
                 />
-                
-                {/* Knobs */}
-                {projectionPoints.svgPoints.map((pt, i) => (
-                  <circle 
-                    key={i} 
-                    cx={pt.x} 
-                    cy={pt.y} 
-                    fill="#1b6b51" 
-                    r="4.5" 
-                    stroke="#ffffff"
-                    strokeWidth="1.5"
+
+                {/* Vertical guide line on hover */}
+                {hoveredPointIndex !== null && (
+                  <line 
+                    x1={growthProjection.svgPoints[hoveredPointIndex]?.x || 0} 
+                    y1="10" 
+                    x2={growthProjection.svgPoints[hoveredPointIndex]?.x || 0} 
+                    y2="145" 
+                    stroke="#1b6b51" 
+                    strokeWidth="1.5" 
+                    strokeDasharray="3 3" 
+                    opacity="0.8"
                   />
-                ))}
+                )}
+
+                {/* Interactive Points */}
+                {growthProjection.svgPoints.map((pt, i) => {
+                  const isHovered = hoveredPointIndex === i;
+                  return (
+                    <g 
+                      key={i} 
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredPointIndex(i)}
+                    >
+                      {/* Invisible hover hitbox */}
+                      <circle 
+                        cx={pt.x} 
+                        cy={pt.y} 
+                        r="22" 
+                        fill="transparent" 
+                      />
+
+                      {/* Outer animated halo ring when active */}
+                      {isHovered && (
+                        <circle 
+                          cx={pt.x} 
+                          cy={pt.y} 
+                          r="12" 
+                          fill="#1b6b51" 
+                          opacity="0.25"
+                          className="animate-ping"
+                        />
+                      )}
+
+                      {/* Node point */}
+                      <circle 
+                        cx={pt.x} 
+                        cy={pt.y} 
+                        fill={isHovered ? "#002d1f" : "#1b6b51"} 
+                        r={isHovered ? "6.5" : "4.5"} 
+                        stroke="#ffffff"
+                        strokeWidth={isHovered ? "2.5" : "1.5"}
+                        filter={isHovered ? "url(#glow)" : undefined}
+                      />
+                    </g>
+                  );
+                })}
               </svg>
 
-              {/* X-Axis labels */}
+              {/* Floating Hover Pop-up Tooltip Card */}
+              {hoveredPointIndex !== null && growthProjection.svgPoints[hoveredPointIndex] && (
+                (() => {
+                  const active = growthProjection.svgPoints[hoveredPointIndex];
+                  const isRightSide = active.index >= 2;
+                  return (
+                    <div 
+                      className={`absolute z-30 pointer-events-none transition-all duration-200 ease-out`}
+                      style={{
+                        left: `${(active.x / 500) * 100}%`,
+                        top: `${Math.max(10, (active.y / 150) * 100 - 65)}%`,
+                        transform: isRightSide ? 'translate(-105%, -50%)' : 'translate(8%, -50%)'
+                      }}
+                    >
+                      <div className="bg-[#002d1f]/95 text-white backdrop-blur-md px-3.5 py-2.5 rounded-xl shadow-2xl border border-emerald-500/30 text-xs min-w-[170px] animate-fadeIn">
+                        <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-1 mb-1.5">
+                          <span className="font-extrabold text-[11px] text-[#b3efd4]">{active.horizon}</span>
+                          <span className="text-[9px] bg-white/15 px-1.5 py-0.5 rounded font-black text-white">{active.year}</span>
+                        </div>
+                        
+                        <div className="flex justify-between items-baseline mb-1">
+                          <span className="text-white/70 text-[10px]">Valuation:</span>
+                          <span className="font-black text-sm text-white tracking-tight">{formatCurrency(active.val, userLocation.currencySymbol)}</span>
+                        </div>
+
+                        {active.gain > 0 ? (
+                          <>
+                            <div className="flex justify-between items-center text-[10px] text-emerald-300 font-bold mb-0.5">
+                              <span>Added Value:</span>
+                              <span>+{formatCurrency(active.gain, userLocation.currencySymbol)}</span>
+                            </div>
+                            <div className="flex justify-between items-center text-[10px] text-emerald-300 font-bold">
+                              <span>Compounded Gain:</span>
+                              <span>+{active.gainPct.toFixed(1)}%</span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-[10px] text-white/70 italic text-right">
+                            Current portfolio value
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+
+              {/* X-Axis Milestone Labels */}
               <div className="absolute -bottom-6 w-full flex justify-between px-2 font-label-sm text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
-                <span>2024</span>
-                <span>2029 (5Y)</span>
-                <span>2034 (10Y)</span>
-                <span>2039 (15Y)</span>
+                {growthProjection.svgPoints.map((pt, i) => (
+                  <span 
+                    key={i}
+                    onMouseEnter={() => setHoveredPointIndex(i)}
+                    className={`cursor-pointer transition-colors ${hoveredPointIndex === i ? 'text-[#002d1f] font-black underline' : ''}`}
+                  >
+                    {pt.year} ({pt.badge})
+                  </span>
+                ))}
               </div>
             </div>
 
-            <div className="mt-10 grid grid-cols-3 gap-6 pt-4 border-t border-outline-variant/30 text-center font-bold text-xs text-[#191c1a]">
-              <div>
-                <div className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold mb-1">5-Year Value</div>
-                <span>{formatIndianCurrencyCompact(projectionPoints.val5y)}</span>
-              </div>
-              <div>
-                <div className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold mb-1">10-Year Value</div>
-                <span>{formatIndianCurrencyCompact(projectionPoints.val10y)}</span>
-              </div>
-              <div>
-                <div className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold mb-1">15-Year Value</div>
-                <span>{formatIndianCurrencyCompact(projectionPoints.val15y)}</span>
-              </div>
+            {/* Bottom 3 Milestone Summary Cards (Hoverable) */}
+            <div className="mt-10 grid grid-cols-3 gap-4 pt-4 border-t border-outline-variant/30 text-center font-bold text-xs text-[#191c1a]">
+              {[1, 2, 3].map(idx => {
+                const pt = growthProjection.svgPoints[idx];
+                const isHovered = hoveredPointIndex === idx;
+                return (
+                  <div 
+                    key={idx}
+                    onMouseEnter={() => setHoveredPointIndex(idx)}
+                    onMouseLeave={() => setHoveredPointIndex(null)}
+                    className={`p-2.5 rounded-xl transition-all cursor-pointer border ${
+                      isHovered 
+                        ? 'bg-[#002d1f]/5 border-[#002d1f] shadow-xs' 
+                        : 'border-transparent hover:bg-gray-50'
+                    }`}
+                  >
+                    <div className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold mb-1 flex items-center justify-center gap-1">
+                      <span>{pt.badge} Projected</span>
+                      <span className="text-[9px] text-[#1b6b51] font-black">({pt.year})</span>
+                    </div>
+                    <span className="text-sm font-black text-[#002d1f] block">
+                      {formatCurrencyCompact(pt.val, userLocation.currencySymbol)}
+                    </span>
+                    <span className="text-[10px] text-growth-indicator font-bold block mt-0.5">
+                      +{pt.gainPct.toFixed(1)}% (+{formatCurrencyCompact(pt.gain, userLocation.currencySymbol)})
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          {/* Family Ownership progress bars */}
+          {/* Family Ownership Card */}
           <div className="bg-white rounded-xl shadow-sm border border-outline-variant p-6 flex flex-col justify-between">
             <h3 className="font-headline-md text-headline-md text-primary text-xl font-bold tracking-tight mb-6">Family Ownership</h3>
             
@@ -1023,16 +1733,19 @@ export default function CommoditiesSection({ owners, showToast }) {
                       <div className="w-7 h-7 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-[10px]" style={{ display: 'none' }}>
                         {item.initials}
                       </div>
-                      <span>{item.owner.name} ({item.owner.relationship})</span>
+                      <span>{item.owner.name} ({item.owner.relationship || 'Self'})</span>
                     </div>
-                    <span>{item.pct}%</span>
+                    <div className="text-right">
+                      <span className="text-[#191c1a]">{item.pct}%</span>
+                      <span className="text-[10px] text-[#727974] ml-1.5 font-normal">({formatCurrencyCompact(item.amt, userLocation.currencySymbol)})</span>
+                    </div>
                   </div>
                   <div className="w-full h-2 bg-[#ecefeb] rounded-full overflow-hidden">
                     <div 
                       className="h-full transition-all duration-500 bg-[#002d1f]" 
                       style={{ 
                         width: `${item.pct}%`,
-                        opacity: 1 - idx * 0.18
+                        opacity: Math.max(0.35, 1 - idx * 0.2)
                       }} 
                     />
                   </div>
@@ -1049,7 +1762,7 @@ export default function CommoditiesSection({ owners, showToast }) {
 
         </section>
 
-        {/* Commodity Holdings List/Table */}
+        {/* STEP 11: Commodity Holdings Table */}
         <section className="mb-10">
           <div className="bg-white rounded-xl shadow-sm border border-outline-variant overflow-hidden">
             
@@ -1067,11 +1780,6 @@ export default function CommoditiesSection({ owners, showToast }) {
                     type="text"
                   />
                 </div>
-                
-                <button className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-                  <span className="material-symbols-outlined text-[18px]">filter_list</span>
-                  Filters
-                </button>
               </div>
             </div>
 
@@ -1090,23 +1798,17 @@ export default function CommoditiesSection({ owners, showToast }) {
                 </thead>
                 <tbody className="divide-y divide-outline-variant/20">
                   {filteredHoldings.map((item) => {
-                    const spotPrice = getSpotPrice(item.commodityType);
-                    const weight = Number(item.grams) || 0;
-                    const purchaseRate = Number(item.ratePerGram) || 0;
-                    const costAmount = weight * purchaseRate;
-                    const currentMarketAmount = weight * spotPrice;
-                    const gainAmount = currentMarketAmount - costAmount;
-                    const gainPct = costAmount > 0 ? (gainAmount / costAmount) * 100 : 0;
+                    const calc = calculateHoldingCurrentValue(item);
+                    const isOil = ["WTI Crude", "Brent"].includes(item.commodityType);
 
-                    // format quantity unit
-                    let quantityDisplay = `${weight.toFixed(2)}g`;
-                    if (["WTI Crude", "Brent"].includes(item.commodityType)) {
-                      quantityDisplay = `${weight.toFixed(2)} bbl`;
-                    } else if (weight >= 1000) {
-                      quantityDisplay = `${(weight / 1000).toFixed(2)}kg`;
+                    let quantityDisplay = `${calc.weight.toFixed(2)}g`;
+                    if (isOil) {
+                      quantityDisplay = `${calc.weight.toFixed(2)} bbl`;
+                    } else if (calc.weight >= 1000) {
+                      quantityDisplay = `${(calc.weight / 1000).toFixed(2)}kg`;
                     }
 
-                    const primaryOwner = owners.find(o => o.id === item.owner_id);
+                    const primaryOwner = owners.find(o => o.id === item.owner_id) || { name: 'Self', relationship: 'Primary' };
                     const jointOwner = owners.find(o => o.id === item.joint_owner_id);
 
                     return (
@@ -1118,12 +1820,15 @@ export default function CommoditiesSection({ owners, showToast }) {
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             <div className="p-2 bg-secondary-container/20 rounded-lg text-[#725c00]">
-                              <span className="material-symbols-outlined text-[20px]">diamond</span>
+                              <span className="material-symbols-outlined text-[20px]">
+                                {isOil ? 'oil_barrel' : 'diamond'}
+                              </span>
                             </div>
                             <div>
                               <div className="text-sm font-black text-primary">{item.name}</div>
                               <div className="text-[10px] text-[#404944] font-medium uppercase mt-0.5">
-                                {item.purchaseDate ? `Bought ${new Date(item.purchaseDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}` : '—'}
+                                {item.purchaseDate ? `Bought ${new Date(item.purchaseDate).toLocaleDateString(userLocation.countryCode === 'IN' ? 'en-IN' : 'en-US', { month: 'short', year: 'numeric' })}` : '—'}
+                                {item.storageLocation ? ` • ${item.storageLocation}` : ''}
                               </div>
                             </div>
                           </div>
@@ -1131,62 +1836,59 @@ export default function CommoditiesSection({ owners, showToast }) {
 
                         <td className="px-6 py-4">
                           <span className="px-2 py-0.5 bg-[#ecefeb] rounded text-[10px] font-black uppercase text-[#404944]">
-                            {item.category.replace(/([A-Z])/g, ' $1').trim()}
+                            {item.category || item.commodityType || 'Gold'}
                           </span>
                         </td>
 
                         <td className="px-6 py-4">
-                          <div className="flex -space-x-1.5">
-                            {primaryOwner && (
-                              <img 
-                                alt={primaryOwner.name} 
-                                className="w-6 h-6 rounded-full border border-white object-cover" 
-                                src={getOwnerAvatar(primaryOwner.name)}
-                                title={primaryOwner.name}
-                              />
-                            )}
+                          <div className="flex items-center gap-2">
+                            <img 
+                              alt={primaryOwner.name} 
+                              className="w-6 h-6 rounded-full border border-white object-cover shadow-xs" 
+                              src={getOwnerAvatar(primaryOwner.name)}
+                              title={primaryOwner.name}
+                            />
                             {jointOwner && (
                               <img 
                                 alt={jointOwner.name} 
-                                className="w-6 h-6 rounded-full border border-white object-cover" 
+                                className="w-6 h-6 rounded-full border border-white object-cover shadow-xs -ml-2" 
                                 src={getOwnerAvatar(jointOwner.name)}
                                 title={jointOwner.name}
                               />
                             )}
-                            {/* Special representational bubbles matching the mockup (A & S) */}
-                            {item.id === "gold-bullion" && !jointOwner && (
-                              <div className="flex -space-x-1.5">
-                                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#ffe080] text-[#231b00] border border-white font-extrabold text-[9px]">A</span>
-                                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#ffdad5] text-[#370d09] border border-white font-extrabold text-[9px]">S</span>
-                              </div>
-                            )}
+                            <span className="text-[11px] text-[#191c1a] font-bold">
+                              {primaryOwner.name}
+                            </span>
                           </div>
                         </td>
 
-                        <td className="px-6 py-4 text-right font-numeric-data">
+                        <td className="px-6 py-4 text-right font-numeric-data font-bold">
                           {quantityDisplay}
                         </td>
 
                         <td className="px-6 py-4 text-right font-numeric-data">
-                          {formatIndianCurrency(purchaseRate, true, 2)}
+                          {formatCurrency(calc.purchaseRate, userLocation.currencySymbol, true, 2)}
+                          <span className="text-[10px] text-[#727974] block font-normal">
+                            {isOil ? '/bbl' : '/g'}
+                          </span>
                         </td>
 
                         <td className="px-6 py-4 text-right">
                           <div className="font-numeric-data text-primary text-sm font-black">
-                            {formatIndianCurrency(currentMarketAmount)}
+                            {formatCurrency(calc.currentValue, userLocation.currencySymbol)}
                           </div>
-                          <div className="text-[10px] text-on-surface-variant font-medium uppercase mt-0.5">
-                            +{formatIndianCurrency(spotPrice, true, 2)}
-                            {["WTI Crude", "Brent"].includes(item.commodityType) ? "/bbl" : "/g"}
+                          <div className="text-[10px] text-[#1b6b51] font-bold uppercase mt-0.5">
+                            {formatCurrency(calc.currentPricePerGram, userLocation.currencySymbol, true, 2)}
+                            {isOil ? '/bbl' : '/g'}
                           </div>
                         </td>
 
                         <td className="px-6 py-4 text-right">
-                          <div className={`font-semibold ${gainAmount >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'}`}>
-                            {gainAmount >= 0 ? '+' : ''}{formatIndianCurrency(gainAmount)}
+                          <div className={`font-semibold ${calc.gain >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'}`}>
+                            {calc.gain >= 0 ? '+' : ''}{formatCurrency(calc.gain, userLocation.currencySymbol)}
                           </div>
-                          <div className={`text-[10px] font-bold ${gainAmount >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} uppercase mt-0.5`}>
-                            {gainAmount >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
+                          <div className={`text-[10px] font-bold ${calc.gain >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'} uppercase mt-0.5`}>
+                            {calc.gain >= 0 ? '+' : ''}{calc.gainPercent.toFixed(1)}%
                           </div>
                         </td>
                       </tr>
@@ -1196,7 +1898,7 @@ export default function CommoditiesSection({ owners, showToast }) {
                   {filteredHoldings.length === 0 && (
                     <tr>
                       <td colSpan="7" className="text-center py-10 text-[#404944] italic">
-                        No commodities found matching your search.
+                        {data.length === 0 ? "No commodities registered yet. Click 'Add Commodity' to start tracking." : "No commodities found matching your search."}
                       </td>
                     </tr>
                   )}
@@ -1204,14 +1906,19 @@ export default function CommoditiesSection({ owners, showToast }) {
               </table>
             </div>
 
-            <div className="p-4 bg-[#f8faf6] border-t border-outline-variant flex justify-center">
-              <button 
-                onClick={() => setSearch("")}
-                className="text-primary font-bold text-xs hover:underline cursor-pointer border-none bg-transparent"
-              >
-                View All {data.length} Holdings
-              </button>
-            </div>
+            {data.length > 0 && (
+              <div className="p-4 bg-[#f8faf6] border-t border-outline-variant flex justify-between items-center text-xs font-bold text-[#404944]">
+                <span>Total {data.length} commodity positions</span>
+                {search && (
+                  <button 
+                    onClick={() => setSearch("")}
+                    className="text-primary font-bold hover:underline cursor-pointer border-none bg-transparent"
+                  >
+                    Clear Filter
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
@@ -1221,18 +1928,15 @@ export default function CommoditiesSection({ owners, showToast }) {
       <div 
         className={`fixed inset-0 z-50 transition-opacity duration-300 ${showDrawer ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
       >
-        {/* Backdrop overlay */}
         <div 
-          className="absolute inset-0 bg-black/45 backdrop-blur-xs cursor-pointer" 
+          className="absolute inset-0 bg-black/40" 
           onClick={() => setShowDrawer(false)}
         />
         
-        {/* Slide-over Drawer panel */}
         <div 
-          className={`absolute right-0 top-0 bottom-0 w-full max-w-md bg-white shadow-2xl flex flex-col transition-transform duration-300 ease-out ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}
+          className={`absolute right-0 top-0 bottom-0 w-full max-w-md bg-white shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}
         >
-          
-          <div className="p-6 border-b border-outline-variant flex justify-between items-center bg-[#f8faf6]">
+          <div className="p-6 border-b border-[#bec9c2] flex justify-between items-center bg-[#f8faf6]">
             <h2 className="font-headline-md text-headline-md text-primary text-xl font-bold tracking-tight">
               {editing ? "Edit Commodity" : "Add New Commodity"}
             </h2>
@@ -1264,12 +1968,12 @@ export default function CommoditiesSection({ owners, showToast }) {
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Gold 24K Bullion"
+                  placeholder="e.g. Gold 24K Bullion Bar"
                   className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                 />
               </div>
 
-              {/* Category & Owner */}
+              {/* Category & Commodity Type */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Category</label>
@@ -1278,8 +1982,14 @@ export default function CommoditiesSection({ owners, showToast }) {
                     onChange={(e) => setForm({ ...form, category: e.target.value })}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   >
-                    <option value="Precious Metal Bar">Precious Metal Bar</option>
+                    <option value="Gold Biscuits">Gold Biscuits / Bars</option>
                     <option value="Jewellery">Jewellery</option>
+                    <option value="Silver Bars">Silver Bars</option>
+                    <option value="Silver Items">Silver Items</option>
+                    <option value="SGB">Sovereign Gold Bond (SGB)</option>
+                    <option value="Gold ETF">Gold ETF</option>
+                    <option value="Digital Gold">Digital Gold</option>
+                    <option value="Commodity Future">Commodity Future</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
@@ -1291,7 +2001,7 @@ export default function CommoditiesSection({ owners, showToast }) {
                     onChange={(e) => setForm({ ...form, commodityType: e.target.value })}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   >
-                    {Object.keys(SPOT_PRICES).map(t => (
+                    {Object.keys(COMMODITY_TICKERS).map(t => (
                       <option key={t} value={t}>{t}</option>
                     ))}
                   </select>
@@ -1344,13 +2054,13 @@ export default function CommoditiesSection({ owners, showToast }) {
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
                   <span className="text-[9px] text-[#404944] font-medium block mt-0.5">
-                    {["WTI Crude", "Brent"].includes(form.commodityType) ? "Note: Standard barrel (bbl) measurement" : "Note: 1 kg = 1000g"}
+                    {["WTI Crude", "Brent"].includes(form.commodityType) ? "Note: Standard barrel (bbl) unit" : "Note: 1 kg = 1000g"}
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
-                    {["WTI Crude", "Brent"].includes(form.commodityType) ? "Purchase Rate / Barrel (₹)" : "Purchase Rate / Gram (₹)"}
+                    {["WTI Crude", "Brent"].includes(form.commodityType) ? `Purchase Rate / Barrel (${userLocation.currencySymbol})` : `Purchase Rate / Gram (${userLocation.currencySymbol})`}
                   </label>
                   <input 
                     type="number"
@@ -1382,26 +2092,31 @@ export default function CommoditiesSection({ owners, showToast }) {
                     type="text"
                     value={form.storageLocation}
                     onChange={(e) => setForm({ ...form, storageLocation: e.target.value })}
-                    placeholder="e.g. Safe Vault 12"
+                    placeholder="e.g. Safe Vault / Locker 12"
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
                 </div>
               </div>
 
-              {/* Real-time preview */}
+              {/* Real-time valuation preview */}
               {form.grams && form.ratePerGram && (
                 <div className="p-4 bg-[#f8faf6] border border-[#bec9c2] rounded-lg space-y-1.5 text-xs font-bold text-primary">
                   <div className="flex justify-between items-center">
                     <span className="text-[#404944]">Purchase Cost:</span>
-                    <span>{formatIndianCurrency(Number(form.grams) * Number(form.ratePerGram))}</span>
+                    <span>{formatCurrency(Number(form.grams) * Number(form.ratePerGram), userLocation.currencySymbol)}</span>
                   </div>
                   <div className="flex justify-between items-center pt-1 border-t border-outline-variant/30">
-                    <span className="text-[#404944]">Spot Price ({form.commodityType}):</span>
-                    <span>{formatIndianCurrency(getSpotPrice(form.commodityType), true, 2)}/{["WTI Crude", "Brent"].includes(form.commodityType) ? "bbl" : "g"}</span>
+                    <span className="text-[#404944]">Live Spot Rate ({form.commodityType}):</span>
+                    <span>
+                      {formatCurrency(getLivePriceData(form.commodityType, form.category, form.name)?.currentPrice, userLocation.currencySymbol, true, 2)}
+                      {["WTI Crude", "Brent"].includes(form.commodityType) ? "/bbl" : "/g"}
+                    </span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-[#404944]">Current Market Value:</span>
-                    <span>{formatIndianCurrency(Number(form.grams) * getSpotPrice(form.commodityType))}</span>
+                    <span>
+                      {formatCurrency(Number(form.grams) * (getLivePriceData(form.commodityType, form.category, form.name)?.currentPrice || 0), userLocation.currencySymbol)}
+                    </span>
                   </div>
                 </div>
               )}
@@ -1434,7 +2149,6 @@ export default function CommoditiesSection({ owners, showToast }) {
             </div>
 
           </form>
-
         </div>
       </div>
 
@@ -1461,6 +2175,158 @@ export default function CommoditiesSection({ owners, showToast }) {
         importedItems={pendingImport?.importedItems || []}
         owners={owners}
       />
+
+      {/* Location & Bullion Hub Selector Modal */}
+      {showLocationModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-start pb-4 border-b border-[#e1e3e0]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-emerald-700 text-[24px]">location_on</span>
+                  <h3 className="text-lg font-black text-[#002d1f]">Location & Bullion Market</h3>
+                </div>
+                <p className="text-xs text-[#404944] mt-1">
+                  Customize the bullion benchmark hub and currency for real-time commodity valuation.
+                </p>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => setShowLocationModal(false)}
+                className="text-[#727974] hover:text-[#191c1a] bg-transparent border-none cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+              
+              {/* Auto Detect Button */}
+              <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="font-bold text-xs text-[#002d1f]">Auto-Detect Location</div>
+                  <div className="text-[11px] text-[#404944]">Detect country and currency automatically via IP & system locale</div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isDetectingLocation}
+                  onClick={async () => {
+                    setIsDetectingLocation(true);
+                    try {
+                      const detected = await detectUserLocation();
+                      if (detected) {
+                        setUserLocation(detected);
+                        saveUserLocation(detected);
+                        if (showToast) showToast(`Location set to ${detected.city}, ${detected.country}`, "success");
+                        setShowLocationModal(false);
+                      }
+                    } catch (e) {
+                      if (showToast) showToast("Unable to detect location", "error");
+                    } finally {
+                      setIsDetectingLocation(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-[#002d1f] text-white rounded-lg text-xs font-bold hover:bg-[#002116] transition-all cursor-pointer border-none flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {isDetectingLocation ? (
+                    <>
+                      <span className="material-symbols-outlined text-[14px] animate-spin">progress_activity</span>
+                      Detecting...
+                    </>
+                  ) : (
+                    <>
+                      <span className="material-symbols-outlined text-[14px]">my_location</span>
+                      Auto Detect
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Major Indian Bullion Hubs */}
+              <div>
+                <div className="text-[11px] font-black text-[#404944] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <span>Major Indian Bullion Hubs (INR ₹)</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {BULLION_HUBS.filter(h => h.countryCode === 'IN').map(hub => {
+                    const isSelected = userLocation.city === hub.city;
+                    return (
+                      <button
+                        key={hub.id}
+                        type="button"
+                        onClick={() => {
+                          setUserLocation(hub);
+                          saveUserLocation(hub);
+                          if (showToast) showToast(`Pricing localized for ${hub.city} (${hub.currency})`, "success");
+                          setShowLocationModal(false);
+                        }}
+                        className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                          isSelected 
+                            ? 'bg-[#002d1f] text-white border-[#002d1f] shadow-xs' 
+                            : 'bg-[#f8faf6] hover:bg-emerald-50/50 border-[#bec9c2]/60 text-[#191c1a]'
+                        }`}
+                      >
+                        <div className="font-extrabold text-xs">{hub.city}</div>
+                        <div className={`text-[10px] ${isSelected ? 'text-emerald-200' : 'text-[#727974]'}`}>
+                          {hub.region} • {hub.currency}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* International Trading Centers */}
+              <div>
+                <div className="text-[11px] font-black text-[#404944] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <span>Global Financial & Bullion Centers</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {BULLION_HUBS.filter(h => h.countryCode !== 'IN').map(hub => {
+                    const isSelected = userLocation.city === hub.city;
+                    return (
+                      <button
+                        key={hub.id}
+                        type="button"
+                        onClick={() => {
+                          setUserLocation(hub);
+                          saveUserLocation(hub);
+                          if (showToast) showToast(`Pricing localized for ${hub.city} (${hub.currency})`, "success");
+                          setShowLocationModal(false);
+                        }}
+                        className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                          isSelected 
+                            ? 'bg-[#002d1f] text-white border-[#002d1f] shadow-xs' 
+                            : 'bg-[#f8faf6] hover:bg-emerald-50/50 border-[#bec9c2]/60 text-[#191c1a]'
+                        }`}
+                      >
+                        <div className="font-extrabold text-xs">{hub.city}</div>
+                        <div className={`text-[10px] ${isSelected ? 'text-emerald-200' : 'text-[#727974]'}`}>
+                          {hub.country} • {hub.currency}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+            </div>
+
+            <div className="pt-4 border-t border-[#e1e3e0] flex justify-between items-center text-xs">
+              <div className="text-[#727974]">
+                Active: <span className="font-bold text-[#002d1f]">{userLocation.city}, {userLocation.country} ({userLocation.currency})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLocationModal(false)}
+                className="px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold hover:bg-[#002116] border-none cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

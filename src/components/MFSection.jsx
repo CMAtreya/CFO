@@ -5,6 +5,8 @@ import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
+import ImportCASModal from './ImportCASModal';
+import { ALL_MF_CATEGORIES, resolveFundCategory, inferCategoryFromFundName, buildCategoryAllocation } from '../utils/mfCategoryEngine';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -28,7 +30,11 @@ const getCategoryBadgeClass = (subType) => {
   if (st.includes('flexi') || st.includes('multi')) return 'bg-blue-900/10 text-blue-900 border border-blue-900/20';
   if (st.includes('elss')) return 'bg-emerald-800/10 text-emerald-800 border border-emerald-800/20';
   if (st.includes('index')) return 'bg-teal-900/10 text-teal-900 border border-teal-900/20';
-  if (st.includes('debt') || st.includes('bond')) return 'bg-amber-900/10 text-amber-900 border border-amber-900/20';
+  if (st.includes('debt') || st.includes('liquid') || st.includes('bond')) return 'bg-amber-900/10 text-amber-900 border border-amber-900/20';
+  if (st.includes('hybrid') || st.includes('balanced')) return 'bg-indigo-900/10 text-indigo-900 border border-indigo-900/20';
+  if (st.includes('sector') || st.includes('thematic') || st.includes('pharma') || st.includes('infra') || st.includes('tech')) return 'bg-rose-900/10 text-rose-900 border border-rose-900/20';
+  if (st.includes('internat') || st.includes('global') || st.includes('us')) return 'bg-sky-900/10 text-sky-900 border border-sky-900/20';
+  if (st.includes('gold') || st.includes('silver') || st.includes('commodit')) return 'bg-yellow-900/10 text-yellow-900 border border-yellow-900/20';
   return 'bg-[#002d1f]/10 text-[#002d1f] border border-[#002d1f]/20';
 };
 
@@ -51,6 +57,7 @@ const fmtCurr = (val, compact = false, decimals = 0) => {
 export default function MFSection({ owners = [], showToast }) {
   const [data, setData] = useState(() => DB.get('mf') || []);
   const [pendingImport, setPendingImport] = useState(null);
+  const [showCasModal, setShowCasModal] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -99,6 +106,15 @@ export default function MFSection({ owners = [], showToast }) {
         const u = Number(updated.unitBalance) || 0;
         const n = Number(updated.nav) || 0;
         updated.marketValue = (u * n).toFixed(2);
+      }
+      // STEP 6: Auto-suggest category from fund name when adding a new fund
+      if (field === 'schemeName' && value && !editing) {
+        const suggestedCat = inferCategoryFromFundName(value);
+        if (suggestedCat && suggestedCat !== 'Others') {
+          updated.fundSubType = suggestedCat;
+          updated.category = suggestedCat;
+          updated.fundType = suggestedCat === 'Debt' ? 'Debt' : (suggestedCat === 'Hybrid' ? 'Hybrid' : (suggestedCat === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+        }
       }
       return updated;
     });
@@ -197,15 +213,9 @@ export default function MFSection({ owners = [], showToast }) {
           const folioNo = String(getImportRowVal(r, 'Folio No', 'mutualFunds') || getImportRowVal(r, 'Folio Number', 'mutualFunds') || `FOL-${1000 + index}`);
           const isin = String(getImportRowVal(r, 'ISIN', 'mutualFunds') || `INF${index}001`);
           
-          const subTypeRaw = String(getImportRowVal(r, 'Category', 'mutualFunds') || 'Large Cap');
-          let fundSubType = 'Large Cap';
-          const subLower = subTypeRaw.toLowerCase();
-          if (subLower.includes('small')) fundSubType = 'Small Cap';
-          else if (subLower.includes('mid')) fundSubType = 'Mid Cap';
-          else if (subLower.includes('flexi') || subLower.includes('multi')) fundSubType = 'Flexi Cap';
-          else if (subLower.includes('elss') || subLower.includes('tax')) fundSubType = 'ELSS';
-          else if (subLower.includes('debt') || subLower.includes('liquid') || subLower.includes('bond')) fundSubType = 'Debt / Hybrid';
-          else if (subLower.includes('index') || subLower.includes('nifty')) fundSubType = 'Index Fund';
+          // STEP 3: Multi-tier category resolution
+          const rawCategory = getImportRowVal(r, 'Category', 'mutualFunds');
+          const { category: resolvedCategory, source: categorySource } = resolveFundCategory(rawCategory, schemeName);
 
           const units = Number(String(getImportRowVal(r, 'Units', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
           const purNav = Number(String(getImportRowVal(r, 'Purchase NAV', 'mutualFunds') || 0).replace(/[^0-9.]/g, '')) || 0;
@@ -237,9 +247,13 @@ export default function MFSection({ owners = [], showToast }) {
             if (found) matchedOwnerId = found.id;
           }
 
+          const fundType = resolvedCategory === 'Debt' ? 'Debt' : (resolvedCategory === 'Hybrid' ? 'Hybrid' : (resolvedCategory === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+
           return {
             id: `mf_${Date.now()}_${index}`,
             owner_id: matchedOwnerId,
+            fileOwner: ownerCode || '',
+            ownerCode: ownerCode || '',
             folioNo,
             isin,
             fundHouse,
@@ -250,8 +264,11 @@ export default function MFSection({ owners = [], showToast }) {
             nav,
             navDate: today(),
             purchaseDate: pDate,
-            fundType: fundSubType.includes('Debt') ? 'Debt' : 'Equity',
-            fundSubType,
+            rawCategory: rawCategory || '',
+            category: resolvedCategory,
+            fundSubType: resolvedCategory,
+            fundType,
+            categorySource,
             investmentType: invType,
             sipAmount,
             gain: marketValue - costValue,
@@ -281,21 +298,66 @@ export default function MFSection({ owners = [], showToast }) {
 
   const handleConfirmImportAllocation = (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || 'owner_cm';
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || 'Primary Owner';
-
-    // Assign chosen owner to all imported items
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || 'Assigned Family Member';
 
     let finalData = [];
     if (importMode === 'replace') {
       finalData = allocatedItems;
     } else {
-      finalData = [...data, ...allocatedItems];
+      // Step 4: Intelligent per-owner merge detection
+      let updatedList = [...data];
+      let mergedCount = 0;
+      let insertedCount = 0;
+
+      allocatedItems.forEach(newItem => {
+        // Match existing holding by (schemeName / isin / folio) under the ASSIGNED owner
+        const existingIdx = updatedList.findIndex(existing => {
+          const matchOwner = String(existing.owner_id) === String(newItem.owner_id);
+          if (!matchOwner) return false;
+
+          const matchIsin = existing.isin && newItem.isin && existing.isin.toUpperCase() === newItem.isin.toUpperCase();
+          const matchFolio = existing.folioNo && newItem.folioNo && existing.folioNo !== 'N/A' && newItem.folioNo !== 'N/A' && existing.folioNo.trim().toLowerCase() === newItem.folioNo.trim().toLowerCase();
+          const matchName = (existing.schemeName || existing.fundName || '').trim().toLowerCase() === (newItem.schemeName || newItem.fundName || '').trim().toLowerCase();
+
+          return (matchIsin && matchFolio) || (matchFolio && matchName) || matchIsin || matchName;
+        });
+
+        if (existingIdx >= 0) {
+          // Merge with existing position under the SAME owner
+          const prev = updatedList[existingIdx];
+          const prevUnits = Number(prev.unitBalance || prev.units) || 0;
+          const newUnits = Number(newItem.unitBalance || newItem.units) || 0;
+          const totalUnits = prevUnits + newUnits;
+          
+          const prevCost = Number(prev.costValue || prev.investedAmount) || 0;
+          const newCost = Number(newItem.costValue || newItem.investedAmount) || 0;
+          const totalCost = prevCost + newCost;
+
+          const latestNav = Number(newItem.nav || newItem.currentNav || prev.nav) || 0;
+          const totalMarket = totalUnits > 0 && latestNav > 0 ? totalUnits * latestNav : ((Number(prev.marketValue) || 0) + (Number(newItem.marketValue) || 0));
+
+          updatedList[existingIdx] = {
+            ...prev,
+            ...newItem,
+            id: prev.id,
+            owner_id: prev.owner_id,
+            unitBalance: totalUnits,
+            costValue: totalCost,
+            marketValue: totalMarket,
+            nav: latestNav,
+            gain: totalMarket - totalCost,
+            gainPct: totalCost > 0 ? ((totalMarket - totalCost) / totalCost) * 100 : 0
+          };
+          mergedCount++;
+        } else {
+          // Insert as separate holding under the assigned owner
+          updatedList.push(newItem);
+          insertedCount++;
+        }
+      });
+      finalData = updatedList;
     }
 
     DB.set('mf', finalData);
@@ -304,7 +366,65 @@ export default function MFSection({ owners = [], showToast }) {
 
     const totalMarketVal = allocatedItems.reduce((s, it) => s + (Number(it.marketValue) || 0), 0);
     if (showToast) {
-      showToast(`Allocated ${allocatedItems.length} Mutual Funds (${fmtCurr(totalMarketVal)}) to ${targetOwnerName}!`, 'success');
+      showToast(`Successfully imported ${allocatedItems.length} Mutual Funds (${fmtCurr(totalMarketVal)})!`, 'success');
+    }
+  };
+
+  // Handle CAS PDF Import Completion (with intelligent merge logic)
+  const handleCasImportComplete = ({ importedSchemes, ownerId, ownerName, mergeMode }) => {
+    if (!importedSchemes || importedSchemes.length === 0) return;
+
+    let updatedList = [...data];
+    let updatedCount = 0;
+    let insertedCount = 0;
+
+    if (mergeMode === 'merge') {
+      importedSchemes.forEach(newScheme => {
+        // Match existing scheme by ISIN, Folio No, or Scheme Name under this owner
+        const existingIdx = updatedList.findIndex(item => {
+          const matchOwner = String(item.owner_id) === String(ownerId);
+          if (!matchOwner) return false;
+
+          const matchIsin = item.isin && newScheme.isin && item.isin.toUpperCase() === newScheme.isin.toUpperCase();
+          const matchFolio = item.folioNo && newScheme.folioNo && item.folioNo !== 'N/A' && newScheme.folioNo !== 'N/A' && item.folioNo.trim().toLowerCase() === newScheme.folioNo.trim().toLowerCase();
+          const matchName = (item.schemeName || item.fundName || '').trim().toLowerCase() === (newScheme.schemeName || newScheme.fundName || '').trim().toLowerCase();
+
+          return (matchIsin && matchFolio) || (matchFolio && matchName) || matchIsin || matchName;
+        });
+
+        if (existingIdx >= 0) {
+          // Replace with freshly parsed position while preserving custom DB ID and user notes
+          const prev = updatedList[existingIdx];
+          updatedList[existingIdx] = {
+            ...prev,
+            ...newScheme,
+            id: prev.id,
+            owner_id: ownerId
+          };
+          updatedCount++;
+        } else {
+          updatedList.unshift(newScheme);
+          insertedCount++;
+        }
+      });
+    } else {
+      // Append mode
+      updatedList = [...importedSchemes, ...updatedList];
+      insertedCount = importedSchemes.length;
+    }
+
+    DB.set('mf', updatedList);
+    setData(updatedList);
+
+    const totalMkt = importedSchemes.reduce((s, it) => s + (Number(it.marketValue) || 0), 0);
+    if (showToast) {
+      if (updatedCount > 0 && insertedCount > 0) {
+        showToast(`Updated ${updatedCount} and added ${insertedCount} Mutual Funds (${fmtCurr(totalMkt)}) for ${ownerName}!`, 'success');
+      } else if (updatedCount > 0) {
+        showToast(`Refreshed ${updatedCount} Mutual Funds (${fmtCurr(totalMkt)}) for ${ownerName}!`, 'success');
+      } else {
+        showToast(`Imported ${insertedCount} Mutual Funds (${fmtCurr(totalMkt)}) for ${ownerName}!`, 'success');
+      }
     }
   };
 
@@ -356,16 +476,8 @@ export default function MFSection({ owners = [], showToast }) {
     let weightedCagrSum = 0;
     let totalWeight = 0;
 
-    const capBreakdown = {
-      'Large Cap': 0,
-      'Mid Cap': 0,
-      'Small Cap': 0,
-      'Flexi Cap': 0,
-      'ELSS': 0,
-      'Debt / Hybrid': 0,
-      'Index Fund': 0
-    };
-
+    // STEP 7: Guarded Category Allocation
+    const capBreakdown = buildCategoryAllocation(data);
     const amcBreakdown = {};
 
     data.forEach(r => {
@@ -377,11 +489,6 @@ export default function MFSection({ owners = [], showToast }) {
       totalCost += cost;
       totalMarket += mkt;
       monthlySIP += sip;
-
-      // Cap category
-      const subType = r.fundSubType || 'Large Cap';
-      if (capBreakdown[subType] !== undefined) capBreakdown[subType] += mkt;
-      else capBreakdown['Large Cap'] += mkt;
 
       // AMC concentration
       amcBreakdown[amc] = (amcBreakdown[amc] || 0) + mkt;
@@ -421,13 +528,13 @@ export default function MFSection({ owners = [], showToast }) {
     const actualEquityPct = grandTotalAssets > 0 ? Number(((equityAssetsVal / grandTotalAssets) * 100).toFixed(1)) : 0;
 
     // Market Cap Allocations in %
-    const largeCapPct = totalMarket > 0 ? (capBreakdown['Large Cap'] / totalMarket) * 100 : 0;
-    const midCapPct = totalMarket > 0 ? (capBreakdown['Mid Cap'] / totalMarket) * 100 : 0;
-    const smallCapPct = totalMarket > 0 ? (capBreakdown['Small Cap'] / totalMarket) * 100 : 0;
-    const flexiCapPct = totalMarket > 0 ? (capBreakdown['Flexi Cap'] / totalMarket) * 100 : 0;
-    const elssPct = totalMarket > 0 ? (capBreakdown['ELSS'] / totalMarket) * 100 : 0;
-    const indexPct = totalMarket > 0 ? (capBreakdown['Index Fund'] / totalMarket) * 100 : 0;
-    const debtPct = totalMarket > 0 ? (capBreakdown['Debt / Hybrid'] / totalMarket) * 100 : 0;
+    const largeCapPct = totalMarket > 0 ? ((capBreakdown['Large Cap'] || 0) / totalMarket) * 100 : 0;
+    const midCapPct = totalMarket > 0 ? ((capBreakdown['Mid Cap'] || 0) / totalMarket) * 100 : 0;
+    const smallCapPct = totalMarket > 0 ? ((capBreakdown['Small Cap'] || 0) / totalMarket) * 100 : 0;
+    const flexiCapPct = totalMarket > 0 ? (((capBreakdown['Flexi Cap'] || 0) + (capBreakdown['Multi Cap'] || 0) + (capBreakdown['ELSS'] || 0)) / totalMarket) * 100 : 0;
+    const elssPct = totalMarket > 0 ? ((capBreakdown['ELSS'] || 0) / totalMarket) * 100 : 0;
+    const indexPct = totalMarket > 0 ? ((capBreakdown['Index'] || 0) / totalMarket) * 100 : 0;
+    const debtPct = totalMarket > 0 ? (((capBreakdown['Debt'] || 0) + (capBreakdown['Hybrid'] || 0)) / totalMarket) * 100 : 0;
 
     // AMC Concentration Check
     let topAMC = null;
@@ -511,12 +618,21 @@ export default function MFSection({ owners = [], showToast }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#002d1f] hover:bg-[#f1f4f0] cursor-pointer shadow-2xs transition-colors">
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import CAS / Excel
+              Import Holdings (Excel)
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
+
+            <button
+              type="button"
+              onClick={() => setShowCasModal(true)}
+              className="flex items-center gap-2 px-4 py-2 border border-[#004532]/30 bg-[#f0f8f4] text-[#004532] rounded-lg font-bold text-xs hover:bg-[#e2f3ea] transition-all cursor-pointer shadow-2xs"
+            >
+              <span className="material-symbols-outlined text-[18px]">lock</span>
+              Import CAS Statement (PDF)
+            </button>
 
             <button 
               type="button"
@@ -716,13 +832,9 @@ export default function MFSection({ owners = [], showToast }) {
                     className="bg-[#f8faf6] border border-[#bec9c2] px-3 py-2 rounded-xl text-xs font-bold outline-none text-[#191c1a] hover:bg-[#f0f3ef] transition-colors cursor-pointer"
                   >
                     <option value="ALL">All Categories</option>
-                    <option value="Large Cap">Large Cap</option>
-                    <option value="Mid Cap">Mid Cap</option>
-                    <option value="Small Cap">Small Cap</option>
-                    <option value="Flexi Cap">Flexi Cap</option>
-                    <option value="ELSS">ELSS</option>
-                    <option value="Index Fund">Index Fund</option>
-                    <option value="Debt / Hybrid">Debt / Hybrid</option>
+                    {ALL_MF_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
 
                   <select
@@ -1051,13 +1163,9 @@ export default function MFSection({ owners = [], showToast }) {
                     onChange={e => handleInputChange('fundSubType', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   >
-                    <option value="Large Cap">Large Cap</option>
-                    <option value="Mid Cap">Mid Cap</option>
-                    <option value="Small Cap">Small Cap</option>
-                    <option value="Flexi Cap">Flexi Cap</option>
-                    <option value="ELSS">ELSS</option>
-                    <option value="Index Fund">Index Fund</option>
-                    <option value="Debt / Hybrid">Debt / Hybrid</option>
+                    {ALL_MF_CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1272,6 +1380,15 @@ export default function MFSection({ owners = [], showToast }) {
         existingCount={pendingImport?.existingCount || 0}
         importedItems={pendingImport?.importedItems || []}
         owners={owners}
+      />
+
+      {/* Import CAS Statement PDF Modal */}
+      <ImportCASModal
+        isOpen={showCasModal}
+        onClose={() => setShowCasModal(false)}
+        owners={owners}
+        onImportComplete={handleCasImportComplete}
+        showToast={showToast}
       />
 
     </div>

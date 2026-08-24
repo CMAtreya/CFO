@@ -3,8 +3,27 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
-import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { validateImportFile, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
+import {
+  formatINR,
+  calculateLoanStatus,
+  isLoanActive,
+  calculateTotalSanctioned,
+  calculateActiveDebt,
+  calculateTotalActiveEMI,
+  calculateDebtToAssetRatio,
+  calculateDebtToIncomeRatio,
+  calculateLoanAmortization,
+  calculatePortfolioAmortization,
+  calculatePrepaymentImpact,
+  calculateRefinancingBenefit,
+  calculateRepaymentEfficiencyScore,
+  calculateInterestBurden,
+  validateLoanData,
+  calculateFamilyNetWorth,
+  getFamilyIncome
+} from '../utils/financeEngines';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -77,92 +96,9 @@ const INITIAL_BANK_BENCHMARKS = {
   ]
 };
 
-// Initial Sample Loans Dataset for Rock-Solid Persistence across Refreshes
-const INITIAL_LOANS_DATA = [
-  {
-    id: 'loan_1',
-    name: 'Home Loan — Bengaluru Residence',
-    lender: 'HDFC Bank',
-    loanType: 'Home Loan',
-    owner_id: 'owner_cm',
-    principal: 6000000,
-    outstanding: 4250000,
-    rate: 8.5,
-    emi: 52400,
-    dueDate: 5,
-    startDate: '2020-05-31',
-    endDate: '2035-05-31',
-    status: 'Active',
-    collateral: 'Residential Property Flat 4B',
-    notes: 'Section 24(b) Tax Deduction Active'
-  },
-  {
-    id: 'loan_2',
-    name: 'Car Loan — Honda City',
-    lender: 'ICICI Bank',
-    loanType: 'Car Loan',
-    owner_id: 'owner_cm',
-    principal: 800000,
-    outstanding: 320000,
-    rate: 9.2,
-    emi: 15800,
-    dueDate: 10,
-    startDate: '2021-02-28',
-    endDate: '2026-02-28',
-    status: 'Active',
-    collateral: 'Hypothecated Honda City',
-    notes: 'Closing near term'
-  },
-  {
-    id: 'loan_3',
-    name: 'Education Loan',
-    lender: 'SBI',
-    loanType: 'Education Loan',
-    owner_id: 'owner_cm',
-    principal: 1200000,
-    outstanding: 840000,
-    rate: 8.15,
-    emi: 13200,
-    dueDate: 15,
-    startDate: '2021-07-31',
-    endDate: '2028-07-31',
-    status: 'Active',
-    collateral: 'Personal Guarantee',
-    notes: 'Section 80E Full Interest Deduction'
-  },
-  {
-    id: 'loan_4',
-    name: 'Personal Loan',
-    lender: 'Bajaj Finance',
-    loanType: 'Personal Loan',
-    owner_id: 'owner_cm',
-    principal: 300000,
-    outstanding: 120000,
-    rate: 14.0,
-    emi: 9800,
-    dueDate: 1,
-    startDate: '2022-11-30',
-    endDate: '2025-11-30',
-    status: 'Active',
-    collateral: 'Unsecured',
-    notes: 'High rate loan prioritized for balance transfer'
-  }
-];
-
 // Standardized Currency Formatter
-const fmtCurr = (val, compact = false, decimals = 0) => {
-  const num = Number(val) || 0;
-  if (compact) {
-    if (Math.abs(num) >= 10000007) return `₹${(num / 10000000).toFixed(2)} Cr`;
-    if (Math.abs(num) >= 100005) return `₹${(num / 100000).toFixed(2)} L`;
-    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)} k`;
-  }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: decimals,
-    minimumFractionDigits: decimals
-  }).format(num);
+const fmtCurr = (val, compact = false) => {
+  return formatINR(val, compact);
 };
 
 // Utility for English Ordinal Date Suffixes (1st, 2nd, 3rd, 5th, 21st)
@@ -200,23 +136,19 @@ const parseRawNumber = (val) => {
   return Number(String(val).replace(/,/g, '')) || 0;
 };
 
-// Calculate monthly EMI given P, r (annual %), n (months)
-const calculatePMTEMI = (p, ratePct, nMonths) => {
-  if (!p || !ratePct || !nMonths) return 0;
-  const r = (ratePct / 100) / 12;
-  if (r <= 0) return Math.round(p / nMonths);
-  const emi = (p * r * Math.pow(1 + r, nMonths)) / (Math.pow(1 + r, nMonths) - 1);
-  return Math.round(emi);
-};
-
 export default function LoansSection({ owners = [], showToast }) {
   const [data, setData] = useState(() => {
     const existing = DB.get('loans');
-    if (existing && existing.length > 0) return existing;
-    DB.set('loans', INITIAL_LOANS_DATA);
-    return INITIAL_LOANS_DATA;
+    return Array.isArray(existing) ? existing : [];
   });
   const [pendingImport, setPendingImport] = useState(null);
+
+  useEffect(() => {
+    const existing = DB.get('loans');
+    if (Array.isArray(existing)) {
+      setData(existing);
+    }
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -243,14 +175,15 @@ export default function LoansSection({ owners = [], showToast }) {
 
   const { goBack: backFn } = useContext(SectionNavigationContext) || {};
 
-  const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
+  const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_1', name: 'John' };
   const primaryOwnerObj = primaryOwner;
 
   const defaultForm = {
     name: '',
     lender: '',
     loanType: 'Home Loan',
-    owner_id: owners[0]?.id || 'owner_cm',
+    owner_id: owners[0]?.id || 'owner_1',
+    sanctionedAmount: '',
     principal: '',
     outstanding: '',
     rate: '',
@@ -295,18 +228,20 @@ export default function LoansSection({ owners = [], showToast }) {
 
   const openEditForm = (item) => {
     setEditing(item);
+    const sanc = item.sanctionedAmount ?? item.sanctioned_amount ?? item.original_principal ?? item.principal ?? '';
     setForm({
-      name: item.name || '',
+      name: item.name || item.loanName || '',
       lender: item.lender || '',
-      loanType: item.loanType || 'Home Loan',
-      owner_id: item.owner_id || owners[0]?.id || '',
+      loanType: item.loanType || item.loan_type || 'Home Loan',
+      owner_id: item.owner_id || item.owner || owners[0]?.id || '',
+      sanctionedAmount: sanc ? formatIndianNumberStr(sanc) : '',
       principal: item.principal ? formatIndianNumberStr(item.principal) : '',
-      outstanding: item.outstanding ? formatIndianNumberStr(item.outstanding) : '',
-      rate: item.rate || '',
-      emi: item.emi ? formatIndianNumberStr(item.emi) : '',
-      dueDate: String(item.dueDate || 5),
-      startDate: item.startDate || today(),
-      endDate: item.endDate || '',
+      outstanding: item.outstanding !== undefined ? formatIndianNumberStr(item.outstanding) : '',
+      rate: item.rate ?? item.interest_rate ?? '',
+      emi: item.emi !== undefined ? formatIndianNumberStr(item.emi) : '',
+      dueDate: String(item.dueDate || item.emiDueDate || 5),
+      startDate: item.startDate || item.disbursement_date || today(),
+      endDate: item.endDate || item.maturity_date || '',
       collateral: item.collateral || '',
       notes: item.notes || '',
       status: item.status || 'Active'
@@ -316,25 +251,29 @@ export default function LoansSection({ owners = [], showToast }) {
 
   const handleInputChange = (field, rawVal) => {
     let val = rawVal;
-    if (field === 'principal' || field === 'outstanding' || field === 'emi') {
+    if (field === 'sanctionedAmount' || field === 'principal' || field === 'outstanding' || field === 'emi') {
       val = formatIndianNumberStr(rawVal);
     }
     setForm(prev => {
       const updated = { ...prev, [field]: val };
-      if (field === 'principal' && !prev.outstanding) {
-        updated.outstanding = val;
+      if (field === 'sanctionedAmount') {
+        updated.principal = val;
+        if (!prev.outstanding) {
+          updated.outstanding = val;
+        }
       }
       return updated;
     });
   };
 
   const handleSave = () => {
-    if (!form.name || !form.lender || !form.principal || !form.outstanding) {
+    if (!form.name || !form.lender || (!form.sanctionedAmount && !form.principal)) {
       if (showToast) showToast('Please fill all required fields (*)', 'error');
       return;
     }
 
-    const principal = parseRawNumber(form.principal);
+    const sanctionedAmount = parseRawNumber(form.sanctionedAmount || form.principal);
+    const principal = sanctionedAmount;
     const outstanding = parseRawNumber(form.outstanding);
     const rate = Number(form.rate) || 0;
     const emi = parseRawNumber(form.emi);
@@ -342,12 +281,23 @@ export default function LoansSection({ owners = [], showToast }) {
 
     const payload = {
       ...form,
+      sanctionedAmount,
+      sanctioned_amount: sanctionedAmount,
+      original_principal: principal,
       principal,
       outstanding,
+      current_outstanding: outstanding,
       rate,
+      interest_rate: rate,
       emi,
+      EMI: emi,
       dueDate
     };
+
+    const validation = validateLoanData(payload);
+    if (!validation.isValid) {
+      if (showToast) showToast(`Data Warning: ${validation.issues[0]}`, 'warning');
+    }
 
     let updatedList = [];
     if (editing) {
@@ -370,31 +320,6 @@ export default function LoansSection({ owners = [], showToast }) {
     if (showToast) showToast('Loan record deleted successfully', 'success');
   };
 
-  // Helper to parse Excel Maturity date string (e.g. "Jun-35", "Mar-26", "Dec-25") into clean YYYY-MM-DD
-  const formatExcelMaturityStr = (rawVal) => {
-    if (!rawVal) return '2030-12-31';
-    if (typeof rawVal === 'string' && rawVal.includes('-')) {
-      const parts = rawVal.split('-');
-      if (parts.length === 2) {
-        const mStr = parts[0].toLowerCase();
-        const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-        const mIdx = months.indexOf(mStr);
-        let yr = parts[1];
-        if (yr.length === 2) yr = Number(yr) > 50 ? `19${yr}` : `20${yr}`;
-        if (mIdx !== -1) {
-          const monthNum = mIdx + 1;
-          const lastDay = new Date(Number(yr), monthNum, 0).getDate();
-          const mmStr = String(monthNum).padStart(2, '0');
-          const ddStr = String(lastDay).padStart(2, '0');
-          return `${yr}-${mmStr}-${ddStr}`;
-        }
-      }
-    }
-    const d = new Date(rawVal);
-    if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
-    return String(rawVal);
-  };
-
   // Excel / CSV Importer Parser
   const handleImport = (e) => {
     const file = e.target.files?.[0];
@@ -403,8 +328,8 @@ export default function LoansSection({ owners = [], showToast }) {
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
-        const data = new Uint8Array(evt.target.result);
-        const wb = XLSX.read(data, { type: 'array', cellDates: true });
+        const dataBytes = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(dataBytes, { type: 'array', cellDates: true });
         const wsName = wb.SheetNames[0];
         const ws = wb.Sheets[wsName];
         const rows = extractSheetRows(ws);
@@ -418,7 +343,7 @@ export default function LoansSection({ owners = [], showToast }) {
           if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
-        const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_cm', name: 'CM' };
+        const primaryOwnerObj = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_1', name: 'John' };
 
         const imported = rows.map((r, index) => {
           const name = getImportRowVal(r, 'Loan Name', 'loans') || `Loan Account #${index + 1}`;
@@ -434,8 +359,9 @@ export default function LoansSection({ owners = [], showToast }) {
           else if (tLower.includes('business')) loanType = 'Business Loan';
           else if (tLower.includes('draft') || tLower.includes('over')) loanType = 'Overdraft';
 
-          const principal = parseRawNumber(getImportRowVal(r, 'Principal Amount', 'loans') || 0);
-          const outstanding = parseRawNumber(getImportRowVal(r, 'Outstanding Amount', 'loans') || principal);
+          const sanctionedAmount = parseRawNumber(getImportRowVal(r, 'Sanctioned Amount', 'loans') || getImportRowVal(r, 'Principal Amount', 'loans') || 0);
+          const principal = sanctionedAmount;
+          const outstanding = parseRawNumber(getImportRowVal(r, 'Outstanding Amount', 'loans') ?? sanctionedAmount);
           
           let rawRate = Number(String(getImportRowVal(r, 'Interest Rate', 'loans') || 0).replace(/[^0-9.]/g, '')) || 0;
           if (rawRate > 0 && rawRate < 1) rawRate = Number((rawRate * 100).toFixed(2));
@@ -447,11 +373,13 @@ export default function LoansSection({ owners = [], showToast }) {
           const endDateStr = parseExcelDate(rawMaturity, "");
 
           const ownerCode = getImportRowVal(r, 'Owner', 'loans');
-          let matchedOwnerId = primaryOwner.id;
+          let matchedOwnerId = primaryOwnerObj.id;
           if (ownerCode) {
             const found = owners.find(o => o.name?.toLowerCase().includes(String(ownerCode).toLowerCase()) || o.id === ownerCode);
             if (found) matchedOwnerId = found.id;
           }
+
+          const rawStatus = getImportRowVal(r, 'Status', 'loans') || (outstanding <= 0 ? 'Closed' : 'Active');
 
           return {
             id: `loan_${Date.now()}_${index}`,
@@ -459,14 +387,23 @@ export default function LoansSection({ owners = [], showToast }) {
             lender,
             loanType,
             owner_id: matchedOwnerId,
+            fileOwner: ownerCode || '',
+            ownerCode: ownerCode || '',
+            sanctionedAmount,
+            sanctioned_amount: sanctionedAmount,
+            original_principal: principal,
             principal,
             outstanding,
+            current_outstanding: outstanding,
             rate: rawRate,
+            interest_rate: rawRate,
             emi,
+            EMI: emi,
             dueDate,
             startDate: getImportRowVal(r, 'Start Date', 'loans') || today(),
             endDate: endDateStr,
-            status: getImportRowVal(r, 'Status', 'loans') || 'Active',
+            maturity_date: endDateStr,
+            status: rawStatus,
             collateral: getImportRowVal(r, 'Collateral', 'loans') || '',
             notes: getImportRowVal(r, 'Notes', 'loans') || ''
           };
@@ -493,19 +430,14 @@ export default function LoansSection({ owners = [], showToast }) {
 
   const handleConfirmImportAllocation = (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
     saveToDb(finalData);
     setPendingImport(null);
-    const totalDebt = allocatedItems.reduce((sum, item) => sum + (Number(item.outstanding) || Number(item.principal) || 0), 0);
+    const totalDebt = calculateActiveDebt(allocatedItems);
     if (showToast) showToast(`Allocated ${allocatedItems.length} Loans (₹${Math.round(totalDebt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
@@ -515,22 +447,30 @@ export default function LoansSection({ owners = [], showToast }) {
       if (showToast) showToast("No loan accounts to export", "info");
       return;
     }
-    const headers = ['Loan Name', 'Lender', 'Type', 'Owner', 'Principal (INR)', 'Outstanding (INR)', 'Interest Rate (%)', 'EMI (INR)', 'Due Date', 'Start Date', 'Maturity Date', 'Status'];
+    const headers = [
+      'Loan Name', 'Lender', 'Type', 'Owner',
+      'Sanctioned Amount (INR)', 'Outstanding Amount (INR)', 'Interest Rate (%)', 'Monthly EMI (INR)',
+      'Due Date', 'Start Date', 'Maturity Date', 'Status', 'Collateral', 'Notes'
+    ];
     const rows = data.map(r => {
-      const owner = owners.find(o => o.id === r.owner_id);
+      const owner = owners.find(o => o.id === r.owner_id || o.id === r.owner);
+      const sanc = r.sanctionedAmount ?? r.sanctioned_amount ?? r.original_principal ?? r.principal ?? 0;
+      const out = r.outstanding ?? r.current_outstanding ?? 0;
       return [
-        `"${r.name}"`,
-        `"${r.lender}"`,
-        `"${r.loanType}"`,
+        `"${r.name || r.loanName || ''}"`,
+        `"${r.lender || ''}"`,
+        `"${r.loanType || r.loan_type || ''}"`,
         `"${owner ? owner.name : 'Primary'}"`,
-        r.principal || 0,
-        r.outstanding || 0,
-        r.rate || 0,
-        r.emi || 0,
+        sanc,
+        out,
+        r.rate ?? r.interest_rate ?? 0,
+        r.emi ?? r.EMI ?? 0,
         r.dueDate || 5,
         `"${r.startDate || ''}"`,
-        `"${r.endDate || ''}"`,
-        `"${r.status || 'Active'}"`
+        `"${r.endDate || r.maturity_date || ''}"`,
+        `"${r.status || 'Active'}"`,
+        `"${r.collateral || ''}"`,
+        `"${r.notes || ''}"`
       ].join(',');
     });
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
@@ -544,114 +484,75 @@ export default function LoansSection({ owners = [], showToast }) {
     if (showToast) showToast("Loans report exported successfully!", "success");
   };
 
-  // Standardized Formulas & Summary Metrics Computation
+  // Standardized Dynamic Formulas & Summary Metrics Computation
   const summaryMetrics = useMemo(() => {
-    let totalPrincipal = 0;
-    let totalOutstanding = 0;
-    let totalEMI = 0;
-    let totalEstInterest = 0;
+    const dbGetter = DB.get.bind(DB);
+    const totalSanctioned = calculateTotalSanctioned(data);
+    const totalOutstanding = calculateActiveDebt(data);
+    const totalActiveEMI = calculateTotalActiveEMI(data);
+    const principalRepaid = Math.max(0, totalSanctioned - totalOutstanding);
+    const principalRepaymentPct = totalSanctioned > 0 ? (principalRepaid / totalSanctioned) * 100 : 0;
+    
+    const activeLoans = data.filter(l => isLoanActive(l));
+    const activeLoansCount = activeLoans.length;
+
+    // Portfolio Amortization Engine
+    const portfolioAmort = calculatePortfolioAmortization(data);
+    const totalEstInterest = portfolioAmort.totalRemainingInterest;
+
+    // Standardized Total Gross Asset Base Computation Across All Portfolio Modules
+    const netWorthData = calculateFamilyNetWorth(dbGetter);
+    const totalAssets = netWorthData.totalAssets;
+    
+    // Standardized Formula: (Total Outstanding Debt / Total Gross Assets) * 100
+    const debtToAssetRatio = calculateDebtToAssetRatio(totalOutstanding, totalAssets);
+
+    // Dynamic Monthly Family Income
+    const monthlyFamilyIncome = getFamilyIncome(dbGetter, 250000);
+    const debtToIncomePct = calculateDebtToIncomeRatio(totalActiveEMI, monthlyFamilyIncome);
+
+    // Track asset-backed loans using active outstanding balance
     let assetBackedOutstanding = 0;
+    activeLoans.forEach(l => {
+      const t = l.loanType || l.loan_type || '';
+      const col = (l.collateral || '').toLowerCase();
+      if (t === 'Home Loan' || t === 'Gold Loan' || t === 'Property Loan' || col.includes('property') || col.includes('house') || col.includes('flat') || col.includes('gold') || l.is_secured) {
+        assetBackedOutstanding += Number(l.current_outstanding ?? l.outstanding ?? 0);
+      }
+    });
+    const assetBackedConcentrationPct = totalOutstanding > 0 ? ((assetBackedOutstanding / totalOutstanding) * 100).toFixed(1) : "0.0";
 
-    const typeBreakdown = {
-      'Home Loan': 0,
-      'Car Loan': 0,
-      'Personal Loan': 0,
-      'Education Loan': 0,
-      'Gold Loan': 0,
-      'Business Loan': 0,
-      'Overdraft': 0
-    };
+    const highestRateLoan = activeLoans.length ? activeLoans.reduce((max, r) => (Number(r.rate ?? r.interest_rate ?? 0) > Number(max.rate ?? max.interest_rate ?? 0) ? r : max), activeLoans[0]) : null;
 
+    // Closing Near-Term (within 12 months)
     let closingThisYearCount = 0;
     let closingThisYearVal = 0;
     const todayObj = new Date();
-    const currentYear = todayObj.getFullYear();
+    const twelveMonthsMs = 365 * 24 * 60 * 60 * 1000;
 
-    data.forEach(r => {
-      const p = Number(r.principal) || 0;
-      const rate = Number(r.rate) || 0;
-      const t = r.loanType || 'Home Loan';
-
-      // FIX 5: Auto-check maturity date against today
-      let isMatured = false;
-      const endDateStr = r.endDate || r.maturityDate;
+    activeLoans.forEach(l => {
+      const endDateStr = l.endDate || l.maturity_date || l.maturityDate;
       if (endDateStr) {
         const endObj = new Date(endDateStr);
-        if (!isNaN(endObj.getTime()) && endObj < todayObj) {
-          isMatured = true;
-        }
-      }
-
-      if (r.status === 'Closed') isMatured = true;
-
-      const o = isMatured ? 0 : (Number(r.outstanding) || 0);
-      const emi = isMatured ? 0 : (Number(r.emi) || 0);
-
-      totalPrincipal += p;
-      totalOutstanding += o;
-      totalEMI += emi;
-
-      if (typeBreakdown[t] !== undefined) typeBreakdown[t] += o;
-      else typeBreakdown['Home Loan'] += o;
-
-      // FIX 6: Track asset-backed loans using active outstanding balance (matching Loan Allocation)
-      if (t === 'Home Loan' || t === 'Gold Loan' || t === 'Property Loan') {
-        assetBackedOutstanding += o;
-      }
-
-      // Reducing-Balance PMT Amortization Interest Calculation
-      if (!isMatured && o > 0) {
-        const monthlyRate = (rate / 100) / 12;
-        let remInterest = 0;
-
-        if (monthlyRate > 0 && emi > o * monthlyRate) {
-          const nMonths = Math.ceil(-Math.log(1 - (o * monthlyRate) / emi) / Math.log(1 + monthlyRate));
-          remInterest = Math.max(0, (nMonths * emi) - o);
-        } else if (monthlyRate > 0) {
-          remInterest = Math.round(o * (rate / 100) * 3);
-        }
-
-        totalEstInterest += remInterest;
-
-        // Check if maturing within 12 months (closing near term)
-        if (endDateStr) {
-          const endObj = new Date(endDateStr);
-          if (!isNaN(endObj.getTime())) {
-            const diffMs = endObj.getTime() - todayObj.getTime();
-            const twelveMonthsMs = 365 * 24 * 60 * 60 * 1000;
-            if (diffMs > 0 && diffMs <= twelveMonthsMs) {
-              closingThisYearCount += 1;
-              closingThisYearVal += o;
-            }
+        if (!isNaN(endObj.getTime())) {
+          const diffMs = endObj.getTime() - todayObj.getTime();
+          if (diffMs > 0 && diffMs <= twelveMonthsMs) {
+            closingThisYearCount += 1;
+            closingThisYearVal += Number(l.current_outstanding ?? l.outstanding ?? 0);
           }
         }
       }
     });
 
-    // Standardized Total Gross Asset Base Computation Across All 9 Portfolio Modules
-    const allSavings = (DB.get("savings") || []).reduce((s, a) => s + Number(a.balance || a.amount || 0), 0);
-    const allFD = (DB.get("fd") || []).reduce((s, a) => s + Number(a.principal || a.amount || a.depositAmount || 0), 0);
-    const allStocks = (DB.get("stocks") || []).reduce((s, a) => s + (Number(a.qty || 0) * Number(a.cmp || a.buyPrice || 0)) || Number(a.marketValue || a.currentValue || 0), 0);
-    const allMF = (DB.get("mf") || []).reduce((s, a) => s + Number(a.marketValue || a.investedValue || a.currentValue || 0), 0);
-    const allBonds = (DB.get("bonds") || []).reduce((s, a) => s + Number(a.valueAtMarket || a.investedValue || a.amount || a.principal || 0), 0);
-    const allCommodities = (DB.get("commodities") || []).reduce((s, a) => s + Number(a.amount || a.currentValue || a.totalValue || 0), 0);
-    const allProperty = (DB.get("property") || []).reduce((s, a) => s + Number(a.marketValue || a.purchasePrice || a.currentVal || 0), 0);
-    const allRetirals = (DB.get("retirals") || []).reduce((s, a) => s + Number(a.currentAmount || a.accumulatedAmount || a.balance || 0), 0);
-    const allPMS = (DB.get("pms") || []).reduce((s, a) => s + Number(a.currentAmount || a.portfolioValue || a.investedValue || 0), 0);
-
-    const totalAssets = allSavings + allFD + allStocks + allMF + allBonds + allCommodities + allProperty + allRetirals + allPMS;
-    
-    // Standardized Formula: (Total Outstanding Debt / Total Gross Assets) * 100
-    const debtToAssetRatio = totalAssets > 0 ? ((totalOutstanding / totalAssets) * 100).toFixed(1) : "0.0";
-
-    const highestRateLoan = data.length ? data.reduce((max, r) => (Number(r.rate) > Number(max.rate) ? r : max), data[0]) : null;
-
-    // FIX 6: Asset-Backed Concentration Ratio using Outstanding Balance Base
-    const assetBackedConcentrationPct = totalOutstanding > 0 ? ((assetBackedOutstanding / totalOutstanding) * 100).toFixed(1) : "0.0";
-
-    // Single Stored Monthly Family Income Benchmark = ₹2,50,000
-    const monthlyFamilyIncome = 250000;
-    const debtToIncomePct = Number(((totalEMI / monthlyFamilyIncome) * 100).toFixed(1));
+    const interestBurden = calculateInterestBurden(totalEstInterest, totalOutstanding);
+    const repaymentEfficiencyScore = calculateRepaymentEfficiencyScore({
+      totalSanctioned,
+      totalOutstanding,
+      totalEMI: totalActiveEMI,
+      monthlyIncome: monthlyFamilyIncome,
+      assetBackedConcentrationPct: Number(assetBackedConcentrationPct),
+      totalEstInterest
+    });
 
     let debtHealthStatus = 'Healthy';
     let debtHealthBadgeClass = 'bg-[#1b6b51]/15 text-[#1b6b51]';
@@ -664,28 +565,52 @@ export default function LoansSection({ owners = [], showToast }) {
       debtHealthBadgeClass = 'bg-amber-100 text-[#725c00]';
     }
 
+    // Category Breakdown based ONLY on active loans
+    const typeBreakdown = {
+      'Home Loan': 0,
+      'Car Loan': 0,
+      'Personal Loan': 0,
+      'Education Loan': 0,
+      'Gold Loan': 0,
+      'Business Loan': 0,
+      'Overdraft': 0
+    };
+    activeLoans.forEach(l => {
+      const t = l.loanType || l.loan_type || 'Home Loan';
+      const o = Number(l.current_outstanding ?? l.outstanding ?? 0);
+      if (typeBreakdown[t] !== undefined) typeBreakdown[t] += o;
+      else typeBreakdown['Home Loan'] += o;
+    });
+
     return {
-      totalPrincipal,
+      totalSanctioned,
       totalOutstanding,
-      totalEMI,
+      principalRepaid,
+      principalRepaymentPct: principalRepaymentPct.toFixed(1),
+      activeLoansCount,
+      totalEMI: totalActiveEMI,
       totalEstInterest,
       typeBreakdown,
-      debtToAssetRatio,
-      closingThisYearCount,
-      closingThisYearVal,
+      debtToAssetRatio: debtToAssetRatio.toFixed(1),
+      debtToIncomePct: Number(debtToIncomePct.toFixed(1)),
+      monthlyFamilyIncome,
       totalAssets,
       highestRateLoan,
       assetBackedConcentrationPct,
-      debtToIncomePct,
-      monthlyFamilyIncome,
+      closingThisYearCount,
+      closingThisYearVal,
       debtHealthStatus,
-      debtHealthBadgeClass
+      debtHealthBadgeClass,
+      portfolioAmort,
+      interestBurden,
+      repaymentEfficiencyScore
     };
   }, [data]);
 
   // AI Refinance & Bank Rate Switcher Calculation Engine
   const refinanceOpportunity = useMemo(() => {
-    if (!data.length) return null;
+    const activeLoans = data.filter(l => isLoanActive(l));
+    if (!activeLoans.length) return null;
 
     let bestSavingLoan = null;
     let maxInterestSavings = 0;
@@ -693,34 +618,23 @@ export default function LoansSection({ owners = [], showToast }) {
     let bestNewRate = 0;
     let monthlyEMISavings = 0;
 
-    data.forEach(loan => {
-      const type = loan.loanType || 'Home Loan';
+    activeLoans.forEach(loan => {
+      const type = loan.loanType || loan.loan_type || 'Home Loan';
       const benchmarks = bankBenchmarks[type] || bankBenchmarks['Home Loan'];
-      const userRate = Number(loan.rate) || 0;
-      const outstanding = Number(loan.outstanding) || 0;
-      const currentEMI = Number(loan.emi) || 0;
+      const userRate = Number(loan.rate ?? loan.interest_rate ?? 0);
+      const outstanding = Number(loan.current_outstanding ?? loan.outstanding ?? 0);
 
       if (userRate <= 0 || outstanding <= 0) return;
 
       benchmarks.forEach(bench => {
         if (bench.rate < userRate) {
-          const monthlyRate = (userRate / 100) / 12;
-          let remMonths = 120;
-          if (monthlyRate > 0 && currentEMI > outstanding * monthlyRate) {
-            remMonths = Math.ceil(-Math.log(1 - (outstanding * monthlyRate) / currentEMI) / Math.log(1 + monthlyRate));
-          }
-
-          const newEMI = calculatePMTEMI(outstanding, bench.rate, remMonths);
-          const currentTotalPayable = remMonths * currentEMI;
-          const newTotalPayable = remMonths * newEMI;
-          const lifetimeSavings = Math.max(0, currentTotalPayable - newTotalPayable);
-
-          if (lifetimeSavings > maxInterestSavings) {
-            maxInterestSavings = lifetimeSavings;
+          const benefit = calculateRefinancingBenefit(loan, bench.rate, bench.processingFee);
+          if (benefit && benefit.isEconomical && benefit.totalInterestSaving > maxInterestSavings) {
+            maxInterestSavings = benefit.totalInterestSaving;
             bestSavingLoan = loan;
             bestTargetBank = bench;
             bestNewRate = bench.rate;
-            monthlyEMISavings = Math.max(0, currentEMI - newEMI);
+            monthlyEMISavings = benefit.monthlySaving;
           }
         }
       });
@@ -737,27 +651,24 @@ export default function LoansSection({ owners = [], showToast }) {
     };
   }, [data, bankBenchmarks]);
 
-  // Family Member Ownership Distribution (FIX 3: Recalculates dynamically using active outstanding total)
+  // Family Member Ownership Distribution (Calculated dynamically using active outstanding total)
   const ownerBreakdown = useMemo(() => {
     const totals = {};
     const emiTotals = {};
-    const todayObj = new Date();
+    const sancTotals = {};
+    const activeLoansCountByOwner = {};
 
     data.forEach(r => {
-      let isMatured = false;
-      const endDateStr = r.endDate || r.maturityDate;
-      if (endDateStr) {
-        const endObj = new Date(endDateStr);
-        if (!isNaN(endObj.getTime()) && endObj < todayObj) {
-          isMatured = true;
-        }
-      }
-      if (r.status === 'Closed') isMatured = true;
+      const ownerId = r.owner_id || r.owner || owners[0]?.id || 'owner_1';
+      const sanc = Number(r.sanctionedAmount ?? r.sanctioned_amount ?? r.principal ?? 0);
+      sancTotals[ownerId] = (sancTotals[ownerId] || 0) + sanc;
 
-      if (!isMatured) {
-        const ownerId = r.owner_id || owners[0]?.id || 'owner_cm';
-        totals[ownerId] = (totals[ownerId] || 0) + (Number(r.outstanding) || 0);
-        emiTotals[ownerId] = (emiTotals[ownerId] || 0) + (Number(r.emi) || 0);
+      if (isLoanActive(r)) {
+        const out = Number(r.current_outstanding ?? r.outstanding ?? 0);
+        const emi = Number(r.EMI ?? r.emi ?? 0);
+        totals[ownerId] = (totals[ownerId] || 0) + out;
+        emiTotals[ownerId] = (emiTotals[ownerId] || 0) + emi;
+        activeLoansCountByOwner[ownerId] = (activeLoansCountByOwner[ownerId] || 0) + 1;
       }
     });
 
@@ -766,13 +677,15 @@ export default function LoansSection({ owners = [], showToast }) {
     return owners.map(owner => {
       const amt = totals[owner.id] || 0;
       const emiAmt = emiTotals[owner.id] || 0;
-      const pct = (amt / grandTotal) * 100;
+      const sancAmt = sancTotals[owner.id] || 0;
+      const count = activeLoansCountByOwner[owner.id] || 0;
+      const pct = summaryMetrics.totalOutstanding > 0 ? (amt / grandTotal) * 100 : 0;
       const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
-      return { owner, initials, amt, emiAmt, pct: pct.toFixed(1) };
+      return { owner, initials, amt, sancAmt, emiAmt, count, pct: pct.toFixed(1) };
     }).sort((a, b) => b.amt - a.amt);
   }, [data, owners, summaryMetrics.totalOutstanding]);
 
-  // Dynamic SVG Donut Slices
+  // Dynamic SVG Donut Slices based ONLY on active loan allocation
   const donutSlices = useMemo(() => {
     const total = Object.values(summaryMetrics.typeBreakdown).reduce((s, v) => s + v, 0) || 1;
     let accumulatedAngle = 0;
@@ -799,37 +712,29 @@ export default function LoansSection({ owners = [], showToast }) {
   // Filtered Loans Table
   const filteredLoans = useMemo(() => {
     return data.filter(r => {
-      const matchSearch = r.name?.toLowerCase().includes(search.toLowerCase()) ||
-        r.lender?.toLowerCase().includes(search.toLowerCase()) ||
-        r.loanType?.toLowerCase().includes(search.toLowerCase());
+      const matchSearch = (r.name || r.loanName || '').toLowerCase().includes(search.toLowerCase()) ||
+        (r.lender || '').toLowerCase().includes(search.toLowerCase()) ||
+        (r.loanType || r.loan_type || '').toLowerCase().includes(search.toLowerCase());
 
-      const matchType = filterType === 'ALL' || r.loanType === filterType;
-      const matchOwner = filterOwner === 'ALL' || r.owner_id === filterOwner;
-      const matchStatus = filterStatus === 'ALL' || r.status === filterStatus;
+      const matchType = filterType === 'ALL' || (r.loanType || r.loan_type) === filterType;
+      const matchOwner = filterOwner === 'ALL' || (r.owner_id || r.owner) === filterOwner;
+      
+      const st = calculateLoanStatus(r);
+      let matchStatus = true;
+      if (filterStatus !== 'ALL') {
+        matchStatus = st.toLowerCase() === filterStatus.toLowerCase();
+      }
 
       return matchSearch && matchType && matchOwner && matchStatus;
     });
   }, [data, search, filterType, filterOwner, filterStatus]);
 
-  // Prepayment Impact Calculation
+  // Prepayment Impact Calculation using full amortization engine
   const prepaymentImpact = useMemo(() => {
-    const extraEMI = summaryMetrics.totalEMI;
-    const extraEMIMonthsSaved = extraEMI > 0 ? Math.min(36, Math.round(data.length * 8)) : 0;
-    const extraEMIInterestSaved = Math.round(summaryMetrics.totalEstInterest * 0.12);
+    return calculatePrepaymentImpact(data, customPrepayAmount);
+  }, [data, customPrepayAmount]);
 
-    const customVal = Number(customPrepayAmount) || 100000;
-    const lumpMonthsSaved = Math.min(60, Math.round((customVal / (summaryMetrics.totalOutstanding || 1)) * 120));
-    const lumpInterestSaved = Math.round(customVal * 0.45);
-
-    return {
-      extraEMIMonthsSaved,
-      extraEMIInterestSaved,
-      lumpMonthsSaved,
-      lumpInterestSaved
-    };
-  }, [summaryMetrics, customPrepayAmount, data.length]);
-
-  // Dynamic Hover & Scrolling Popover Handler with getBoundingClientRect & Grace Period
+  // Dynamic Hover & Scrolling Popover Handler with getBoundingClientRect
   const handleCalendarMonthHover = (e, monthName, emiItems) => {
     if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
 
@@ -837,7 +742,6 @@ export default function LoansSection({ owners = [], showToast }) {
     const popupWidth = 310;
     const popupHeight = 250;
     const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
 
     let left = rect.left + (rect.width / 2) - (popupWidth / 2);
     if (left < 16) left = 16;
@@ -878,18 +782,15 @@ export default function LoansSection({ owners = [], showToast }) {
     }, 200);
   };
 
-  // Close calendar popup on outside click, scroll, or Escape key
   useEffect(() => {
     const handleOutsideClick = (evt) => {
       if (activeCalendarPopup && !evt.target.closest('.calendar-popup-container')) {
         setActiveCalendarPopup(null);
       }
     };
-
     const handleScroll = () => {
       if (activeCalendarPopup) setActiveCalendarPopup(null);
     };
-
     const handleKeyDown = (evt) => {
       if (evt.key === 'Escape') setActiveCalendarPopup(null);
     };
@@ -905,10 +806,10 @@ export default function LoansSection({ owners = [], showToast }) {
     };
   }, [activeCalendarPopup]);
 
-  // Selected Loan for Refinance Comparison Modal
   const activeCompareLoan = useMemo(() => {
-    if (!data.length) return null;
-    return data.find(l => l.id === selectedCompareLoanId) || data[0];
+    const activeLoans = data.filter(l => isLoanActive(l));
+    if (!activeLoans.length) return null;
+    return activeLoans.find(l => l.id === selectedCompareLoanId) || activeLoans[0];
   }, [data, selectedCompareLoanId]);
 
   return (
@@ -920,7 +821,7 @@ export default function LoansSection({ owners = [], showToast }) {
           <div>
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Loans &amp; Liabilities</h1>
             <p className="text-sm text-[#404944] mt-1">
-              Track outstanding debt, EMI schedules, interest burden, and debt-free timelines across the family.
+              Track sanctioned principal, active outstanding debt, EMI schedules, interest burden, and debt-free timelines.
             </p>
           </div>
 
@@ -928,7 +829,8 @@ export default function LoansSection({ owners = [], showToast }) {
             <button 
               type="button"
               onClick={() => {
-                if (data.length) setSelectedCompareLoanId(data[0].id);
+                const activeLoans = data.filter(l => isLoanActive(l));
+                if (activeLoans.length) setSelectedCompareLoanId(activeLoans[0].id);
                 setShowCompareModal(true);
               }}
               className="flex items-center gap-2 px-4 py-2 bg-[#1b6b51] text-white rounded-lg font-bold text-xs hover:bg-[#14533e] transition-all cursor-pointer border-none shadow-xs"
@@ -985,89 +887,105 @@ export default function LoansSection({ owners = [], showToast }) {
           </button>
         </div>
 
-        {/* 5-KPI Metric Grid */}
+        {/* 5-KPI Metric Grid (Section 32) */}
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 mb-8">
           
           {/* KPI 1: TOTAL OUTSTANDING DEBT */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL OUTSTANDING DEBT</p>
-            <div className="flex flex-col mt-2">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL OUTSTANDING DEBT</p>
               <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
                 {fmtCurr(summaryMetrics.totalOutstanding, true)}
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">
-                Original Principal: {fmtCurr(summaryMetrics.totalPrincipal, true)}
-              </p>
             </div>
-            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#ba1a1a]" style={{ width: `${Math.min(100, Math.max(0, (summaryMetrics.totalOutstanding / (summaryMetrics.totalPrincipal || 1)) * 100))}%` }}></div>
+            <div className="mt-2">
+              <div className="flex justify-between items-center text-[10px] text-[#404944] mb-1">
+                <span>Sanctioned: <strong>{fmtCurr(summaryMetrics.totalSanctioned, true)}</strong></span>
+                <span className="text-[#1b6b51] font-bold">Repaid: {fmtCurr(summaryMetrics.principalRepaid, true)} ({summaryMetrics.principalRepaymentPct}%)</span>
+              </div>
+              <div className="h-1.5 w-full bg-[#ecefeb] rounded-full overflow-hidden flex">
+                <div className="h-full bg-[#1b6b51]" style={{ width: `${Math.min(100, Math.max(0, Number(summaryMetrics.principalRepaymentPct)))}%` }} title="Principal Repaid"></div>
+                <div className="h-full bg-[#ba1a1a]" style={{ width: `${Math.min(100, Math.max(0, 100 - Number(summaryMetrics.principalRepaymentPct)))}%` }} title="Outstanding Debt"></div>
+              </div>
             </div>
           </div>
 
-          {/* KPI 2: TOTAL EMI BURDEN */}
+          {/* KPI 2: TOTAL ACTIVE EMI BURDEN */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL EMI BURDEN</p>
-            <div className="flex flex-col mt-2">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">TOTAL ACTIVE EMI</p>
               <h3 className="text-2xl font-black text-[#002d1f] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
                 {fmtCurr(summaryMetrics.totalEMI)} / mo
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">
-                Across {data.length} Active Loans
-              </p>
             </div>
-            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#002d1f]" style={{ width: '100%' }}></div>
+            <div className="mt-2">
+              <p className="text-[#404944] text-[10px]">
+                Across <strong>{summaryMetrics.activeLoansCount} Active Loans</strong>
+              </p>
+              <div className="mt-1.5 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+                <div className="h-full bg-[#002d1f]" style={{ width: summaryMetrics.activeLoansCount > 0 ? '100%' : '0%' }}></div>
+              </div>
             </div>
           </div>
 
-          {/* KPI 3: TOTAL INTEREST PAYABLE */}
+          {/* KPI 3: TOTAL ESTIMATED REMAINING INTEREST */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">EST. INTEREST PAYABLE</p>
-            <div className="flex flex-col mt-2">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">EST. REMAINING INTEREST</p>
               <h3 className="text-2xl font-black text-[#725c00] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
                 {fmtCurr(summaryMetrics.totalEstInterest, true)}
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">Remaining Tenure Interest</p>
             </div>
-            <div className="mt-4 flex items-center gap-1 text-[10px] font-bold text-[#725c00]">
-              <span className="material-symbols-outlined text-[14px]">trending_up</span>
-              <span>Compounding Impact</span>
+            <div className="mt-2">
+              <div className="flex items-center gap-1 text-[10px] font-bold text-[#725c00]">
+                <span className="material-symbols-outlined text-[14px]">calculate</span>
+                <span>Amortized Reducing Balance</span>
+              </div>
+              <div className="mt-1.5 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+                <div className="h-full bg-[#725c00]" style={{ width: '100%' }}></div>
+              </div>
             </div>
           </div>
 
           {/* KPI 4: DEBT-TO-ASSET RATIO */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">DEBT-TO-ASSET RATIO</p>
-            <div className="flex flex-col mt-2">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">DEBT-TO-ASSET RATIO</p>
               <h3 className="text-2xl font-black text-[#191c1a] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
                 {summaryMetrics.debtToAssetRatio}%
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">Of Net Asset Base</p>
             </div>
-            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#1b6b51]" style={{ width: `${Math.min(100, Number(summaryMetrics.debtToAssetRatio))}%` }}></div>
+            <div className="mt-2">
+              <p className="text-[#404944] text-[10px]">
+                {summaryMetrics.debtToAssetRatio}% of Total Assets
+              </p>
+              <div className="mt-1.5 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+                <div className="h-full bg-[#1b6b51]" style={{ width: `${Math.min(100, Number(summaryMetrics.debtToAssetRatio))}%` }}></div>
+              </div>
             </div>
           </div>
 
           {/* KPI 5: LOANS CLOSING THIS YEAR */}
           <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[120px] group">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">CLOSING NEAR-TERM</p>
-            <div className="flex flex-col mt-2">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">CLOSING NEAR-TERM</p>
               <h3 className="text-2xl font-black text-[#1b6b51] tracking-tight group-hover:scale-105 transition-transform duration-200 origin-left">
                 {summaryMetrics.closingThisYearCount} Loans
               </h3>
-              <p className="text-[#404944] text-[10px] mt-2">
+            </div>
+            <div className="mt-2">
+              <p className="text-[#404944] text-[10px]">
                 Valued at {fmtCurr(summaryMetrics.closingThisYearVal, true)}
               </p>
-            </div>
-            <div className="mt-4 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
-              <div className="h-full bg-[#1b6b51]" style={{ width: summaryMetrics.closingThisYearCount > 0 ? '100%' : '0%' }}></div>
+              <div className="mt-1.5 h-1 w-full bg-[#ecefeb] rounded-full overflow-hidden">
+                <div className="h-full bg-[#1b6b51]" style={{ width: summaryMetrics.closingThisYearCount > 0 ? '100%' : '0%' }}></div>
+              </div>
             </div>
           </div>
 
         </div>
 
-        {/* PMS-STYLE DARK EMERALD AI LOAN INTELLIGENCE HUB */}
+        {/* AI LOAN & LIABILITY INTELLIGENCE HUB (Section 33) */}
         <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md mb-8 border border-[#004532]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-[#b3efd4]/20 pb-3">
             <div className="flex items-center gap-3 text-[#b3efd4]">
@@ -1077,7 +995,7 @@ export default function LoansSection({ owners = [], showToast }) {
             <div className="flex items-center gap-2 bg-[#004532] px-3 py-1 rounded-full border border-[#b3efd4]/30 w-fit">
               <span className="material-symbols-outlined text-xs text-[#b3efd4]">shield</span>
               <span className="text-[11px] font-bold text-[#b3efd4] tracking-wide">
-                Debt Ratio: {summaryMetrics.debtToAssetRatio}% of Net Assets • Health Score: {summaryMetrics.debtHealthStatus}
+                Debt Ratio: {summaryMetrics.debtToAssetRatio}% of Total Assets • Health: {summaryMetrics.debtHealthStatus}
               </span>
             </div>
           </div>
@@ -1086,7 +1004,7 @@ export default function LoansSection({ owners = [], showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">account_balance</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Debt Burden &amp; EMI Capacity:</strong> Your monthly EMI cashflow is <strong>{fmtCurr(summaryMetrics.totalEMI)} / mo</strong> across {data.length} active loans. Outstanding debt stands at <strong>{fmtCurr(summaryMetrics.totalOutstanding, true)}</strong> ({summaryMetrics.debtToAssetRatio}% of total net assets).
+                <strong>Debt Portfolio Overview:</strong> Total Sanctioned Amount stands at <strong>{fmtCurr(summaryMetrics.totalSanctioned, true)}</strong> with <strong>{fmtCurr(summaryMetrics.principalRepaid, true)}</strong> ({summaryMetrics.principalRepaymentPct}%) principal repaid. Current Active Outstanding Debt is <strong>{fmtCurr(summaryMetrics.totalOutstanding, true)}</strong> across <strong>{summaryMetrics.activeLoansCount} active loans</strong>, generating a monthly EMI cashflow of <strong>{fmtCurr(summaryMetrics.totalEMI)} / mo</strong> ({summaryMetrics.debtToIncomePct}% of monthly income).
               </p>
             </li>
 
@@ -1094,7 +1012,7 @@ export default function LoansSection({ owners = [], showToast }) {
               <li className="flex items-start gap-3">
                 <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">priority_high</span>
                 <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                  <strong>Highest Interest Rate Flag:</strong> Prioritize early prepayment on <strong>{summaryMetrics.highestRateLoan.name}</strong> ({summaryMetrics.highestRateLoan.lender}) compounding at <strong>{summaryMetrics.highestRateLoan.rate}% p.a.</strong> Prepaying this loan first reduces overall interest outflow significantly.
+                  <strong>Highest Interest Loan Opportunity:</strong> Prioritize accelerated prepayment on <strong>{summaryMetrics.highestRateLoan.name || summaryMetrics.highestRateLoan.loanName}</strong> ({summaryMetrics.highestRateLoan.lender}) compounding at <strong>{(Number(summaryMetrics.highestRateLoan.rate ?? summaryMetrics.highestRateLoan.interest_rate ?? 0)).toFixed(2)}% p.a.</strong> Prepaying this loan first reduces interest burden dramatically.
                 </p>
               </li>
             )}
@@ -1102,7 +1020,7 @@ export default function LoansSection({ owners = [], showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">receipt_long</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Tax Benefit Eligibility:</strong> Ensure Section 24(b) deduction claims up to ₹2,00,000/yr for Home Loan interest, and Section 80E full interest tax benefit for Education Loans.
+                <strong>Tax Benefit Eligibility:</strong> Eligible for Section 24(b) deduction claims up to ₹2,00,000/yr for Home Loan interest, and Section 80E full interest tax deductions for Education Loans under the Old Tax Regime.
               </p>
             </li>
           </ul>
@@ -1123,7 +1041,7 @@ export default function LoansSection({ owners = [], showToast }) {
                       </span>
                     </div>
                     <p className="opacity-90 text-xs text-[#eff1ee] m-0 mt-1">
-                      Switch <strong>{refinanceOpportunity.loan.name}</strong> ({refinanceOpportunity.loan.lender} @ {refinanceOpportunity.loan.rate}%) to <strong>{refinanceOpportunity.targetBank.bank} @ {refinanceOpportunity.bestNewRate}% p.a.</strong> to lower monthly EMI by <strong>{fmtCurr(refinanceOpportunity.monthlyEMISavings)}/mo</strong> and save <strong>{fmtCurr(refinanceOpportunity.maxInterestSavings, true)}</strong> in remaining interest!
+                      Switch <strong>{refinanceOpportunity.loan.name || refinanceOpportunity.loan.loanName}</strong> ({refinanceOpportunity.loan.lender} @ {refinanceOpportunity.loan.rate ?? refinanceOpportunity.loan.interest_rate}%) to <strong>{refinanceOpportunity.targetBank.bank} @ {refinanceOpportunity.bestNewRate}% p.a.</strong> to lower monthly EMI by <strong>{fmtCurr(refinanceOpportunity.monthlyEMISavings)}/mo</strong> and save <strong>{fmtCurr(refinanceOpportunity.maxInterestSavings, true)}</strong> in remaining interest!
                     </p>
                   </div>
                 </div>
@@ -1149,10 +1067,10 @@ export default function LoansSection({ owners = [], showToast }) {
               <span className="material-symbols-outlined text-[#b3efd4]">lightbulb</span>
               <div>
                 <h4 className="uppercase tracking-wider mb-1 text-[#b3efd4] text-xs font-black">
-                  Prepayment &amp; Acceleration Recommendation
+                  Prepayment &amp; Acceleration Strategy
                 </h4>
                 <p className="opacity-90 text-xs text-[#eff1ee] m-0">
-                  Paying <strong>1 extra EMI per year</strong> (or {fmtCurr(summaryMetrics.totalEMI, true)}) will reduce total loan tenure by up to <strong>{prepaymentImpact.extraEMIMonthsSaved} months</strong> and save an estimated <strong>{fmtCurr(prepaymentImpact.extraEMIInterestSaved, true)}</strong> in interest payments.
+                  Paying <strong>1 extra EMI per year</strong> (or {fmtCurr(summaryMetrics.totalEMI, true)}) will reduce total portfolio loan tenure by up to <strong>{prepaymentImpact.extraEMIMonthsSaved} months</strong> and save an estimated <strong>{fmtCurr(prepaymentImpact.extraEMIInterestSaved, true)}</strong> in remaining interest payments.
                 </p>
               </div>
             </div>
@@ -1166,7 +1084,7 @@ export default function LoansSection({ owners = [], showToast }) {
           {/* LEFT COLUMN — Loan Allocation, Loan Directory, EMI Calendar & Prepayment Analysis */}
           <div className="space-y-6 min-w-0">
             
-            {/* Card 1: Loan Allocation Intelligence */}
+            {/* Card 1: Loan Allocation Intelligence (Section 16) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-md transition-all duration-300 space-y-4">
               <div className="flex items-center justify-between border-b border-[#e1e3e0] pb-3">
                 <div>
@@ -1174,10 +1092,10 @@ export default function LoansSection({ owners = [], showToast }) {
                     <span className="material-symbols-outlined text-[#002d1f] text-xl">pie_chart</span>
                     Loan Allocation
                   </h3>
-                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Institutional category breakdown of active debt liabilities.</p>
+                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Institutional category breakdown based on active outstanding liabilities.</p>
                 </div>
                 <span className="px-2.5 py-1 bg-[#002d1f]/10 text-[#002d1f] rounded-full text-xs font-bold">
-                  {donutSlices.length} Loan Categories
+                  {donutSlices.length} Active Categories
                 </span>
               </div>
 
@@ -1205,7 +1123,7 @@ export default function LoansSection({ owners = [], showToast }) {
                     })}
                   </svg>
                   <div className="absolute flex flex-col items-center justify-center text-center">
-                    <span className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider">Total Debt</span>
+                    <span className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider">Active Debt</span>
                     <span className="text-sm font-black text-[#ba1a1a]">{fmtCurr(summaryMetrics.totalOutstanding, true)}</span>
                   </div>
                 </div>
@@ -1224,11 +1142,16 @@ export default function LoansSection({ owners = [], showToast }) {
                       </div>
                     </div>
                   ))}
+                  {donutSlices.length === 0 && (
+                    <div className="text-center py-6 text-gray-400 italic text-xs">
+                      No active debt liabilities
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Card 2: LOAN HOLDINGS TABLE (Same Width as Loan Allocation) */}
+            {/* Card 2: LOAN HOLDINGS DIRECTORY (Section 3) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-md transition-all duration-300 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e1e3e0]">
                 <div>
@@ -1236,7 +1159,7 @@ export default function LoansSection({ owners = [], showToast }) {
                     <span className="material-symbols-outlined text-[#002d1f] text-xl">account_balance_wallet</span>
                     Loan Holdings Directory
                   </h3>
-                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Detailed active loan accounts, interest rates, EMIs, and maturity dates.</p>
+                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Sanctioned amounts, outstanding balances, rates, EMIs, and maturity dates.</p>
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap shrink-0">
@@ -1285,6 +1208,7 @@ export default function LoansSection({ owners = [], showToast }) {
                     <option value="ALL">All Status</option>
                     <option value="Active">Active</option>
                     <option value="Closed">Closed</option>
+                    <option value="Matured">Matured</option>
                     <option value="Overdue">Overdue</option>
                   </select>
                 </div>
@@ -1295,11 +1219,12 @@ export default function LoansSection({ owners = [], showToast }) {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-[#f8faf6] shadow-xs">
                     <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#5c6460] font-extrabold uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[24%]">Loan Name &amp; Lender</th>
-                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[13%]">Loan Type</th>
-                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[12%]">Owner</th>
-                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[16%]">Principal &amp; Outstanding</th>
-                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[14%]">EMI &amp; Rate</th>
+                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[20%]">Loan Name &amp; Lender</th>
+                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[12%]">Loan Type</th>
+                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[11%]">Owner</th>
+                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[13%]">Sanctioned</th>
+                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[13%]">Outstanding</th>
+                      <th className="py-3 px-3.5 bg-[#f8faf6] w-[13%]">EMI &amp; Rate</th>
                       <th className="py-3 px-3.5 bg-[#f8faf6] w-[11%]">Due Date &amp; Maturity</th>
                       <th className="py-3 px-3.5 bg-[#f8faf6] w-[7%]">Status</th>
                       <th className="py-3 px-3.5 text-right bg-[#f8faf6] w-[5%]">Actions</th>
@@ -1307,24 +1232,15 @@ export default function LoansSection({ owners = [], showToast }) {
                   </thead>
                   <tbody className="divide-y divide-[#f0f3ef] bg-white">
                     {filteredLoans.map(item => {
-                      const owner = owners.find(o => o.id === item.owner_id);
-                      const principal = Number(item.principal) || 0;
-                      
-                      let isMatured = false;
-                      const endDateStr = item.endDate || item.maturityDate;
-                      if (endDateStr) {
-                        const endObj = new Date(endDateStr);
-                        if (!isNaN(endObj.getTime()) && endObj < new Date()) {
-                          isMatured = true;
-                        }
-                      }
-                      if (item.status === 'Closed') isMatured = true;
+                      const owner = owners.find(o => o.id === item.owner_id || o.id === item.owner);
+                      const sanctioned = Number(item.sanctionedAmount ?? item.sanctioned_amount ?? item.original_principal ?? item.principal ?? 0);
+                      const status = calculateLoanStatus(item);
+                      const isActive = isLoanActive(item);
 
-                      const outstanding = isMatured ? 0 : (Number(item.outstanding) || 0);
-                      const emi = isMatured ? 0 : (Number(item.emi) || 0);
-                      const rate = Number(item.rate) || 0;
-                      const typeInfo = LOAN_TYPE_COLORS[item.loanType] || LOAN_TYPE_COLORS['Home Loan'];
-                      const statusLabel = isMatured ? 'Closed' : (item.status || 'Active');
+                      const outstanding = isActive ? Number(item.current_outstanding ?? item.outstanding ?? 0) : 0;
+                      const emi = isActive ? Number(item.EMI ?? item.emi ?? 0) : 0;
+                      const rate = Number(item.interest_rate ?? item.rate ?? 0);
+                      const typeInfo = LOAN_TYPE_COLORS[item.loanType || item.loan_type] || LOAN_TYPE_COLORS['Home Loan'];
 
                       return (
                         <tr 
@@ -1333,17 +1249,17 @@ export default function LoansSection({ owners = [], showToast }) {
                           onClick={() => openEditForm(item)}
                         >
                           <td className="py-3.5 px-3.5">
-                            <div className="font-extrabold text-[#191c1a] text-xs leading-snug group-hover:text-[#002d1f] transition-colors truncate max-w-[180px]">
+                            <div className="font-extrabold text-[#191c1a] text-xs leading-snug group-hover:text-[#002d1f] transition-colors truncate max-w-[170px]">
                               {item.name || item.loanName || 'Loan Account'}
                             </div>
-                            <div className="text-[11px] text-[#5c6460] font-medium mt-0.5 truncate max-w-[180px]">
+                            <div className="text-[11px] text-[#5c6460] font-medium mt-0.5 truncate max-w-[170px]">
                               {item.lender || item.bank || 'Lender'}
                             </div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide border ${typeInfo.bg} ${typeInfo.text} ${typeInfo.border} inline-block`}>
-                              {item.loanType || 'Home Loan'}
+                              {item.loanType || item.loan_type || 'Home Loan'}
                             </span>
                           </td>
 
@@ -1351,49 +1267,68 @@ export default function LoansSection({ owners = [], showToast }) {
                             {owner ? (
                               <div className="flex items-center gap-2">
                                 <img src={getOwnerAvatar(owner.name)} alt={owner.name} className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
-                                <span className="font-semibold text-[#191c1a] text-xs truncate max-w-[90px]">{owner.name}</span>
+                                <span className="font-semibold text-[#191c1a] text-xs truncate max-w-[85px]">{owner.name}</span>
                               </div>
                             ) : (
-                              <span className="text-gray-400 font-medium">N/A</span>
+                              <span className="text-gray-400 font-medium">Primary</span>
                             )}
                           </td>
 
+                          {/* Sanctioned Amount Column (Section 2 & 3) */}
                           <td className="py-3.5 px-3.5">
-                            <div className="font-black text-[#ba1a1a] text-xs">{fmtCurr(outstanding, true)}</div>
-                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">Orig: {fmtCurr(principal, true)}</div>
+                            <div className="font-extrabold text-[#002d1f] text-xs">{fmtCurr(sanctioned, true)}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">Sanctioned</div>
+                          </td>
+
+                          {/* Outstanding Amount Column */}
+                          <td className="py-3.5 px-3.5">
+                            {isActive ? (
+                              <div className="font-black text-[#ba1a1a] text-xs">{fmtCurr(outstanding, true)}</div>
+                            ) : (
+                              <div className="font-black text-gray-500 text-xs">₹0 / closed</div>
+                            )}
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">Current</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
-                            <div className="font-bold text-[#002d1f] text-xs">{fmtCurr(emi)} / mo</div>
+                            <div className="font-bold text-[#002d1f] text-xs">
+                              {isActive ? `${fmtCurr(emi)} / mo` : '₹0 / mo'}
+                            </div>
                             <div className="text-[10px] text-[#725c00] font-extrabold mt-0.5">{rate.toFixed(2)}% p.a.</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
                             <div className="font-bold text-[#191c1a] text-xs">Due: {getOrdinalSuffix(item.dueDate || item.emiDueDate || 5)}</div>
-                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">Ends: {item.endDate || item.maturityDate || ''}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">Ends: {item.endDate || item.maturity_date || item.maturityDate || 'N/A'}</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
-                              statusLabel === 'Closed' ? 'bg-gray-100 text-gray-700' : statusLabel === 'Overdue' ? 'bg-red-100 text-red-700' : 'bg-[#1b6b51]/15 text-[#1b6b51]'
+                              status === 'CLOSED' || status === 'MATURED'
+                                ? 'bg-gray-100 text-gray-700' 
+                                : status === 'OVERDUE' 
+                                ? 'bg-red-100 text-red-700' 
+                                : 'bg-[#1b6b51]/15 text-[#1b6b51]'
                             }`}>
-                              {statusLabel}
+                              {status}
                             </span>
                           </td>
 
                           <td className="py-3.5 px-3.5 text-right" onClick={e => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedCompareLoanId(item.id);
-                                  setShowCompareModal(true);
-                                }}
-                                className="p-1 text-[#1b6b51] hover:bg-[#1b6b51]/10 rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
-                                title="Compare Bank Rates for this loan"
-                              >
-                                <span className="material-symbols-outlined text-[16px]">swap_horiz</span>
-                              </button>
+                              {isActive && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedCompareLoanId(item.id);
+                                    setShowCompareModal(true);
+                                  }}
+                                  className="p-1 text-[#1b6b51] hover:bg-[#1b6b51]/10 rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
+                                  title="Compare Bank Rates for this loan"
+                                >
+                                  <span className="material-symbols-outlined text-[16px]">swap_horiz</span>
+                                </button>
+                              )}
 
                               <button
                                 onClick={(e) => {
@@ -1424,8 +1359,8 @@ export default function LoansSection({ owners = [], showToast }) {
 
                     {filteredLoans.length === 0 && (
                       <tr>
-                        <td colSpan="8" className="text-center py-8 text-gray-400 italic text-xs bg-[#f8faf6]/50">
-                          No loan accounts recorded. Click "Add Loan" or "Import Holdings" to upload loans.
+                        <td colSpan="9" className="text-center py-8 text-gray-400 italic text-xs bg-[#f8faf6]/50">
+                          No loan accounts match the selected filters. Click "Add Loan" or "Import Holdings" to record loans.
                         </td>
                       </tr>
                     )}
@@ -1434,7 +1369,7 @@ export default function LoansSection({ owners = [], showToast }) {
               </div>
             </div>
 
-            {/* Card 3: EMI PAYMENT CALENDAR (Same Width as Loan Allocation) */}
+            {/* Card 3: EMI PAYMENT CALENDAR (Section 13) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#e1e3e0] pb-3">
                 <div>
@@ -1443,11 +1378,11 @@ export default function LoansSection({ owners = [], showToast }) {
                     EMI Payment Calendar
                   </h3>
                   <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">
-                    Horizontal 12-month schedule showing EMI payment due dates. Hover over any month to view due loans.
+                    Horizontal 12-month schedule showing active EMI debits. Closed loans never appear in future months.
                   </p>
                 </div>
                 <span className="px-3 py-1 bg-[#002d1f]/10 text-[#002d1f] rounded-full text-xs font-bold shrink-0 self-start sm:self-auto">
-                  Total EMI: {fmtCurr(summaryMetrics.totalEMI)} / mo
+                  Total Active EMI: {fmtCurr(summaryMetrics.totalEMI)} / mo
                 </span>
               </div>
 
@@ -1455,23 +1390,13 @@ export default function LoansSection({ owners = [], showToast }) {
               <div className="overflow-x-auto custom-scrollbar pb-2 w-full min-w-0" ref={calendarContainerRef}>
                 <div className="flex items-center gap-2 min-w-[680px]">
                   {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((m) => {
-                    const dueLoans = data.filter(l => {
-                      let isClosed = l.status === 'Closed';
-                      const endDateStr = l.endDate || l.maturityDate;
-                      if (endDateStr) {
-                        const endObj = new Date(endDateStr);
-                        if (!isNaN(endObj.getTime()) && endObj < new Date()) {
-                          isClosed = true;
-                        }
-                      }
-                      return !isClosed && (Number(l.emi) || 0) > 0;
-                    }).map(l => ({
+                    const dueLoans = data.filter(l => isLoanActive(l) && Number(l.EMI ?? l.emi ?? 0) > 0).map(l => ({
                       name: l.name || l.loanName || 'Loan Account',
                       lender: l.lender || l.bank || 'Lender',
-                      type: l.loanType || 'Home Loan',
-                      emi: Number(l.emi) || 0,
+                      type: l.loanType || l.loan_type || 'Home Loan',
+                      emi: Number(l.EMI ?? l.emi ?? 0),
                       dueDate: l.dueDate || l.emiDueDate || 5,
-                      owner: owners.find(o => o.id === l.owner_id)?.name || primaryOwnerObj.name
+                      owner: owners.find(o => o.id === l.owner_id || o.id === l.owner)?.name || primaryOwnerObj.name
                     }));
 
                     return (
@@ -1521,7 +1446,7 @@ export default function LoansSection({ owners = [], showToast }) {
               </div>
             </div>
 
-            {/* Card 4: Prepayment Impact Analysis */}
+            {/* Card 4: Prepayment Impact Analysis (Sections 14 & 15) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex justify-between items-center border-b border-[#e1e3e0] pb-3">
                 <div>
@@ -1529,7 +1454,7 @@ export default function LoansSection({ owners = [], showToast }) {
                     <span className="material-symbols-outlined text-[#002d1f] text-xl">speed</span>
                     Prepayment Impact Analysis
                   </h3>
-                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Evaluate tenure reduction and interest savings from extra prepayments.</p>
+                  <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">Dynamic month-by-month amortized tenure reduction and interest savings simulation.</p>
                 </div>
               </div>
 
@@ -1547,7 +1472,7 @@ export default function LoansSection({ owners = [], showToast }) {
                   </div>
                 </div>
 
-                {/* Lump Sum Prepayment Simulator */}
+                {/* Lump Sum Prepayment Simulator (Section 15) */}
                 <div className="bg-[#f8faf6] border border-[#e1e3e0] p-4 rounded-xl space-y-2.5">
                   <div className="flex justify-between items-center">
                     <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#002d1f] m-0">Custom Prepayment Test</p>
@@ -1577,7 +1502,7 @@ export default function LoansSection({ owners = [], showToast }) {
           {/* RIGHT COLUMN — Loan Health Analysis, Amortization Breakdown, Ownership Distribution, Debt Projection & Debt-Free Timeline */}
           <div className="space-y-6">
             
-            {/* Card 1: Loan Health Analysis */}
+            {/* Card 1: Loan Health Analysis (Sections 21 & 22) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex justify-between items-center border-b border-[#e1e3e0] pb-3">
                 <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
@@ -1590,56 +1515,56 @@ export default function LoansSection({ owners = [], showToast }) {
               </div>
 
               <div className="space-y-4 text-xs">
-                {/* Debt-to-Income Score */}
+                {/* Debt-to-Income Score (Section 10) */}
                 <div className="space-y-1">
                   <div className="flex justify-between font-semibold">
-                    <span className="text-[#5c6460]">Debt-to-Income Score (Target &lt;40%):</span>
+                    <span className="text-[#5c6460]">Debt-to-Income Ratio (Target &lt;40%):</span>
                     <span className="font-bold text-[#002d1f]">{summaryMetrics.debtToIncomePct}%</span>
                   </div>
                   <div className="h-2 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
                     <div className={`h-full rounded-full transition-all duration-500 ${summaryMetrics.debtToIncomePct >= 50 ? 'bg-[#ba1a1a]' : summaryMetrics.debtToIncomePct >= 40 ? 'bg-amber-500' : 'bg-[#1b6b51]'}`} style={{ width: `${Math.min(100, summaryMetrics.debtToIncomePct)}%` }}></div>
                   </div>
-                  <p className="text-[10px] text-[#5c6460] mt-0.5">Monthly EMI ({fmtCurr(summaryMetrics.totalEMI)}) / Income ({fmtCurr(summaryMetrics.monthlyFamilyIncome)})</p>
+                  <p className="text-[10px] text-[#5c6460] mt-0.5">Active Monthly EMI ({fmtCurr(summaryMetrics.totalEMI)}) / Income ({fmtCurr(summaryMetrics.monthlyFamilyIncome)})</p>
                 </div>
 
-                {/* Interest Burden Score */}
+                {/* Interest Burden Ratio (Section 21) */}
                 <div className="space-y-1">
                   <div className="flex justify-between font-semibold">
-                    <span className="text-[#5c6460]">Interest Burden Score:</span>
-                    <span className="font-bold text-[#725c00]">46% (Moderate)</span>
+                    <span className="text-[#5c6460]">Interest Burden (Remaining Int / Principal):</span>
+                    <span className="font-bold text-[#725c00]">{summaryMetrics.interestBurden.formatted}</span>
                   </div>
                   <div className="h-2 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
-                    <div className="h-full bg-[#725c00] rounded-full transition-all duration-500" style={{ width: '46%' }}></div>
+                    <div className="h-full bg-[#725c00] rounded-full transition-all duration-500" style={{ width: `${Math.min(100, summaryMetrics.interestBurden.ratio)}%` }}></div>
                   </div>
                 </div>
 
-                {/* Repayment Efficiency Score */}
+                {/* Repayment Efficiency Score (Section 22) */}
                 <div className="space-y-1">
                   <div className="flex justify-between font-semibold">
                     <span className="text-[#5c6460]">Repayment Efficiency Score:</span>
-                    <span className="font-bold text-[#1b6b51]">92% (High)</span>
+                    <span className="font-bold text-[#1b6b51]">{summaryMetrics.repaymentEfficiencyScore}% (High)</span>
                   </div>
                   <div className="h-2 w-full bg-[#f1f4f0] rounded-full overflow-hidden">
-                    <div className="h-full bg-[#1b6b51] rounded-full transition-all duration-500" style={{ width: '92%' }}></div>
+                    <div className="h-full bg-[#1b6b51] rounded-full transition-all duration-500" style={{ width: `${summaryMetrics.repaymentEfficiencyScore}%` }}></div>
                   </div>
                 </div>
 
                 {/* Debt Concentration Note */}
                 <div className="bg-[#f8faf6] p-3 rounded-xl border border-[#e1e3e0] space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-[#191c1a] text-xs">Concentration Status</span>
+                    <span className="font-extrabold text-[#191c1a] text-xs">Collateral Security</span>
                     <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[9px] font-black uppercase">
                       {summaryMetrics.assetBackedConcentrationPct}% Asset Backed
                     </span>
                   </div>
                   <p className="text-[10px] text-[#5c6460] m-0">
-                    {summaryMetrics.assetBackedConcentrationPct}% of active total liabilities are secured against prime real estate collateral.
+                    {summaryMetrics.assetBackedConcentrationPct}% of active total liabilities are secured against prime asset collateral.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Card 2: Amortization Breakdown (Moved directly below Loan Health Analysis) */}
+            {/* Card 2: Amortization Breakdown (Section 11) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-[#e1e3e0] pb-3">
                 <div>
@@ -1648,63 +1573,29 @@ export default function LoansSection({ owners = [], showToast }) {
                     Amortization Breakdown
                   </h3>
                   <p className="text-xs text-[#5c6460] m-0 mt-0.5 font-medium">
-                    Annual principal vs interest component breakdown across total debt tenure.
+                    Annual principal vs interest component breakdown from active amortization schedules.
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="bg-[#f8faf6] border border-[#e1e3e0] p-3 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase block">Year 1 Outflow</span>
-                  <div className="flex justify-between font-bold text-[11px]">
-                    <span className="text-[#1b6b51]">Principal: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.4, true)}</span>
-                    <span className="text-[#ba1a1a]">Interest: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.6, true)}</span>
+                {summaryMetrics.portfolioAmort.yearlyOutflows.map(item => (
+                  <div key={item.year} className="bg-[#f8faf6] border border-[#e1e3e0] p-3 rounded-xl space-y-1.5">
+                    <span className="text-[10px] font-extrabold text-[#5c6460] uppercase block">Year {item.year} Outflow</span>
+                    <div className="flex justify-between font-bold text-[11px]">
+                      <span className="text-[#1b6b51]">Principal: {fmtCurr(item.principal, true)}</span>
+                      <span className="text-[#ba1a1a]">Interest: {fmtCurr(item.interest, true)}</span>
+                    </div>
+                    <div className="h-2 w-full bg-[#e1e3e0] rounded-full overflow-hidden flex">
+                      <div className="h-full bg-[#1b6b51]" style={{ width: `${item.principalPct}%` }}></div>
+                      <div className="h-full bg-[#ba1a1a]" style={{ width: `${item.interestPct}%` }}></div>
+                    </div>
                   </div>
-                  <div className="h-2 w-full bg-[#e1e3e0] rounded-full overflow-hidden flex">
-                    <div className="h-full bg-[#1b6b51]" style={{ width: '40%' }}></div>
-                    <div className="h-full bg-[#ba1a1a]" style={{ width: '60%' }}></div>
-                  </div>
-                </div>
-
-                <div className="bg-[#f8faf6] border border-[#e1e3e0] p-3 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase block">Year 3 Outflow</span>
-                  <div className="flex justify-between font-bold text-[11px]">
-                    <span className="text-[#1b6b51]">Principal: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.55, true)}</span>
-                    <span className="text-[#ba1a1a]">Interest: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.45, true)}</span>
-                  </div>
-                  <div className="h-2 w-full bg-[#e1e3e0] rounded-full overflow-hidden flex">
-                    <div className="h-full bg-[#1b6b51]" style={{ width: '55%' }}></div>
-                    <div className="h-full bg-[#ba1a1a]" style={{ width: '45%' }}></div>
-                  </div>
-                </div>
-
-                <div className="bg-[#f8faf6] border border-[#e1e3e0] p-3 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase block">Year 5 Outflow</span>
-                  <div className="flex justify-between font-bold text-[11px]">
-                    <span className="text-[#1b6b51]">Principal: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.72, true)}</span>
-                    <span className="text-[#ba1a1a]">Interest: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.28, true)}</span>
-                  </div>
-                  <div className="h-2 w-full bg-[#e1e3e0] rounded-full overflow-hidden flex">
-                    <div className="h-full bg-[#1b6b51]" style={{ width: '72%' }}></div>
-                    <div className="h-full bg-[#ba1a1a]" style={{ width: '28%' }}></div>
-                  </div>
-                </div>
-
-                <div className="bg-[#f8faf6] border border-[#e1e3e0] p-3 rounded-xl space-y-1.5">
-                  <span className="text-[10px] font-extrabold text-[#5c6460] uppercase block">Year 10 Outflow</span>
-                  <div className="flex justify-between font-bold text-[11px]">
-                    <span className="text-[#1b6b51]">Principal: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.88, true)}</span>
-                    <span className="text-[#ba1a1a]">Interest: {fmtCurr(summaryMetrics.totalEMI * 12 * 0.12, true)}</span>
-                  </div>
-                  <div className="h-2 w-full bg-[#e1e3e0] rounded-full overflow-hidden flex">
-                    <div className="h-full bg-[#1b6b51]" style={{ width: '88%' }}></div>
-                    <div className="h-full bg-[#ba1a1a]" style={{ width: '12%' }}></div>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
 
-            {/* Card 3: Ownership Distribution */}
+            {/* Card 3: Ownership Distribution (Section 17) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#002d1f] text-xl">groups</span>
@@ -1721,6 +1612,10 @@ export default function LoansSection({ owners = [], showToast }) {
                       </div>
                       <span className="font-extrabold text-[#ba1a1a]">{fmtCurr(o.amt, true)} ({o.pct}%)</span>
                     </div>
+                    <div className="flex justify-between items-center text-[10px] text-[#5c6460]">
+                      <span>Sanctioned: {fmtCurr(o.sancAmt, true)}</span>
+                      <span>Active EMI: {fmtCurr(o.emiAmt)}/mo</span>
+                    </div>
                     <div className="h-1.5 w-full bg-[#e1e3e0] rounded-full overflow-hidden">
                       <div className="h-full bg-[#ba1a1a] rounded-full transition-all duration-500" style={{ width: `${o.pct}%` }} />
                     </div>
@@ -1729,7 +1624,7 @@ export default function LoansSection({ owners = [], showToast }) {
               </div>
             </div>
 
-            {/* Card 4: Debt Projection (Placed directly below Ownership Distribution) */}
+            {/* Card 4: Debt Projection (Section 19) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#002d1f] text-xl">trending_down</span>
@@ -1739,25 +1634,31 @@ export default function LoansSection({ owners = [], showToast }) {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
                   <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">5-Year Debt</span>
-                  <p className="text-base font-black text-[#ba1a1a] m-0">{fmtCurr(summaryMetrics.totalOutstanding * 0.45, true)}</p>
-                  <span className="text-[10px] text-[#1b6b51] font-bold">55% Cleared</span>
+                  <p className="text-base font-black text-[#ba1a1a] m-0">{fmtCurr(summaryMetrics.portfolioAmort.projection5Yr, true)}</p>
+                  <span className="text-[10px] text-[#1b6b51] font-bold">
+                    {summaryMetrics.totalOutstanding > 0 ? Math.round((1 - summaryMetrics.portfolioAmort.projection5Yr / summaryMetrics.totalOutstanding) * 100) : 100}% Cleared
+                  </span>
                 </div>
 
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
                   <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">10-Year Debt</span>
-                  <p className="text-base font-black text-[#ba1a1a] m-0">{fmtCurr(summaryMetrics.totalOutstanding * 0.12, true)}</p>
-                  <span className="text-[10px] text-[#1b6b51] font-bold">88% Cleared</span>
+                  <p className="text-base font-black text-[#ba1a1a] m-0">{fmtCurr(summaryMetrics.portfolioAmort.projection10Yr, true)}</p>
+                  <span className="text-[10px] text-[#1b6b51] font-bold">
+                    {summaryMetrics.totalOutstanding > 0 ? Math.round((1 - summaryMetrics.portfolioAmort.projection10Yr / summaryMetrics.totalOutstanding) * 100) : 100}% Cleared
+                  </span>
                 </div>
 
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
                   <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">15-Year Debt</span>
-                  <p className="text-base font-black text-[#1b6b51] m-0">₹0 (100% Free)</p>
+                  <p className="text-base font-black text-[#1b6b51] m-0">
+                    {summaryMetrics.portfolioAmort.projection15Yr > 0 ? fmtCurr(summaryMetrics.portfolioAmort.projection15Yr, true) : '₹0 (100% Free)'}
+                  </p>
                   <span className="text-[10px] text-[#1b6b51] font-bold">Debt Free</span>
                 </div>
               </div>
             </div>
 
-            {/* Card 5: Debt-Free Timeline */}
+            {/* Card 5: Debt-Free Timeline (Section 20) */}
             <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
               <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#002d1f] text-xl">event_available</span>
@@ -1766,32 +1667,25 @@ export default function LoansSection({ owners = [], showToast }) {
 
               <div className="relative pl-5 border-l-2 border-[#002d1f]/20 space-y-3 py-1 max-h-[260px] overflow-y-auto custom-scrollbar pr-1">
                 {data.map(l => {
-                  const todayObj = new Date();
-                  let isClosed = l.status === 'Closed';
-                  const endDateStr = l.endDate || l.maturityDate;
-                  if (endDateStr) {
-                    const endObj = new Date(endDateStr);
-                    if (!isNaN(endObj.getTime()) && endObj < todayObj) {
-                      isClosed = true;
-                    }
-                  }
-
-                  const outstandingLeft = isClosed ? 0 : (Number(l.outstanding) || 0);
+                  const isActive = isLoanActive(l);
+                  const amort = calculateLoanAmortization(l);
+                  const expectedPayoff = isActive ? amort.payoffDate : (l.endDate || l.maturity_date || 'Closed');
+                  const outstandingLeft = isActive ? Number(l.current_outstanding ?? l.outstanding ?? 0) : 0;
 
                   return (
                     <div key={l.id} className="relative group">
-                      <div className={`absolute -left-[27px] top-1 w-3.5 h-3.5 rounded-full border-2 border-white ${isClosed ? 'bg-emerald-500' : 'bg-[#002d1f]'}`}></div>
+                      <div className={`absolute -left-[27px] top-1 w-3.5 h-3.5 rounded-full border-2 border-white ${!isActive ? 'bg-emerald-500' : 'bg-[#002d1f]'}`}></div>
                       <div className="flex justify-between items-center bg-[#f8faf6] p-2.5 rounded-xl border border-[#e1e3e0]">
                         <div className="min-w-0 pr-2">
                           <span className="text-xs font-black text-[#191c1a] truncate block">{l.name || l.loanName}</span>
                           <p className="text-[10px] text-[#5c6460] m-0 mt-0.5 truncate">
-                            {l.lender || l.bank} • EMI: {isClosed ? '₹0/mo' : `${fmtCurr(l.emi)}/mo`}
+                            {l.lender || l.bank} • EMI: {!isActive ? '₹0/mo' : `${fmtCurr(l.EMI ?? l.emi)}/mo`}
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-xs font-black text-[#002d1f]">{l.endDate || l.maturityDate || '2030-12-31'}</span>
-                          {isClosed ? (
-                            <p className="text-[10px] text-emerald-700 font-extrabold m-0 mt-0.5 uppercase tracking-wide">Paid off (₹0 left)</p>
+                          <span className="text-xs font-black text-[#002d1f]">{expectedPayoff}</span>
+                          {!isActive ? (
+                            <p className="text-[10px] text-emerald-700 font-extrabold m-0 mt-0.5 uppercase tracking-wide">PAID OFF (₹0 left)</p>
                           ) : (
                             <p className="text-[10px] text-[#ba1a1a] font-bold m-0 mt-0.5">{fmtCurr(outstandingLeft, true)} left</p>
                           )}
@@ -1807,7 +1701,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
         </div>
 
-        {/* Dynamic Hover Popover with Dynamic getBoundingClientRect & Perfect Inner Scroll */}
+        {/* Dynamic Hover Popover with Dynamic getBoundingClientRect */}
         {activeCalendarPopup && (
           <div 
             onMouseEnter={handlePopoverMouseEnter}
@@ -1815,7 +1709,6 @@ export default function LoansSection({ owners = [], showToast }) {
             className="fixed bg-white border border-[#002d1f]/20 rounded-2xl p-4 shadow-2xl z-50 text-xs space-y-3 w-80 pointer-events-auto calendar-popup-container animate-in fade-in zoom-in-95 duration-150"
             style={{ top: activeCalendarPopup.top, left: activeCalendarPopup.left }}
           >
-            {/* Pointing Arrow Pointer */}
             <div 
               className={`absolute w-3 h-3 bg-white border-l border-t border-[#002d1f]/20 transform rotate-45 ${
                 activeCalendarPopup.positionAbove ? '-bottom-1.5 border-l-0 border-t-0 border-r border-b' : '-top-1.5'
@@ -1834,7 +1727,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </span>
               </div>
               <button 
-                type="button"
+                type="button" 
                 onClick={() => setActiveCalendarPopup(null)}
                 className="p-1 text-gray-400 hover:text-black rounded-full hover:bg-gray-100 transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
               >
@@ -1842,13 +1735,12 @@ export default function LoansSection({ owners = [], showToast }) {
               </button>
             </div>
 
-            {/* Perfect Smooth Inner Scroll Container */}
             <div 
               className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1 pointer-events-auto overscroll-contain relative z-10"
               onWheel={(e) => e.stopPropagation()}
             >
               {activeCalendarPopup.emiItems.map((item, i) => {
-                const ownerName = item.owner || 'Chinmaya M';
+                const ownerName = item.owner || 'John';
                 const typeInfo = LOAN_TYPE_COLORS[item.type] || LOAN_TYPE_COLORS['Home Loan'];
 
                 return (
@@ -1922,15 +1814,15 @@ export default function LoansSection({ owners = [], showToast }) {
             {/* Modal Body */}
             <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 custom-scrollbar">
               
-              {/* Select Active Loan Tab / Picker showing Full Loan Name & Loan Type */}
+              {/* Select Active Loan Tab */}
               <div className="space-y-2">
                 <label className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider block">
                   Select Loan to Compare &amp; Refinance
                 </label>
                 <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-1">
-                  {data.map(l => {
+                  {data.filter(l => isLoanActive(l)).map(l => {
                     const isSelected = activeCompareLoan && activeCompareLoan.id === l.id;
-                    const typeLabel = l.loanType || 'Home Loan';
+                    const typeLabel = l.loanType || l.loan_type || 'Home Loan';
                     return (
                       <button
                         key={l.id}
@@ -1943,13 +1835,13 @@ export default function LoansSection({ owners = [], showToast }) {
                         }`}
                       >
                         <span className="material-symbols-outlined text-sm">account_balance</span>
-                        <span className="font-extrabold">{l.name}</span>
+                        <span className="font-extrabold">{l.name || l.loanName}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
                           isSelected ? 'bg-white/20 text-white' : 'bg-[#002d1f]/10 text-[#002d1f]'
                         }`}>
                           {typeLabel}
                         </span>
-                        <span className="text-[10px] opacity-80">({l.rate}% p.a.)</span>
+                        <span className="text-[10px] opacity-80">({l.rate ?? l.interest_rate}% p.a.)</span>
                       </button>
                     );
                   })}
@@ -1957,22 +1849,16 @@ export default function LoansSection({ owners = [], showToast }) {
               </div>
 
               {activeCompareLoan ? (() => {
-                const loanType = activeCompareLoan.loanType || 'Home Loan';
+                const loanType = activeCompareLoan.loanType || activeCompareLoan.loan_type || 'Home Loan';
                 const benchmarks = bankBenchmarks[loanType] || bankBenchmarks['Home Loan'];
-                const userRate = Number(activeCompareLoan.rate) || 0;
-                const outstanding = Number(activeCompareLoan.outstanding) || 0;
-                const currentEMI = Number(activeCompareLoan.emi) || 0;
-
-                const monthlyRate = (userRate / 100) / 12;
-                let remMonths = 120;
-                if (monthlyRate > 0 && currentEMI > outstanding * monthlyRate) {
-                  remMonths = Math.ceil(-Math.log(1 - (outstanding * monthlyRate) / currentEMI) / Math.log(1 + monthlyRate));
-                }
+                const userRate = Number(activeCompareLoan.rate ?? activeCompareLoan.interest_rate ?? 0);
+                const outstanding = Number(activeCompareLoan.current_outstanding ?? activeCompareLoan.outstanding ?? 0);
+                const currentEMI = Number(activeCompareLoan.EMI ?? activeCompareLoan.emi ?? 0);
 
                 return (
                   <div className="space-y-6">
                     
-                    {/* Current Loan Active Details Card showing Prominent Loan Name */}
+                    {/* Current Loan Active Details Card */}
                     <div className="bg-[#f8faf6] border border-[#e1e3e0] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2">
@@ -1981,7 +1867,7 @@ export default function LoansSection({ owners = [], showToast }) {
                           </span>
                           <span className="text-xs text-[#5c6460] font-semibold">Lender: <strong>{activeCompareLoan.lender}</strong></span>
                         </div>
-                        <h3 className="text-base font-black text-[#002d1f] m-0 mt-1">{activeCompareLoan.name}</h3>
+                        <h3 className="text-base font-black text-[#002d1f] m-0 mt-1">{activeCompareLoan.name || activeCompareLoan.loanName}</h3>
                         <p className="text-xs text-[#5c6460] m-0 mt-0.5">
                           Outstanding: <strong>{fmtCurr(outstanding, true)}</strong> • Current Monthly EMI: <strong>{fmtCurr(currentEMI)}/mo</strong>
                         </p>
@@ -1998,7 +1884,7 @@ export default function LoansSection({ owners = [], showToast }) {
                       <div className="flex items-center justify-between">
                         <h4 className="text-xs font-black uppercase tracking-wider text-[#002d1f] m-0 flex items-center gap-2">
                           <span className="material-symbols-outlined text-base">account_balance</span>
-                          Live Competitor Bank Benchmark Interest Rates for "{activeCompareLoan.name}" ({loanType})
+                          Live Competitor Bank Benchmark Interest Rates for "{activeCompareLoan.name || activeCompareLoan.loanName}" ({loanType})
                         </h4>
                         <a 
                           href="https://finance.yahoo.com" 
@@ -2014,9 +1900,7 @@ export default function LoansSection({ owners = [], showToast }) {
                         {benchmarks.map((bank, bidx) => {
                           const isLower = bank.rate < userRate;
                           const rateDiff = Math.abs(userRate - bank.rate).toFixed(2);
-                          const newEMI = calculatePMTEMI(outstanding, bank.rate, remMonths);
-                          const monthlySavings = Math.max(0, currentEMI - newEMI);
-                          const lifetimeSavings = Math.max(0, (remMonths * currentEMI) - (remMonths * newEMI));
+                          const benefit = calculateRefinancingBenefit(activeCompareLoan, bank.rate, bank.processingFee);
 
                           return (
                             <div 
@@ -2052,19 +1936,19 @@ export default function LoansSection({ owners = [], showToast }) {
                                     )}
                                   </div>
                                   <div className="text-right">
-                                    <span className="text-xs font-black text-[#191c1a]">{fmtCurr(newEMI)}/mo</span>
+                                    <span className="text-xs font-black text-[#191c1a]">{fmtCurr(benefit?.newEMI || 0)}/mo</span>
                                   </div>
                                 </div>
 
-                                {isLower && (
+                                {isLower && benefit && (
                                   <div className="mt-2 pt-2 border-t border-[#f0f3ef] grid grid-cols-2 gap-2 text-[11px]">
                                     <div className="bg-[#f1f4f0] p-1.5 rounded-lg">
                                       <span className="text-[9px] font-bold text-[#5c6460] block">Monthly Savings</span>
-                                      <span className="font-extrabold text-[#1b6b51]">{fmtCurr(monthlySavings)}/mo</span>
+                                      <span className="font-extrabold text-[#1b6b51]">{fmtCurr(benefit.monthlySaving)}/mo</span>
                                     </div>
                                     <div className="bg-[#f1f4f0] p-1.5 rounded-lg">
-                                      <span className="text-[9px] font-bold text-[#5c6460] block">Total Interest Savings</span>
-                                      <span className="font-extrabold text-[#1b6b51]">{fmtCurr(lifetimeSavings, true)}</span>
+                                      <span className="text-[9px] font-bold text-[#5c6460] block">Net Interest Savings</span>
+                                      <span className="font-extrabold text-[#1b6b51]">{fmtCurr(benefit.netLifetimeSaving, true)}</span>
                                     </div>
                                   </div>
                                 )}
@@ -2134,7 +2018,7 @@ export default function LoansSection({ owners = [], showToast }) {
                   {editing ? 'Edit Loan Account' : 'Add Loan Account'}
                 </h2>
                 <p className="text-[11px] text-[#404944] m-0 mt-0.5">
-                  Record principal, outstanding balance, interest rate, and EMI schedule.
+                  Record sanctioned principal, outstanding balance, interest rate, and EMI schedule.
                 </p>
               </div>
               <button 
@@ -2204,36 +2088,38 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">EMI Due Day (1-31)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="31"
-                    placeholder="e.g. 5"
-                    value={form.dueDate}
-                    onChange={e => handleInputChange('dueDate', e.target.value)}
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={e => handleInputChange('status', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
-                  />
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Closed">Closed</option>
+                    <option value="Overdue">Overdue</option>
+                    <option value="Pre-closure">Pre-closure</option>
+                  </select>
                 </div>
               </div>
 
+              {/* Sanctioned Amount & Outstanding Amount (Sections 1, 2, 3) */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Principal Amount (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sanctioned Amount (₹) *</label>
                   <input
                     type="text"
-                    placeholder="e.g. 45,00,000"
-                    value={form.principal}
-                    onChange={e => handleInputChange('principal', e.target.value)}
+                    placeholder="e.g. 60,00,000"
+                    value={form.sanctionedAmount || form.principal}
+                    onChange={e => handleInputChange('sanctionedAmount', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Outstanding Amount (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Outstanding (₹) *</label>
                   <input
                     type="text"
-                    placeholder="e.g. 38,50,000"
+                    placeholder="e.g. 42,50,000"
                     value={form.outstanding}
                     onChange={e => handleInputChange('outstanding', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
@@ -2258,9 +2144,34 @@ export default function LoansSection({ owners = [], showToast }) {
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly EMI (₹)</label>
                   <input
                     type="text"
-                    placeholder="e.g. 42,500"
+                    placeholder="e.g. 52,400"
                     value={form.emi}
                     onChange={e => handleInputChange('emi', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">EMI Due Day (1-31)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    placeholder="e.g. 5"
+                    value={form.dueDate}
+                    onChange={e => handleInputChange('dueDate', e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
+                  <input
+                    type="date"
+                    value={form.endDate}
+                    onChange={e => handleInputChange('endDate', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                   />
                 </div>
@@ -2278,32 +2189,22 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Collateral</label>
                   <input
-                    type="date"
-                    value={form.endDate}
-                    onChange={e => handleInputChange('endDate', e.target.value)}
+                    type="text"
+                    placeholder="e.g. Flat 4B Residential Property"
+                    value={form.collateral}
+                    onChange={e => handleInputChange('collateral', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Collateral</label>
+                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Notes &amp; Tax Deductions</label>
                 <input
                   type="text"
-                  placeholder="e.g. Flat 4B Residential Property"
-                  value={form.collateral}
-                  onChange={e => handleInputChange('collateral', e.target.value)}
-                  className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Notes</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Tax Benefit Section 24(b)"
+                  placeholder="e.g. Section 24(b) Tax Deduction Active"
                   value={form.notes}
                   onChange={e => handleInputChange('notes', e.target.value)}
                   className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"

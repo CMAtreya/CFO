@@ -5,6 +5,7 @@ import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
+import { calculateActiveDebt } from '../utils/financeEngines';
 
 const getOwnerAvatar = (ownerNameStr) => {
   const name = (ownerNameStr || "").toLowerCase();
@@ -190,6 +191,8 @@ export default function PropertySection({ owners = [], showToast }) {
           return {
             id: `prop_${Date.now()}_${index}`,
             owner_id: matchedOwnerId,
+            fileOwner: ownerCode || '',
+            ownerCode: ownerCode || '',
             propertyName: name,
             type,
             location,
@@ -227,14 +230,9 @@ export default function PropertySection({ owners = [], showToast }) {
 
   const handleConfirmImportAllocation = (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (properties.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...properties, ...allocatedItems];
     DB.set('property', finalData);
@@ -356,8 +354,8 @@ export default function PropertySection({ owners = [], showToast }) {
 
     // Mortgages & LTV Ratio Check
     const allLoans = DB.get("loans") || [];
-    const homeLoans = allLoans.filter(l => (l.type || l.category || "").toLowerCase().includes("home") || (l.name || "").toLowerCase().includes("property") || (l.name || "").toLowerCase().includes("housing"));
-    const totalMortgageBalance = homeLoans.reduce((s, l) => s + (Number(l.outstandingAmount || l.balance || l.amount) || 0), 0);
+    const homeLoans = allLoans.filter(l => (l.loanType || l.loan_type || l.type || l.category || "").toLowerCase().includes("home") || (l.name || "").toLowerCase().includes("property") || (l.name || "").toLowerCase().includes("housing"));
+    const totalMortgageBalance = calculateActiveDebt(homeLoans);
     const ltvRatio = totalMarketVal > 0 ? (totalMortgageBalance / totalMarketVal) * 100 : 0;
 
     // Fix 6 — Dynamic Net Worth Denominator (Sum of current values across all active asset modules with entered data)

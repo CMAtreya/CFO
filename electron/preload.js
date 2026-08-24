@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   logout:            ()     => ipcRenderer.invoke('auth:logout'),
   unlock:            (data) => ipcRenderer.invoke('auth:unlock', data),
   activity:          ()     => ipcRenderer.invoke('auth:activity'),
+  getSession:        ()     => ipcRenderer.invoke('auth:getSession'),
   onSessionExpired:  (cb)   => {
     const listener = (_e) => cb();
     ipcRenderer.on('auth:sessionExpired', listener);
@@ -28,6 +29,14 @@ contextBridge.exposeInMainWorld('api', {
   isElectron:  true,
   scheduleNotification: (payload) => ipcRenderer.invoke('notify:schedule', payload),
   exportIcs: (payload) => ipcRenderer.invoke('notify:exportIcs', payload),
+  checkPdfEncrypted: (data) => ipcRenderer.invoke('pdf:checkEncrypted', data),
+  parseCASFile:      (data) => ipcRenderer.invoke('pdf:parseCAS', data),
+  parseCASBuffer:    (data) => ipcRenderer.invoke('pdf:parseCASBuffer', data),
+  getUserLocation:   ()     => ipcRenderer.invoke('geo:getUserLocation'),
+  commodities: {
+    fetchLivePrices: (params) => ipcRenderer.invoke('commodities:fetchLivePrices', params),
+    fetchGoodReturnsRates: (params) => ipcRenderer.invoke('commodities:fetchGoodReturnsRates', params),
+  },
 });
 
 // Preserve 'electronAPI' for compatibility with existing database code in the renderer
@@ -46,4 +55,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isElectron:  true,
   scheduleNotification: (payload) => ipcRenderer.invoke('notify:schedule', payload),
   exportIcs: (payload) => ipcRenderer.invoke('notify:exportIcs', payload),
+  checkPdfEncrypted: (data) => ipcRenderer.invoke('pdf:checkEncrypted', data),
+  parseCASFile:      (data) => ipcRenderer.invoke('pdf:parseCAS', data),
+  parseCASBuffer:    (data) => ipcRenderer.invoke('pdf:parseCASBuffer', data),
+  getUserLocation:   ()     => ipcRenderer.invoke('geo:getUserLocation'),
+  commodities: {
+    fetchLivePrices: (params) => ipcRenderer.invoke('commodities:fetchLivePrices', params),
+    fetchGoodReturnsRates: (params) => ipcRenderer.invoke('commodities:fetchGoodReturnsRates', params),
+  },
 });

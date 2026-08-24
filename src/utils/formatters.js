@@ -6,19 +6,50 @@ export const genId = () => Date.now().toString(36) + Math.random().toString(36).
 
 export const today = () => new Date().toISOString().split("T")[0];
 
-export const fmtCurr = (v, compact = false) => {
-  const n = Number(v) || 0;
+export const formatINR = (amount, compact = false, forceDecimals = true) => {
+  const n = Number(amount) || 0;
+  const absNum = Math.abs(n);
+  const prefix = n < 0 ? '−' : '';
+  const decimalOpts = forceDecimals
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 2 };
+
   if (compact) {
-    if (Math.abs(n) >= 1e7) return `₹${(n / 1e7).toFixed(2)}Cr`;
-    if (Math.abs(n) >= 1e5) return `₹${(n / 1e5).toFixed(2)}L`;
-    return `₹${n.toLocaleString("en-IN")}`;
+    if (absNum >= 1e7) {
+      const cr = absNum / 1e7;
+      return `${prefix}₹${cr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`;
+    }
+    if (absNum >= 1e5) {
+      const l = absNum / 1e5;
+      return `${prefix}₹${l.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`;
+    }
+    return `${prefix}₹${absNum.toLocaleString('en-IN', decimalOpts)}`;
   }
-  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${prefix}₹${absNum.toLocaleString('en-IN', decimalOpts)}`;
 };
 
-export const fmtPct = (v) => {
-  const n = Number(v) || 0;
-  return `${parseFloat(n.toFixed(2))}%`;
+export const fmtCurr = (v, compact = false, forceDecimals = true) => {
+  return formatINR(v, compact, forceDecimals);
+};
+
+export const fmtPct = (v, includeSign = false) => {
+  if (v === null || v === undefined || isNaN(Number(v))) return '—';
+  const n = Number(v);
+  if (n === 0) return '0.00%';
+  if (n < 0) {
+    return `−${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+  }
+  const sign = includeSign ? '+' : '';
+  return `${sign}${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+};
+
+export const formatPL = (amount, includeSymbol = true) => {
+  if (amount === null || amount === undefined || isNaN(Number(amount))) return '—';
+  const n = Number(amount);
+  const abs = Math.abs(n);
+  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+  const sym = includeSymbol ? '₹' : '';
+  return `${sign}${sym}${abs.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 export const fmtDate = (dateStr) => {

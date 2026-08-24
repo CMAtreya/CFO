@@ -247,6 +247,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         return { bank, sum };
       });
       const total = ownerFds.reduce((s, fd) => s + (Number(fd.principal) || 0), 0);
+      const ownerDepositCount = ownerFds.length;
       
       const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
 
@@ -254,7 +255,8 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         owner,
         initials,
         bankContributions,
-        total
+        total,
+        ownerDepositCount
       };
     });
 
@@ -321,25 +323,68 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     };
   }, [activeFds, summaryMetrics.totalInvested]);
 
-  // Yield map interest flow calculations
-  const yieldMapData = useMemo(() => {
-    const currentMember = owners[activeMemberIndex] || owners[0] || { id: 'default', name: 'Jonathan' };
-    const memberFds = activeFds.filter(fd => String(fd.owner_id) === String(currentMember.id));
+  // Yield Matrix Data Preparation (Cross-tabulation identical to Liquidity Matrix)
+  const yieldMatrix = useMemo(() => {
+    const banks = [...new Set(activeFds.map(fd => fd.bankName).filter(Boolean))];
 
-    const interestByBank = memberFds.reduce((acc, fd) => {
-      const interest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
-      acc[fd.bankName] = (acc[fd.bankName] || 0) + interest;
-      return acc;
-    }, {});
+    const rows = owners.map(owner => {
+      const ownerFds = activeFds.filter(fd => String(fd.owner_id) === String(owner.id));
+      const bankContributions = banks.map(bank => {
+        const bankFds = ownerFds.filter(fd => fd.bankName === bank);
+        const sumInterest = bankFds.reduce((s, fd) => {
+          const maturityGain = (Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0);
+          const annualInterest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
+          return s + (maturityGain > 0 ? maturityGain : annualInterest);
+        }, 0);
+        const avgRate = bankFds.length > 0
+          ? bankFds.reduce((s, fd) => s + (Number(fd.rate) || 0), 0) / bankFds.length
+          : 0;
 
-    const totalInterest = Object.values(interestByBank).reduce((sum, val) => sum + val, 0);
+        return { bank, sum: sumInterest, avgRate, count: bankFds.length };
+      });
+
+      const totalInterest = ownerFds.reduce((s, fd) => {
+        const maturityGain = (Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0);
+        const annualInterest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
+        return s + (maturityGain > 0 ? maturityGain : annualInterest);
+      }, 0);
+
+      const ownerDepositCount = ownerFds.length;
+      const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
+
+      return {
+        owner,
+        initials,
+        bankContributions,
+        total: totalInterest,
+        ownerDepositCount
+      };
+    });
+
+    const bankTotals = banks.map(bank => {
+      const bankFds = activeFds.filter(fd => fd.bankName === bank);
+      const sumInterest = bankFds.reduce((s, fd) => {
+        const maturityGain = (Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0);
+        const annualInterest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
+        return s + (maturityGain > 0 ? maturityGain : annualInterest);
+      }, 0);
+
+      return { bank, sum: sumInterest, count: bankFds.length };
+    });
+
+    const grandTotalInterest = activeFds.reduce((s, fd) => {
+      const maturityGain = (Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0);
+      const annualInterest = (Number(fd.principal) || 0) * (Number(fd.rate) || 0) / 100;
+      return s + (maturityGain > 0 ? maturityGain : annualInterest);
+    }, 0);
 
     return {
-      member: currentMember,
-      interestByBank,
-      totalInterest
+      banks,
+      rows,
+      bankTotals,
+      grandTotal: grandTotalInterest
     };
-  }, [activeFds, owners, activeMemberIndex]);
+  }, [activeFds, owners]);
 
   // Folder bank groupings
   const bankFolders = useMemo(() => {
@@ -656,6 +701,8 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               category,
               fdNo,
               owner_id: findOwnerId(ownerRaw),
+              fileOwner: ownerRaw || '',
+              ownerCode: ownerRaw || '',
               nominee,
               principal,
               maturityAmt,
@@ -685,6 +732,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               category: category || "Bank FD",
               fdNo: fdNo || "",
               owner_id: owner_id || (owners[0]?.id || ""),
+              fileOwner: owner_id || '',
               nominee: nominee || "",
               principal: Number(String(principal).replace(/,/g, '')) || 0,
               maturityAmt: Number(String(maturityAmt).replace(/,/g, '')) || 0,
@@ -727,14 +775,9 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
   const handleConfirmImportAllocation = async (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (fds.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...fds, ...allocatedItems];
     await DB.set("fd", finalData);
@@ -960,175 +1003,359 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </div>
 
         {/* Liquidity Matrix Section */}
-        <section className="mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-[#181c1a] m-0">Liquidity Matrix</h2>
-            <span className="text-xs text-[#3f4944] uppercase font-bold tracking-wider">Invested Amount by Family & Bank</span>
+        <section className="mb-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#004532]/10 flex items-center justify-center text-[#004532]">
+                <span className="material-symbols-outlined text-xl">grid_view</span>
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-[#181c1a] m-0 font-syne tracking-tight">Liquidity Matrix</h2>
+                <p className="text-xs text-[#404944] mt-0.5">Cross-allocation of fixed deposits across family members and banking institutions</p>
+              </div>
+            </div>
+            {liquidityMatrix.banks.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#e8f5e9] text-[#004532] border border-[#004532]/15 shadow-2xs">
+                  <span className="w-2 h-2 rounded-full bg-[#00a86b] animate-pulse"></span>
+                  {liquidityMatrix.banks.length} Institution{liquidityMatrix.banks.length !== 1 ? 's' : ''} • {activeFds.length} Active Deposit{activeFds.length !== 1 ? 's' : ''}
+                </span>
+              </div>
+            )}
           </div>
 
-          <div className="bg-white border border-[#bec9c2] rounded-2xl overflow-hidden p-4 shadow-sm">
-            <div className="overflow-x-auto no-scrollbar">
-              <table className="w-full min-w-[700px] border-collapse">
-                <thead>
-                  <tr className="border-b border-[#bec9c2]/30 text-left">
-                    <th className="pb-4 w-[25%] font-bold text-xs uppercase text-[#3f4944] tracking-wider">Family Member</th>
-                    <th className="pb-4 w-[50%] font-bold text-xs uppercase text-[#3f4944] tracking-wider text-center">Bank Contributions</th>
-                    <th className="pb-4 w-[25%] font-bold text-xs uppercase text-[#004532] tracking-wider text-right">Total Assets</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#bec9c2]/20">
-                  {liquidityMatrix.rows.map((row) => (
-                    <tr key={row.owner.id} className="align-middle">
-                      {/* Family Member name */}
-                      <td className="py-3 flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-xs">
-                          {row.initials}
-                        </div>
-                        <span className="font-semibold text-sm text-[#181c1a]">{row.owner.name}</span>
-                      </td>
-                      
-                      {/* Bank Contributions */}
-                      <td className="py-3">
-                        <div className="flex gap-3 justify-center flex-wrap">
+          {liquidityMatrix.banks.length === 0 ? (
+            <div className="bg-white border border-[#e1e3e0] rounded-2xl p-10 text-center shadow-sm">
+              <div className="w-14 h-14 rounded-2xl bg-[#f4f6f4] text-[#6f7973] flex items-center justify-center mx-auto mb-3">
+                <span className="material-symbols-outlined text-2xl">account_balance</span>
+              </div>
+              <h3 className="text-base font-bold text-[#181c1a] mb-1">No Active Fixed Deposits</h3>
+              <p className="text-xs text-[#6f7973] max-w-md mx-auto mb-4">
+                Add your fixed deposits or import data via spreadsheet to view your real-time liquidity matrix and institutional allocation.
+              </p>
+              <button
+                type="button"
+                onClick={() => { setEditingFd(null); setShowAddModal(true); }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#004532] text-white hover:bg-[#003828] transition-colors shadow-sm cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-sm">add</span>
+                Add Fixed Deposit
+              </button>
+            </div>
+          ) : (
+            <div className="bg-white border border-[#e1e3e0] rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+              <div className="overflow-x-auto no-scrollbar">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="bg-[#f7faf8] border-b border-[#e1e3e0]">
+                      <th className="py-3.5 px-5 font-bold text-xs uppercase tracking-wider text-[#404944] min-w-[220px]">
+                        Family Member
+                      </th>
+                      {liquidityMatrix.banks.map((bank) => (
+                        <th 
+                          key={bank} 
+                          className="py-3.5 px-4 font-bold text-xs uppercase tracking-wider text-[#404944] text-right min-w-[150px]"
+                        >
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="material-symbols-outlined text-[15px] text-[#004532]">account_balance</span>
+                            <span>{bank}</span>
+                          </div>
+                        </th>
+                      ))}
+                      <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider text-[#004532] text-right min-w-[170px] bg-[#f0f8f4]/80">
+                        Total FD Assets
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eef1ee]">
+                    {liquidityMatrix.rows.map((row, rIdx) => {
+                      const memberShare = liquidityMatrix.grandTotal > 0 
+                        ? ((row.total / liquidityMatrix.grandTotal) * 100).toFixed(1) 
+                        : '0.0';
+
+                      return (
+                        <tr 
+                          key={row.owner.id || rIdx} 
+                          className="hover:bg-[#fbfdfb] transition-colors group"
+                        >
+                          {/* Family Member Info */}
+                          <td className="py-4 px-5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-black text-xs shrink-0 border border-[#004532]/15 shadow-2xs">
+                                {row.initials}
+                              </div>
+                              <div>
+                                <span className="font-bold text-sm text-[#181c1a] group-hover:text-[#004532] transition-colors block">
+                                  {row.owner.name}
+                                </span>
+                                <span className="text-[11px] text-[#6f7973]">
+                                  {row.owner.relationship || 'Self'} • {row.ownerDepositCount} deposit{row.ownerDepositCount !== 1 ? 's' : ''}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Bank Matrix Cells */}
                           {row.bankContributions.map((contrib, cIdx) => (
-                            contrib.sum > 0 ? (
-                              <div key={`${contrib.bank}-${cIdx}`} className="bg-white p-2.5 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group min-w-[150px] shadow-sm">
-                                <div className="absolute top-0 left-0 w-1 h-full bg-[#004532]"></div>
-                                <span className="text-[10px] text-[#3f4944] uppercase font-bold block mb-1">{contrib.bank}</span>
-                                <span className="text-base font-bold text-[#004532]">{formatIndianCurrency(contrib.sum)}</span>
-                              </div>
-                            ) : (
-                              <div key={`${contrib.bank}-${cIdx}`} className="bg-[#f1f4f0] p-2.5 rounded-xl border border-dashed border-[#bec9c2]/50 flex flex-col justify-center min-w-[150px] text-center">
-                                <span className="text-[10px] text-[#3f4944]/40 uppercase font-bold mb-1 block">{contrib.bank}</span>
-                                <span className="text-[#3f4944]/40 font-bold text-sm">—</span>
-                              </div>
-                            )
+                            <td key={`${row.owner.id}-${contrib.bank}-${cIdx}`} className="py-4 px-4 text-right">
+                              {contrib.sum > 0 ? (
+                                <div>
+                                  <span className="font-bold text-sm text-[#181c1a] font-numeric-data block">
+                                    {formatIndianCurrency(contrib.sum)}
+                                  </span>
+                                  {row.total > 0 && (
+                                    <span className="text-[10px] text-[#004532] font-semibold">
+                                      {((contrib.sum / row.total) * 100).toFixed(0)}% of member
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[#a0aaa3] text-sm font-medium select-none">—</span>
+                              )}
+                            </td>
                           ))}
+
+                          {/* Member Total Column */}
+                          <td className="py-4 px-5 text-right bg-[#f0f8f4]/40">
+                            <div>
+                              <span className="font-black text-base text-[#004532] font-numeric-data block">
+                                {formatIndianCurrency(row.total)}
+                              </span>
+                              <span className="text-[10px] text-[#6f7973] font-semibold">
+                                {memberShare}% of total
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+
+                  {/* Summary Footer */}
+                  <tfoot>
+                    <tr className="bg-[#f3f7f4] border-t-2 border-[#004532]/20 font-bold">
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black uppercase text-[#004532] tracking-wider">
+                            Total by Bank
+                          </span>
                         </div>
+                        <span className="text-[11px] text-[#6f7973]">
+                          Across all {owners.length} family member{owners.length !== 1 ? 's' : ''}
+                        </span>
                       </td>
 
-                      {/* Total assets */}
-                      <td className="py-3 text-right">
-                        <div className="bg-[#004532]/5 p-2 rounded-xl border border-[#004532]/15 inline-block min-w-[160px] text-center">
-                          <p className="text-[#004532] font-black text-lg tracking-tight">
-                            {formatIndianCurrency(row.total)}
-                          </p>
-                        </div>
+                      {/* Bank Column Totals */}
+                      {liquidityMatrix.bankTotals.map((tot, tIdx) => {
+                        const bankShare = liquidityMatrix.grandTotal > 0 
+                          ? ((tot.sum / liquidityMatrix.grandTotal) * 100).toFixed(1) 
+                          : '0.0';
+
+                        return (
+                          <td key={`tot-${tot.bank}-${tIdx}`} className="py-4 px-4 text-right">
+                            <span className="font-black text-sm text-[#181c1a] font-numeric-data block">
+                              {formatIndianCurrency(tot.sum)}
+                            </span>
+                            <span className="text-[10px] text-[#004532] font-bold">
+                              {bankShare}% share
+                            </span>
+                          </td>
+                        );
+                      })}
+
+                      {/* Grand Total */}
+                      <td className="py-4 px-5 text-right bg-[#004532] text-white">
+                        <span className="text-[10px] uppercase font-bold tracking-wider opacity-80 block mb-0.5">
+                          Portfolio Total
+                        </span>
+                        <span className="font-black text-lg text-white font-numeric-data tracking-tight block">
+                          {formatIndianCurrency(liquidityMatrix.grandTotal)}
+                        </span>
                       </td>
                     </tr>
-                  ))}
-
-                  {/* Totals Row */}
-                  <tr className="align-middle font-bold bg-[#f7faf6]/40">
-                    <td className="py-3">
-                      <span className="text-xs font-black uppercase text-[#3f4944] tracking-wider">Total by Bank</span>
-                    </td>
-                    <td className="py-3">
-                      <div className="flex gap-3 justify-center flex-wrap">
-                        {liquidityMatrix.bankTotals.map((tot, tIdx) => (
-                          <div key={`${tot.bank}-${tIdx}`} className="bg-[#ecefeb] p-2.5 rounded-xl border border-[#bec9c2]/50 min-w-[150px]">
-                            <span className="text-[9px] text-[#3f4944] uppercase font-bold block mb-1">{tot.bank} Total</span>
-                            <span className="text-base font-black text-[#181c1a]">{formatIndianCurrency(tot.sum)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3 text-right">
-                      <div className="bg-[#004532] p-2 rounded-xl text-center inline-block min-w-[160px] shadow-sm">
-                        <p className="text-white font-black text-lg tracking-tight">
-                          {formatIndianCurrency(liquidityMatrix.grandTotal)}
-                        </p>
-                      </div>
-                    </td>
-                  </tr>
-
-                </tbody>
-              </table>
+                  </tfoot>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
         </section>
 
         {/* Yield Map Section */}
-        <section className="mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-bold text-[#191c1a] m-0">Yield Map</h2>
-            <span className="text-xs text-[#404944] uppercase font-bold tracking-wider">Projected Annual Interest Income</span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-[#bec9c2] relative shadow-sm max-h-[500px] overflow-y-auto">
-            <div className="space-y-4 pr-2">
-              {owners.map((owner, oIdx) => {
-                const memberFds = activeFds.filter(fd => String(fd.owner_id) === String(owner.id));
-                const interestByBank = memberFds.reduce((acc, fd) => {
-                  const interest = (Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0);
-                  acc[fd.bankName] = (acc[fd.bankName] || 0) + interest;
-                  return acc;
-                }, {});
-                const totalInterest = Object.values(interestByBank).reduce((sum, val) => sum + val, 0);
-
-                return (
-                  <div key={owner.id} className="flex flex-col md:flex-row items-center gap-4 relative pb-4 border-b border-solid border-[#bec9c2]/20 last:border-none">
-                    {/* Member Title */}
-                    <div className="w-full md:w-48 flex-shrink-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
-                          <span className="material-symbols-outlined text-[#004532] text-sm">person</span>
-                        </div>
-                        <p className="text-xs text-[#3f4944] uppercase font-black tracking-wider">
-                          {owner.name.split(' ')[0]}
-                        </p>
-                      </div>
-                      <p className="text-xl font-bold text-[#181c1a] leading-tight">Interest Flow</p>
-                    </div>
-
-                    {/* Grid of Interests */}
-                    <div className="flex-grow grid grid-cols-1 sm:grid-cols-3 gap-4 w-full">
-                      {Object.entries(interestByBank).map(([bank, interest]) => (
-                        <div key={bank} className="bg-[#f1f4f0] p-4 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group shadow-sm animate-fadeIn">
-                          <div className="absolute top-0 left-0 w-1 h-full bg-[#725c00]"></div>
-                          <span className="text-[10px] text-[#3f4944] uppercase font-bold mb-1 block truncate">{bank}</span>
-                          <span className="text-2xl font-bold text-[#725c00]">{formatIndianCurrency(interest, true, 2)}</span>
-                        </div>
-                      ))}
-
-                      {/* Total Interest for Member */}
-                      <div className="bg-[#004532]/5 p-4 rounded-xl border border-[#004532]/20 relative overflow-hidden group shadow-sm">
-                        <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
-                        <span className="text-[10px] text-[#004532] uppercase font-bold mb-1 block">Total Interest</span>
-                        <span className="text-2xl font-black text-[#004532]">{formatIndianCurrency(totalInterest, true, 2)}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Total Family Interest Row */}
-              <div className="flex flex-col md:flex-row items-center gap-4 pt-4 border-t border-solid border-[#bec9c2] mt-4">
-                <div className="w-full md:w-48 flex-shrink-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <div className="w-8 h-8 rounded bg-[#004532]/10 flex items-center justify-center">
-                      <span className="material-symbols-outlined text-[#004532] text-sm">group</span>
-                    </div>
-                    <p className="text-xs text-[#004532] uppercase font-black tracking-wider">
-                      Family Group
-                    </p>
-                  </div>
-                  <p className="text-xl font-bold text-[#181c1a] leading-tight">Total Family Interest</p>
-                </div>
-                <div className="flex-grow w-full">
-                  <div className="bg-[#004532]/5 p-4 rounded-xl border border-[#004532]/20 relative overflow-hidden shadow-sm flex items-center justify-between">
-                    <div className="absolute top-0 left-0 w-1.5 h-full bg-[#004532]"></div>
-                    <span className="text-xs font-bold text-[#004532] uppercase tracking-wider">Combined Income</span>
-                    <span className="text-3xl font-black text-[#004532]">{formatIndianCurrency(
-                      activeFds.reduce((sum, fd) => sum + ((Number(fd.maturityAmt) || 0) - (Number(fd.principal) || 0)), 0),
-                      true, 2
-                    )}</span>
-                  </div>
-                </div>
+        <section className="mb-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#725c00]/10 flex items-center justify-center text-[#725c00]">
+                <span className="material-symbols-outlined text-xl">trending_up</span>
               </div>
-
+              <div>
+                <h2 className="text-xl font-bold text-[#181c1a] m-0 font-syne tracking-tight">Yield Map</h2>
+                <p className="text-xs text-[#404944] mt-0.5">Projected interest and yield distribution across family members and banking institutions</p>
+              </div>
             </div>
+            {yieldMatrix.banks.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#fff8e1] text-[#725c00] border border-[#725c00]/20 shadow-2xs">
+                  <span className="w-2 h-2 rounded-full bg-[#f59e0b] animate-pulse"></span>
+                  Total Projected Interest: {formatIndianCurrency(yieldMatrix.grandTotal, true, 2)}
+                </span>
+              </div>
+            )}
           </div>
+
+          {yieldMatrix.banks.length === 0 ? (
+            <div className="bg-white border border-[#e1e3e0] rounded-2xl p-10 text-center shadow-sm">
+              <div className="w-14 h-14 rounded-2xl bg-[#f4f6f4] text-[#6f7973] flex items-center justify-center mx-auto mb-3">
+                <span className="material-symbols-outlined text-2xl">percent</span>
+              </div>
+              <h3 className="text-base font-bold text-[#181c1a] mb-1">No Active Interest Inflows</h3>
+              <p className="text-xs text-[#6f7973] max-w-md mx-auto mb-4">
+                Add fixed deposits to calculate and project interest yields across family members and institutions.
+              </p>
+              <button
+                type="button"
+                onClick={() => { setEditingFd(null); setShowAddModal(true); }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#004532] text-white hover:bg-[#003828] transition-colors shadow-sm cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-sm">add</span>
+                Add Fixed Deposit
+              </button>
+            </div>
+          ) : (
+            <div className="bg-white border border-[#e1e3e0] rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+              <div className="overflow-x-auto no-scrollbar">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="bg-[#fcfdfa] border-b border-[#e1e3e0]">
+                      <th className="py-3.5 px-5 font-bold text-xs uppercase tracking-wider text-[#404944] min-w-[220px]">
+                        Family Member
+                      </th>
+                      {yieldMatrix.banks.map((bank) => (
+                        <th 
+                          key={bank} 
+                          className="py-3.5 px-4 font-bold text-xs uppercase tracking-wider text-[#404944] text-right min-w-[150px]"
+                        >
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="material-symbols-outlined text-[15px] text-[#725c00]">account_balance</span>
+                            <span>{bank}</span>
+                          </div>
+                        </th>
+                      ))}
+                      <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider text-[#725c00] text-right min-w-[180px] bg-[#fffbf0]/80">
+                        Total Projected Interest
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eef1ee]">
+                    {yieldMatrix.rows.map((row, rIdx) => {
+                      const memberShare = yieldMatrix.grandTotal > 0 
+                        ? ((row.total / yieldMatrix.grandTotal) * 100).toFixed(1) 
+                        : '0.0';
+
+                      return (
+                        <tr 
+                          key={row.owner.id || rIdx} 
+                          className="hover:bg-[#fdfdf9] transition-colors group"
+                        >
+                          {/* Family Member Info */}
+                          <td className="py-4 px-5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-full bg-[#725c00]/10 text-[#725c00] flex items-center justify-center font-black text-xs shrink-0 border border-[#725c00]/20 shadow-2xs">
+                                {row.initials}
+                              </div>
+                              <div>
+                                <span className="font-bold text-sm text-[#181c1a] group-hover:text-[#725c00] transition-colors block">
+                                  {row.owner.name}
+                                </span>
+                                <span className="text-[11px] text-[#6f7973]">
+                                  {row.owner.relationship || 'Self'} • {row.ownerDepositCount} deposit{row.ownerDepositCount !== 1 ? 's' : ''}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Bank Yield Cells */}
+                          {row.bankContributions.map((contrib, cIdx) => (
+                            <td key={`${row.owner.id}-${contrib.bank}-${cIdx}`} className="py-4 px-4 text-right">
+                              {contrib.sum > 0 ? (
+                                <div>
+                                  <span className="font-bold text-sm text-[#725c00] font-numeric-data block">
+                                    {formatIndianCurrency(contrib.sum, true, 2)}
+                                  </span>
+                                  {contrib.avgRate > 0 && (
+                                    <span className="text-[10px] text-[#404944] font-semibold">
+                                      ~{contrib.avgRate.toFixed(2)}% p.a.
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[#a0aaa3] text-sm font-medium select-none">—</span>
+                              )}
+                            </td>
+                          ))}
+
+                          {/* Member Total Yield Column */}
+                          <td className="py-4 px-5 text-right bg-[#fffbf0]/40">
+                            <div>
+                              <span className="font-black text-base text-[#725c00] font-numeric-data block">
+                                {formatIndianCurrency(row.total, true, 2)}
+                              </span>
+                              <span className="text-[10px] text-[#6f7973] font-semibold">
+                                {memberShare}% of family return
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+
+                  {/* Summary Footer */}
+                  <tfoot>
+                    <tr className="bg-[#fbfbf6] border-t-2 border-[#725c00]/20 font-bold">
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black uppercase text-[#725c00] tracking-wider">
+                            Total Interest by Bank
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-[#6f7973]">
+                          Across all {owners.length} family member{owners.length !== 1 ? 's' : ''}
+                        </span>
+                      </td>
+
+                      {/* Bank Column Yield Totals */}
+                      {yieldMatrix.bankTotals.map((tot, tIdx) => {
+                        const bankShare = yieldMatrix.grandTotal > 0 
+                          ? ((tot.sum / yieldMatrix.grandTotal) * 100).toFixed(1) 
+                          : '0.0';
+
+                        return (
+                          <td key={`yield-tot-${tot.bank}-${tIdx}`} className="py-4 px-4 text-right">
+                            <span className="font-black text-sm text-[#181c1a] font-numeric-data block">
+                              {formatIndianCurrency(tot.sum, true, 2)}
+                            </span>
+                            <span className="text-[10px] text-[#725c00] font-bold">
+                              {bankShare}% share
+                            </span>
+                          </td>
+                        );
+                      })}
+
+                      {/* Grand Total Family Yield */}
+                      <td className="py-4 px-5 text-right bg-[#725c00] text-white">
+                        <span className="text-[10px] uppercase font-bold tracking-wider opacity-90 block mb-0.5">
+                          Total Family Return
+                        </span>
+                        <span className="font-black text-lg text-white font-numeric-data tracking-tight block">
+                          {formatIndianCurrency(yieldMatrix.grandTotal, true, 2)}
+                        </span>
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Bank Portfolio Folders Ledger Section */}

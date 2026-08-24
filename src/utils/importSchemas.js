@@ -97,22 +97,33 @@ export const COLUMN_ALIASES = {
     'Lender': ['lender', 'bank', 'institution', 'lending entity'],
     'Loan Type': ['loan type', 'type', 'category'],
     'Owner': ['owner', 'borrower', 'account owner', 'primary owner'],
-    'Principal Amount': ['principal amount', 'principal', 'sanctioned amount', 'loan amount'],
-    'Outstanding Amount': ['outstanding amount', 'outstanding', 'current balance', 'balance'],
-    'Interest Rate': ['interest rate', 'rate', 'roi'],
-    'EMI Amount': ['emi amount', 'emi', 'monthly emi'],
-    'Maturity Date': ['maturity date', 'maturity', 'end date', 'tenure end date']
+    'Sanctioned Amount': ['sanctioned amount', 'sanctioned', 'sanction amount', 'sanctioned principal', 'original principal', 'principal amount', 'principal', 'loan amount', 'original loan amount'],
+    'Principal Amount': ['principal amount', 'principal', 'sanctioned amount', 'loan amount', 'original principal'],
+    'Outstanding Amount': ['outstanding amount', 'outstanding', 'current outstanding', 'current balance', 'balance', 'closing balance'],
+    'Interest Rate': ['interest rate', 'rate', 'roi', 'rate of interest', 'interest'],
+    'EMI Amount': ['emi amount', 'emi', 'monthly emi', 'installment'],
+    'EMI Due Date': ['emi due date', 'emi due day', 'emi date', 'due date', 'due day'],
+    'Start Date': ['start date', 'disbursement date', 'loan date', 'date'],
+    'Maturity Date': ['maturity date', 'maturity', 'end date', 'tenure end date'],
+    'Status': ['status', 'loan status', 'account status'],
+    'Collateral': ['collateral', 'security', 'hypothecation', 'collateral details'],
+    'Notes': ['notes', 'remarks', 'tax benefit', 'notes/remarks']
   },
   insurance: {
-    'Policy Name': ['policy name', 'plan name', 'name'],
-    'Insurer': ['insurer', 'insurance company', 'company', 'provider'],
-    'Policy Type': ['policy type', 'type', 'category'],
-    'Owner': ['owner', 'policyholder', 'insured', 'account owner'],
-    'Sum Assured': ['sum assured', 'cover amount', 'coverage'],
-    'Premium Amount': ['premium amount', 'premium', 'annual premium'],
-    'Premium Frequency': ['premium frequency', 'frequency', 'payment mode', 'mode'],
-    'Policy Start Date': ['policy start date', 'start date', 'issue date', 'commencement date', 'date'],
-    'Maturity Date': ['maturity date', 'end date', 'expiry date']
+    'Policy Name': ['policy name', 'policy', 'policy name / number', 'policy number', 'name', 'plan name', 'scheme name', 'policy description'],
+    'Insurer': ['insurer', 'insurance company', 'company', 'provider', 'insurance provider', 'institution'],
+    'Policy Type': ['policy type', 'type', 'insurance type', 'category', 'plan type'],
+    'Owner': ['owner', 'policy owner', 'holder', 'insured', 'policyholder', 'account owner', 'primary owner', 'client name'],
+    'Sum Assured': ['sum assured', 'sum assured (₹)', 'coverage', 'coverage amount', 'sa', 'cover amount', 'cover', 'life cover', 'health cover'],
+    'Premium Amount': ['premium amount', 'premium', 'premium (₹)', 'annual premium', 'premium payable', 'installment amount'],
+    'Premium Frequency': ['premium frequency', 'frequency', 'payment frequency', 'payment mode', 'mode', 'freq'],
+    'Policy Start Date': ['policy start date', 'start date', 'commencement date', 'issue date', 'date', 'inception date'],
+    'Next Due Date': ['next due date', 'next due', 'next premium date', 'due date', 'next premium due date', 'renewal date'],
+    'Maturity Date': ['maturity date', 'expiry date', 'end date', 'tenure end date', 'valid till'],
+    'Maturity Value': ['maturity value', 'maturity value (₹)', 'expected maturity', 'maturity proceeds', 'maturity amt', 'estimated maturity'],
+    'Nominee': ['nominee', 'beneficiary', 'nominee name'],
+    'Status': ['status', 'policy status', 'account status'],
+    'Notes': ['notes', 'remarks', 'notes/remarks', 'comments']
   },
   retirals: {
     'Asset Name': ['asset name', 'asset', 'scheme name', 'account name', 'name'],
@@ -190,15 +201,15 @@ export const IMPORT_SCHEMAS = {
       'Loan Name', 'Lender', 'Loan Type', 'Owner', 'Principal Amount',
       'Outstanding Amount', 'Interest Rate', 'EMI Amount', 'Maturity Date'
     ],
-    optionalColumns: ['EMI Due Date', 'Collateral']
+    optionalColumns: ['Sanctioned Amount', 'EMI Due Date', 'Start Date', 'Status', 'Collateral', 'Notes']
   },
   insurance: {
     label: 'Insurance',
     requiredColumns: [
-      'Policy Name', 'Insurer', 'Policy Type', 'Owner', 'Sum Assured',
-      'Premium Amount', 'Premium Frequency', 'Policy Start Date', 'Maturity Date'
+      'Policy Name', 'Insurer', 'Policy Type', 'Sum Assured',
+      'Premium Amount', 'Premium Frequency'
     ],
-    optionalColumns: ['Maturity Value', 'Nominee']
+    optionalColumns: ['Owner', 'Policy Start Date', 'Next Due Date', 'Maturity Date', 'Maturity Value', 'Nominee', 'Status', 'Notes']
   },
   retirals: {
     label: 'Retirement Assets',
@@ -571,7 +582,7 @@ export function checkStockMergeOrInsert(newRecord, existingStocks) {
     const sOwner = s.owner_id;
 
     const matchesStock = (normSymbol && sSym === normSymbol) || (normCompany && sComp === normCompany);
-    const matchesOwner = !sOwner || !ownerId || sOwner === ownerId;
+    const matchesOwner = String(sOwner || '') === String(ownerId || '');
 
     return matchesStock && matchesOwner;
   });

@@ -85,12 +85,15 @@ export default function PMSSection({ owners, showToast }) {
   // Load PMS from database
   // Load PMS & all assets from database
   const loadPMS = async () => {
-    if (typeof window !== 'undefined' && window.electronAPI) {
+    if (typeof window !== 'undefined' && (window.electronAPI || window.api)) {
       try {
+        const api = window.electronAPI || window.api;
         const tables = ["pms", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "property"];
         for (const t of tables) {
-          const rows = await window.electronAPI.getAll(t);
-          if (rows) DB._cache[t] = rows;
+          const rows = await api.getAll(t);
+          if (Array.isArray(rows) && rows.length > 0) {
+            DB._cache[t] = rows;
+          }
         }
       } catch (err) {
         console.error("Error syncing electron DB tables in PMS:", err);
@@ -644,6 +647,8 @@ export default function PMSSection({ owners, showToast }) {
             investmentType: cat,
             manager: String(rawManager || '').trim(),
             owner_id: findOwnerId(rawOwner),
+            fileOwner: rawOwner || '',
+            ownerCode: rawOwner || '',
             investedAmount: cost,
             currentAmount: currentVal,
             xirr: Number(xirrNum.toFixed(2)),
@@ -676,14 +681,9 @@ export default function PMSSection({ owners, showToast }) {
 
   const handleConfirmImportAllocation = async (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
     await DB.set("pms", finalData);

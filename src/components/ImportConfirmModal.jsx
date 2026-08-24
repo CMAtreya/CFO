@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { DB } from '../utils/db';
+import { ALL_MF_CATEGORIES, buildImportCategoryReport } from '../utils/mfCategoryEngine';
 
 /**
  * Standardized Indian Currency Formatter
@@ -29,8 +30,10 @@ export function ImportConfirmModal({
 }) {
   const label = assetLabel || pageName || 'Portfolio Assets';
   const effectiveImportedCount = incomingCount || importedCount || (importedItems ? importedItems.length : 0);
+  const typeLower = (assetType || label).toLowerCase();
+  const isMutualFundImport = typeLower.includes('mf') || typeLower.includes('mutual');
 
-  // Fetch owners from DB if not passed directly
+  // Fetch family members / owners from DB if not passed directly
   const availableOwners = useMemo(() => {
     if (owners && owners.length > 0) return owners;
     const dbOwners = DB.get('owners');
@@ -38,40 +41,103 @@ export function ImportConfirmModal({
     return [{ id: 'owner_cm', name: 'Chinmaya M', relationship: 'Self', is_primary: 1 }];
   }, [owners]);
 
-  const hasMultipleOwners = availableOwners.length > 1;
   const primaryOwner = availableOwners.find(o => o.is_primary) || availableOwners[0] || { id: 'owner_cm', name: 'Primary Owner' };
   
-  const [selectedOwnerId, setSelectedOwnerId] = useState(primaryOwner.id);
-  const [importMode, setImportMode] = useState(existingCount > 0 ? 'append' : 'replace');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [allocationStrategy, setAllocationStrategy] = useState('single'); // 'single' | 'from_file'
-
-  // Detect if imported items contain multiple distinct owners from file
-  const fileOwnerNames = useMemo(() => {
+  // Extract distinct owner names/codes present in the imported file
+  const distinctOwnersInFile = useMemo(() => {
     if (!importedItems || !Array.isArray(importedItems)) return [];
     const set = new Set();
     importedItems.forEach(item => {
-      if (item.owner_id) set.add(item.owner_id);
+      const raw = item.fileOwner || item.Owner || item.ownerCode || item.owner_code || item.ownerName || (item.owner_id && item.owner_id !== primaryOwner.id ? item.owner_id : null);
+      if (raw && String(raw).trim()) {
+        set.add(String(raw).trim());
+      }
     });
     return Array.from(set);
-  }, [importedItems]);
+  }, [importedItems, primaryOwner]);
 
-  const canUseFileOwners = fileOwnerNames.length > 1;
+  const [assignmentMode, setAssignmentMode] = useState(
+    distinctOwnersInFile.length > 1 ? 'perRow' : 'single'
+  );
+  const [singleOwnerId, setSingleOwnerId] = useState(primaryOwner.id);
+  const [perRowOverrides, setPerRowOverrides] = useState({});
+  const [categoryOverrides, setCategoryOverrides] = useState({});
+  const [importMode, setImportMode] = useState(existingCount > 0 ? 'append' : 'replace');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Category resolution report for Mutual Funds
+  const categoryReport = useMemo(() => {
+    if (!isMutualFundImport || !importedItems || !Array.isArray(importedItems)) {
+      return { processed: [], needsReviewCount: 0, needsReview: [] };
+    }
+    return buildImportCategoryReport(importedItems);
+  }, [isMutualFundImport, importedItems]);
+
+  // Helper to map a raw owner string from file to a known family member ID
+  const mapFileOwnerToMemberId = (fileOwnerStr) => {
+    if (!fileOwnerStr) return primaryOwner.id;
+    const str = String(fileOwnerStr).trim().toLowerCase();
+    
+    // Direct ID match
+    const byId = availableOwners.find(o => String(o.id).toLowerCase() === str);
+    if (byId) return byId.id;
+
+    // Direct Name match
+    const byName = availableOwners.find(o => String(o.name).toLowerCase() === str);
+    if (byName) return byName.id;
+
+    // Partial name / first name match
+    const byFirstName = availableOwners.find(o => String(o.name).toLowerCase().split(' ')[0] === str || str.includes(String(o.name).toLowerCase()));
+    if (byFirstName) return byFirstName.id;
+
+    // Initials match
+    const byInitials = availableOwners.find(o => {
+      const initials = o.name.split(' ').filter(Boolean).map(w => w[0]).join('').toLowerCase();
+      return initials === str;
+    });
+    if (byInitials) return byInitials.id;
+
+    return primaryOwner.id;
+  };
 
   useEffect(() => {
     if (primaryOwner) {
-      setSelectedOwnerId(primaryOwner.id);
+      setSingleOwnerId(primaryOwner.id);
     }
     setImportMode(existingCount > 0 ? 'append' : 'replace');
-    setAllocationStrategy('single');
-  }, [isOpen, primaryOwner, existingCount]);
+    setAssignmentMode(distinctOwnersInFile.length > 1 ? 'perRow' : 'single');
+
+    // Pre-populate per-row overrides matching file owners where possible
+    if (importedItems && Array.isArray(importedItems)) {
+      const initialOverrides = {};
+      const initialCategoryOverrides = {};
+
+      importedItems.forEach((item, idx) => {
+        const rawOwner = item.fileOwner || item.Owner || item.ownerCode || item.owner_code || item.ownerName;
+        if (rawOwner) {
+          initialOverrides[idx] = mapFileOwnerToMemberId(rawOwner);
+        } else if (item.owner_id) {
+          initialOverrides[idx] = item.owner_id;
+        } else {
+          initialOverrides[idx] = primaryOwner.id;
+        }
+
+        // Initialize category override from report if available
+        if (categoryReport.processed && categoryReport.processed[idx]) {
+          initialCategoryOverrides[idx] = categoryReport.processed[idx].resolvedCategory;
+        }
+      });
+
+      setPerRowOverrides(initialOverrides);
+      setCategoryOverrides(initialCategoryOverrides);
+    }
+  }, [isOpen, primaryOwner, existingCount, distinctOwnersInFile.length, importedItems, categoryReport.processed]);
 
   // Compute portfolio valuation being imported across all 11 asset types
   const portfolioSummary = useMemo(() => {
     let totalInvested = 0;
     let totalCurrent = 0;
     const count = importedItems && importedItems.length > 0 ? importedItems.length : effectiveImportedCount;
-    const typeLower = (assetType || label).toLowerCase();
 
     if (importedItems && Array.isArray(importedItems)) {
       importedItems.forEach(item => {
@@ -181,38 +247,56 @@ export function ImportConfirmModal({
       isSavings,
       isRetiral
     };
-  }, [importedItems, assetType, label, effectiveImportedCount]);
+  }, [importedItems, typeLower, effectiveImportedCount]);
 
-  const selectedOwner = availableOwners.find(o => o.id === selectedOwnerId) || primaryOwner;
-
-  const previewItems = useMemo(() => {
-    if (!importedItems || !Array.isArray(importedItems)) return [];
-    if (!searchTerm.trim()) return importedItems.slice(0, 50);
-    const q = searchTerm.toLowerCase();
-    return importedItems.filter(item => {
-      const name = item.schemeName || item.fundName || item.symbol || item.companyName || item.bankName || item.securityName || item.name || item.propertyName || item.trustEpfo || '';
-      return String(name).toLowerCase().includes(q);
-    }).slice(0, 50);
-  }, [importedItems, searchTerm]);
-
-  if (!isOpen) return null;
+  const selectedSingleOwner = availableOwners.find(o => o.id === singleOwnerId) || primaryOwner;
 
   const handleProceed = () => {
+    // Generate final allocated items applying owner assignment and resolved categories
+    const allocatedItems = importedItems.map((item, idx) => {
+      const assignedOwnerId = assignmentMode === 'single'
+        ? singleOwnerId
+        : (perRowOverrides[idx] || item.owner_id || primaryOwner.id);
+      
+      const ownerObj = availableOwners.find(o => o.id === assignedOwnerId || o.name === assignedOwnerId) || primaryOwner;
+      
+      // Determine final confirmed category for Mutual Funds
+      let finalCategory = item.fundSubType || item.category || 'Large Cap';
+      if (isMutualFundImport) {
+        finalCategory = categoryOverrides[idx] || (categoryReport.processed && categoryReport.processed[idx]?.resolvedCategory) || item.fundSubType || 'Large Cap';
+      }
+
+      const fundType = finalCategory === 'Debt' ? 'Debt' : (finalCategory === 'Hybrid' ? 'Hybrid' : (finalCategory === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+
+      return {
+        ...item,
+        owner_id: ownerObj.id,
+        ownerName: ownerObj.name,
+        Owner: ownerObj.name,
+        fundSubType: finalCategory,
+        category: finalCategory,
+        fundType: fundType
+      };
+    });
+
     if (typeof onConfirm === 'function') {
       onConfirm({
-        selectedOwnerId,
+        allocatedItems,
+        importedItems: allocatedItems,
+        selectedOwnerId: singleOwnerId,
+        selectedOwner: selectedSingleOwner,
         importMode,
-        allocationStrategy,
-        selectedOwner,
-        portfolioSummary,
-        importedItems
+        assignmentMode,
+        portfolioSummary
       });
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-4 animate-fade-in overflow-y-auto">
-      <div className="bg-[#ffffff] dark:bg-[#151c18] border border-solid border-[#bec9c2]/40 dark:border-[#3b4b42] rounded-3xl shadow-2xl max-w-2xl w-full my-6 text-[#191c1a] dark:text-[#e1e3e0] overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-[#ffffff] dark:bg-[#151c18] border border-solid border-[#bec9c2]/40 dark:border-[#3b4b42] rounded-3xl shadow-2xl max-w-3xl w-full my-6 text-[#191c1a] dark:text-[#e1e3e0] overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Modal Header */}
         <div className="p-5 sm:p-6 bg-gradient-to-r from-[#003822] via-[#004e30] to-[#006d44] text-white flex items-center justify-between flex-shrink-0">
@@ -234,14 +318,14 @@ export function ImportConfirmModal({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-syne text-lg sm:text-xl font-bold tracking-tight m-0 text-white">
-                  {label} Import & Allocation
+                  {label} Import & Verification
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 text-white uppercase tracking-wider">
-                  Verified Format
+                  Verified Pipeline
                 </span>
               </div>
               <p className="text-xs text-white/80 m-0 mt-0.5 truncate max-w-xs sm:max-w-md">
-                Statement: <span className="font-semibold text-white">{fileName || 'Statement Document'}</span> ({portfolioSummary.count} {portfolioSummary.count === 1 ? 'position' : 'positions'})
+                Statement: <span className="font-semibold text-white">{fileName || 'Statement Document'}</span> ({portfolioSummary.count} {portfolioSummary.count === 1 ? 'holding' : 'holdings'})
               </p>
             </div>
           </div>
@@ -263,15 +347,14 @@ export function ImportConfirmModal({
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] font-bold tracking-wider text-[#3d5045] dark:text-[#a0b5a8] uppercase flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-sm text-[#006d44] dark:text-[#38e49d]">account_balance</span>
-                Statement Portfolio Valuation
+                Statement Valuation Overview
               </span>
               <span className="text-xs font-bold text-[#006d44] dark:text-[#38e49d] bg-[#006d44]/10 dark:bg-[#38e49d]/10 px-2.5 py-0.5 rounded-full">
-                {portfolioSummary.count} Records Being Allocated
+                {portfolioSummary.count} Records Ready to Import
               </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {/* Cost / Invested Metric */}
               <div className="p-3 rounded-xl bg-white dark:bg-[#151c18] border border-[#bec9c2]/30 dark:border-[#324338]">
                 <div className="text-[10px] uppercase font-bold text-[#5c6e64] dark:text-[#889d91] truncate">
                   {portfolioSummary.costLabel}
@@ -281,7 +364,6 @@ export function ImportConfirmModal({
                 </div>
               </div>
 
-              {/* Valuation / Current Value Metric */}
               <div className="p-3 rounded-xl bg-white dark:bg-[#151c18] border border-[#bec9c2]/30 dark:border-[#324338]">
                 <div className="text-[10px] uppercase font-bold text-[#5c6e64] dark:text-[#889d91] truncate">
                   {portfolioSummary.valuationLabel}
@@ -291,7 +373,6 @@ export function ImportConfirmModal({
                 </div>
               </div>
 
-              {/* Growth / Gain Metric (for investments) */}
               <div className="p-3 rounded-xl bg-white dark:bg-[#151c18] border border-[#bec9c2]/30 dark:border-[#324338] col-span-2 sm:col-span-1">
                 <div className="text-[10px] uppercase font-bold text-[#5c6e64] dark:text-[#889d91] truncate">
                   {portfolioSummary.isLoan ? 'EMI & Liability' : portfolioSummary.isInsurance ? 'Insurance Cover' : 'Unrealized Gain / P&L'}
@@ -314,97 +395,284 @@ export function ImportConfirmModal({
             </div>
           </div>
 
-          {/* Owner Allocation Section */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold uppercase tracking-wider text-[#191c1a] dark:text-[#e1e3e0] flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-base text-[#006d44] dark:text-[#38e49d]">person_add</span>
-                Assign Portfolio Ownership
-              </label>
-              {hasMultipleOwners ? (
+          {/* STEP 4: Category Review Step for Mutual Funds (Triggered when categories are inferred or unresolved) */}
+          {isMutualFundImport && categoryReport.needsReviewCount > 0 && (
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#fffbf0] dark:bg-[#2a2211] border border-solid border-[#e5ba55]/50 dark:border-[#7a5e20] shadow-sm space-y-3 animate-fade-in">
+              <div className="flex items-center justify-between gap-2 border-b border-solid border-[#e5ba55]/30 pb-2">
+                <h3 className="font-bold text-sm text-[#725c00] dark:text-[#fed978] m-0 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-lg">category</span>
+                  Confirm Categories for {categoryReport.needsReviewCount} Fund{categoryReport.needsReviewCount > 1 ? 's' : ''}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#725c00]/15 text-[#725c00] dark:text-[#fed978]">
+                  Verification Required
+                </span>
+              </div>
+              <p className="text-[11px] text-[#725c00] dark:text-[#e0c477] m-0">
+                These categories were {categoryReport.needsReview.some(r => r.categorySource === 'unresolved') ? 'inferred or could not be determined' : 'inferred from the fund name'} since the file didn't specify a recognized category. Confirm or change them below.
+              </p>
+
+              <div className="border border-solid border-[#e5ba55]/30 dark:border-[#7a5e20] rounded-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar bg-white dark:bg-[#1c2620]">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 bg-[#fdf5df] dark:bg-[#382d16] text-[10px] font-bold text-[#725c00] dark:text-[#fed978] uppercase border-b border-[#e5ba55]/30">
+                    <tr>
+                      <th className="p-2.5 pl-3">Fund Name</th>
+                      <th className="p-2.5">Detected Category</th>
+                      <th className="p-2.5 pr-3">Confirm / Change</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#bec9c2]/20 dark:divide-[#2e3e34]">
+                    {categoryReport.needsReview.map((row) => {
+                      const origIdx = categoryReport.processed.indexOf(row);
+                      const currentSelectedCat = categoryOverrides[origIdx] || row.resolvedCategory;
+                      const isUnresolved = row.categorySource === 'unresolved';
+
+                      return (
+                        <tr key={origIdx} className="hover:bg-[#fff9e8] dark:hover:bg-[#2f2716] transition-colors">
+                          <td className="p-2.5 pl-3 font-medium text-[#191c1a] dark:text-[#e1e3e0] truncate max-w-[220px]" title={row['Fund Name'] || row.schemeName}>
+                            {row['Fund Name'] || row.schemeName || `Fund #${origIdx + 1}`}
+                          </td>
+                          <td className="p-2.5">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isUnresolved
+                                ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 border border-amber-300'
+                                : 'bg-[#e2faec] dark:bg-[#004e30]/40 text-[#006d44] dark:text-[#38e49d]'
+                            }`}>
+                              {row.resolvedCategory} ({isUnresolved ? 'Unresolved' : 'Inferred'})
+                            </span>
+                          </td>
+                          <td className="p-2.5 pr-3">
+                            <select
+                              value={currentSelectedCat}
+                              onChange={e => setCategoryOverrides({
+                                ...categoryOverrides,
+                                [origIdx]: e.target.value
+                              })}
+                              className="w-full p-1.5 rounded-lg border border-[#bec9c2]/60 dark:border-[#3a4a3f] bg-white dark:bg-[#1c2620] text-[#191c1a] dark:text-[#e1e3e0] text-xs font-semibold focus:ring-2 focus:ring-[#006d44] outline-none"
+                            >
+                              {ALL_MF_CATEGORIES.map(cat => (
+                                <option key={cat} value={cat}>{cat}</option>
+                              ))}
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Owner Assignment Step */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#151c18] border border-solid border-[#bec9c2]/40 dark:border-[#324338] shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-solid border-[#bec9c2]/20 dark:border-[#2e3e34] pb-3">
+              <div>
+                <h3 className="font-bold text-sm text-[#191c1a] dark:text-[#e1e3e0] m-0 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#006d44] dark:text-[#38e49d] text-lg">person_add</span>
+                  Assign Owner for {portfolioSummary.count} Imported Holdings
+                </h3>
+                {distinctOwnersInFile.length > 0 ? (
+                  <p className="text-[11px] text-[#5c6e64] dark:text-[#889d91] m-0 mt-1">
+                    File contains owner value{distinctOwnersInFile.length > 1 ? 's' : ''}: <strong className="font-semibold text-[#006d44] dark:text-[#38e49d]">{distinctOwnersInFile.join(', ')}</strong>. You can keep these or reassign below.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#5c6e64] dark:text-[#889d91] m-0 mt-1">
+                    Select a family member to assign ownership for all imported holdings, or assign individually per fund.
+                  </p>
+                )}
+              </div>
+
+              {availableOwners.length > 1 ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#006d44]/15 text-[#006d44] dark:text-[#38e49d]">
                   {availableOwners.length} Family Members Registered
                 </span>
               ) : null}
             </div>
 
-            {/* If multiple owners, show prominent notification banner */}
-            {hasMultipleOwners ? (
-              <div className="p-3 rounded-xl bg-[#e2faec] dark:bg-[#004e30]/30 border border-[#006d44]/30 dark:border-[#38e49d]/30 text-xs text-[#003822] dark:text-[#a0eec9] flex items-center gap-2.5 shadow-sm">
-                <span className="material-symbols-outlined text-lg text-[#006d44] dark:text-[#38e49d] flex-shrink-0">
-                  diversity_3
-                </span>
+            {/* Assignment Mode Toggle */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className={`p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all ${
+                assignmentMode === 'single'
+                  ? 'bg-[#e2faec] dark:bg-[#004e30]/30 border-[#006d44] dark:border-[#38e49d]'
+                  : 'bg-white dark:bg-[#1c2620] border-[#bec9c2]/40 dark:border-[#2e3e34]'
+              }`}>
+                <input
+                  type="radio"
+                  name="assignmentMode"
+                  value="single"
+                  checked={assignmentMode === 'single'}
+                  onChange={() => setAssignmentMode('single')}
+                  className="mt-0.5 text-[#006d44] focus:ring-[#006d44]"
+                />
                 <div>
-                  <strong className="font-bold">Multiple Family Members Detected:</strong> Please select which family member owns this {label} portfolio of <strong className="font-bold text-[#006d44] dark:text-[#38e49d]">{fmtCurr(portfolioSummary.totalCurrent || portfolioSummary.totalInvested)}</strong>.
+                  <div className="text-xs font-bold text-[#191c1a] dark:text-[#e1e3e0]">
+                    Assign all {portfolioSummary.count} holdings to one family member
+                  </div>
+                  <div className="text-[10px] text-[#5c6e64] dark:text-[#889d91] mt-0.5">
+                    Sets the same owner for every holding in this statement.
+                  </div>
                 </div>
-              </div>
-            ) : null}
+              </label>
 
-            {/* Owner Selection Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {availableOwners.map(owner => {
-                const isSelected = selectedOwnerId === owner.id && allocationStrategy === 'single';
-                return (
-                  <button
-                    key={owner.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedOwnerId(owner.id);
-                      setAllocationStrategy('single');
-                    }}
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
-                      isSelected
-                        ? 'bg-[#e2faec] dark:bg-[#004e30]/30 border-[#006d44] dark:border-[#38e49d] ring-2 ring-[#006d44]/20'
-                        : 'bg-white dark:bg-[#1c2620] border-[#bec9c2]/40 dark:border-[#2e3e34] hover:bg-[#f4f7f5] dark:hover:bg-[#232f28]'
-                    }`}
-                  >
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                      isSelected
-                        ? 'bg-[#006d44] text-white'
-                        : 'bg-[#e8ece9] dark:bg-[#2e3e34] text-[#3d5045] dark:text-[#c0d4c7]'
-                    }`}>
-                      {String(owner.name || 'P').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-[#191c1a] dark:text-[#e1e3e0] truncate">
-                          {owner.name}
-                        </span>
-                        {owner.is_primary ? (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-[#006d44]/15 text-[#006d44] dark:text-[#38e49d] uppercase">
-                            Primary
+              <label className={`p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all ${
+                assignmentMode === 'perRow'
+                  ? 'bg-[#e2faec] dark:bg-[#004e30]/30 border-[#006d44] dark:border-[#38e49d]'
+                  : 'bg-white dark:bg-[#1c2620] border-[#bec9c2]/40 dark:border-[#2e3e34]'
+              }`}>
+                <input
+                  type="radio"
+                  name="assignmentMode"
+                  value="perRow"
+                  checked={assignmentMode === 'perRow'}
+                  onChange={() => setAssignmentMode('perRow')}
+                  className="mt-0.5 text-[#006d44] focus:ring-[#006d44]"
+                />
+                <div>
+                  <div className="text-xs font-bold text-[#191c1a] dark:text-[#e1e3e0]">
+                    Assign owner individually per fund
+                  </div>
+                  <div className="text-[10px] text-[#5c6e64] dark:text-[#889d91] mt-0.5">
+                    Customize the owner for each individual holding row.
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            {/* Mode 1: Single Owner Selection */}
+            {assignmentMode === 'single' && (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {availableOwners.map(owner => {
+                    const isSelected = singleOwnerId === owner.id;
+                    return (
+                      <button
+                        key={owner.id}
+                        type="button"
+                        onClick={() => setSingleOwnerId(owner.id)}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                          isSelected
+                            ? 'bg-[#e2faec] dark:bg-[#004e30]/30 border-[#006d44] dark:border-[#38e49d] ring-2 ring-[#006d44]/20'
+                            : 'bg-white dark:bg-[#1c2620] border-[#bec9c2]/40 dark:border-[#2e3e34] hover:bg-[#f4f7f5] dark:hover:bg-[#232f28]'
+                        }`}
+                      >
+                        <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                          isSelected
+                            ? 'bg-[#006d44] text-white'
+                            : 'bg-[#e8ece9] dark:bg-[#2e3e34] text-[#3d5045] dark:text-[#c0d4c7]'
+                        }`}>
+                          {String(owner.name || 'P').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-[#191c1a] dark:text-[#e1e3e0] truncate">
+                              {owner.name}
+                            </span>
+                            {owner.is_primary ? (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-[#006d44]/15 text-[#006d44] dark:text-[#38e49d] uppercase">
+                                Primary
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="text-[10px] text-[#5c6e64] dark:text-[#889d91]">
+                            {owner.relationship || 'Family Member'}
+                          </span>
+                        </div>
+                        {isSelected ? (
+                          <span className="material-symbols-outlined text-[#006d44] dark:text-[#38e49d] text-lg">
+                            check_circle
                           </span>
                         ) : null}
-                      </div>
-                      <span className="text-[10px] text-[#5c6e64] dark:text-[#889d91]">
-                        {owner.relationship || 'Family Member'}
-                      </span>
-                    </div>
-                    {isSelected ? (
-                      <span className="material-symbols-outlined text-[#006d44] dark:text-[#38e49d] text-lg">
-                        check_circle
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {/* Dynamic Allocation Value Callout */}
-            <div className="p-3 rounded-xl bg-[#eef4f0] dark:bg-[#1a251e] border border-[#d2ded6] dark:border-[#2b3a30] text-xs text-[#2c3d33] dark:text-[#b4c9bc] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-base text-[#006d44] dark:text-[#38e49d]">verified</span>
-                <span>
-                  Allocating to: <strong className="font-bold text-[#191c1a] dark:text-[#ffffff]">{selectedOwner.name}</strong> ({selectedOwner.relationship || 'Member'})
-                </span>
+                <div className="p-3 rounded-xl bg-[#eef4f0] dark:bg-[#1a251e] border border-[#d2ded6] dark:border-[#2b3a30] text-xs text-[#2c3d33] dark:text-[#b4c9bc] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-base text-[#006d44] dark:text-[#38e49d]">verified</span>
+                    <span>
+                      Allocating all {portfolioSummary.count} holdings to: <strong className="font-bold text-[#191c1a] dark:text-[#ffffff]">{selectedSingleOwner.name}</strong> ({selectedSingleOwner.relationship || 'Member'})
+                    </span>
+                  </div>
+                </div>
               </div>
-              <span className="font-mono font-bold text-[#006d44] dark:text-[#38e49d] text-sm">
-                {fmtCurr(portfolioSummary.totalCurrent || portfolioSummary.totalInvested)}
-              </span>
-            </div>
+            )}
+
+            {/* Mode 2: Per-Row Owner Assignment Table */}
+            {assignmentMode === 'perRow' && (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#3d5045] dark:text-[#a0b5a8] uppercase">
+                    Individual Holding Owner Mapping
+                  </span>
+                  {portfolioSummary.count > 5 ? (
+                    <input
+                      type="text"
+                      placeholder="Search fund name..."
+                      value={searchTerm}
+                      onChange={e => setSearchTerm(e.target.value)}
+                      className="px-2 py-1 rounded-lg text-xs border border-[#bec9c2]/40 bg-white dark:bg-[#1c2620] text-[#191c1a] dark:text-[#e1e3e0] outline-none"
+                    />
+                  ) : null}
+                </div>
+
+                <div className="border border-solid border-[#bec9c2]/30 dark:border-[#2e3e34] rounded-xl overflow-hidden max-h-60 overflow-y-auto custom-scrollbar">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="sticky top-0 bg-[#e8ece9] dark:bg-[#232f28] text-[10px] font-bold text-[#404944] dark:text-[#a0b5a8] uppercase border-b border-[#bec9c2]/30">
+                      <tr>
+                        <th className="p-2.5 pl-3">Fund / Asset Name</th>
+                        <th className="p-2.5">File Owner</th>
+                        <th className="p-2.5 pr-3">Assign To</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#bec9c2]/20 dark:divide-[#2e3e34]">
+                      {importedItems
+                        .filter(item => {
+                          if (!searchTerm.trim()) return true;
+                          const name = item.schemeName || item.fundName || item.symbol || item.companyName || item.name || '';
+                          return String(name).toLowerCase().includes(searchTerm.toLowerCase());
+                        })
+                        .map((item) => {
+                          const originalIdx = importedItems.indexOf(item);
+                          const name = item.schemeName || item.fundName || item.symbol || item.companyName || item.bankName || item.securityName || item.name || `Holding #${originalIdx + 1}`;
+                          const rawFileOwner = item.fileOwner || item.Owner || item.ownerCode || item.owner_code || item.ownerName || '—';
+                          const currentAssignedId = perRowOverrides[originalIdx] || item.owner_id || primaryOwner.id;
+
+                          return (
+                            <tr key={originalIdx} className="hover:bg-[#f0f5f1] dark:hover:bg-[#1a251e] transition-colors">
+                              <td className="p-2.5 pl-3 font-medium text-[#191c1a] dark:text-[#e1e3e0] truncate max-w-[240px]" title={name}>
+                                {name}
+                              </td>
+                              <td className="p-2.5 font-mono text-[11px] text-[#5c6e64] dark:text-[#889d91]">
+                                {rawFileOwner}
+                              </td>
+                              <td className="p-2.5 pr-3">
+                                <select
+                                  value={currentAssignedId}
+                                  onChange={e => setPerRowOverrides({
+                                    ...perRowOverrides,
+                                    [originalIdx]: e.target.value
+                                  })}
+                                  className="w-full p-1.5 rounded-lg border border-[#bec9c2]/60 dark:border-[#3a4a3f] bg-white dark:bg-[#1c2620] text-[#191c1a] dark:text-[#e1e3e0] text-xs font-semibold focus:ring-2 focus:ring-[#006d44] outline-none"
+                                >
+                                  {availableOwners.map(m => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.name} {m.relationship ? `(${m.relationship})` : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Import Mode Selection (Append / Replace) */}
+          {/* Import Action (Append vs Replace) */}
           {existingCount > 0 ? (
             <div className="space-y-2">
               <label className="text-xs font-bold uppercase tracking-wider text-[#191c1a] dark:text-[#e1e3e0] block">
@@ -429,7 +697,7 @@ export function ImportConfirmModal({
                       Merge / Add to Existing ({existingCount} current)
                     </div>
                     <div className="text-[10px] text-[#5c6e64] dark:text-[#889d91] mt-0.5">
-                      Preserves current records and adds or consolidates new positions.
+                      Preserves current records and adds or consolidates new positions per owner.
                     </div>
                   </div>
                 </label>
@@ -460,71 +728,6 @@ export function ImportConfirmModal({
             </div>
           ) : null}
 
-          {/* Asset Preview Table */}
-          {previewItems.length > 0 ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#191c1a] dark:text-[#e1e3e0]">
-                  Statement Holdings Preview ({portfolioSummary.count})
-                </label>
-                {portfolioSummary.count > 5 ? (
-                  <input
-                    type="text"
-                    placeholder="Filter preview..."
-                    value={searchTerm}
-                    onChange={e => setSearchTerm(e.target.value)}
-                    className="px-2 py-1 rounded-lg text-xs border border-[#bec9c2]/40 bg-white dark:bg-[#1c2620] text-[#191c1a] dark:text-[#e1e3e0] outline-none"
-                  />
-                ) : null}
-              </div>
-
-              <div className="border border-solid border-[#bec9c2]/30 dark:border-[#2e3e34] rounded-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="sticky top-0 bg-[#e8ece9] dark:bg-[#232f28] text-[10px] font-bold text-[#404944] dark:text-[#a0b5a8] uppercase border-b border-[#bec9c2]/30">
-                    <tr>
-                      <th className="p-2 pl-3">Asset / Scheme Name</th>
-                      <th className="p-2 text-right">Units / Quantity</th>
-                      <th className="p-2 text-right">{portfolioSummary.costLabel}</th>
-                      <th className="p-2 text-right pr-3">{portfolioSummary.valuationLabel}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#bec9c2]/20 dark:divide-[#2e3e34]">
-                    {previewItems.map((item, idx) => {
-                      const name = item.schemeName || item.fundName || item.symbol || item.companyName || item.bankName || item.securityName || item.name || item.propertyName || item.trustEpfo || `Position #${idx + 1}`;
-                      const units = Number(item.unitBalance || item.units || item.qty || item.quantity || item.grams || 0);
-                      
-                      let cost = Number(item.costValue || item.investedAmount || item.principal || item.purchaseValue || item.valueAtCost || item.amount || item.currentAmount || item.balance || 0);
-                      if (!cost && units > 0 && item.avgCost) cost = units * item.avgCost;
-                      if (!cost && units > 0 && item.purchaseNav) cost = units * item.purchaseNav;
-                      if (!cost && units > 0 && item.ratePerGram) cost = units * item.ratePerGram;
-
-                      let mkt = Number(item.marketValue || item.currentValue || item.currentAmount || item.outstanding || item.sumAssured || item.valueAtMarket || item.maturityAmt || item.balance || cost);
-                      if (units > 0 && item.cmp) mkt = units * item.cmp;
-                      if (units > 0 && item.nav) mkt = units * item.nav;
-
-                      return (
-                        <tr key={idx} className="hover:bg-[#f0f5f1] dark:hover:bg-[#1a251e] transition-colors">
-                          <td className="p-2 pl-3 font-medium text-[#191c1a] dark:text-[#e1e3e0] truncate max-w-[200px]" title={name}>
-                            {name}
-                          </td>
-                          <td className="p-2 text-right font-mono text-[#5c6e64] dark:text-[#889d91]">
-                            {units > 0 ? units.toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '—'}
-                          </td>
-                          <td className="p-2 text-right font-mono font-medium text-[#191c1a] dark:text-[#e1e3e0]">
-                            {cost > 0 ? fmtCurr(cost) : '—'}
-                          </td>
-                          <td className="p-2 text-right font-mono font-bold text-[#006d44] dark:text-[#38e49d] pr-3">
-                            {fmtCurr(mkt)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : null}
-
         </div>
 
         {/* Modal Footer */}
@@ -543,7 +746,9 @@ export function ImportConfirmModal({
             className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#006d44] to-[#00875a] text-white font-bold text-xs hover:opacity-95 transition-all cursor-pointer border-none flex items-center gap-2 shadow-lg shadow-[#006d44]/20 active:scale-[0.98]"
           >
             <span className="material-symbols-outlined text-base">check_circle</span>
-            Allocate {fmtCurr(portfolioSummary.totalCurrent || portfolioSummary.totalInvested)} to {selectedOwner.name}
+            {assignmentMode === 'single'
+              ? `Continue with ${portfolioSummary.count} holdings for ${selectedSingleOwner.name}`
+              : `Continue with ${portfolioSummary.count} holdings`}
           </button>
         </div>
 

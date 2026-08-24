@@ -11,16 +11,16 @@ export function buildPortfolioTimeline(holdings) {
 
   return sorted.map(stock => {
     const invested = (Number(stock.qty) || 0) * (Number(stock.avgCost) || 0);
-    const current = (Number(stock.qty) || 0) * (Number(stock.cmp) || 0);
+    const current = (Number(stock.qty) || 0) * (Number(stock.cmp || stock.avgCost) || 0);
     cumInvested += invested;
     cumCurrent += current;
 
     return {
       label: stock.companyName || stock.symbol,
       ticker: stock.symbol,
-      cumulativeInvested: Math.round(cumInvested),
-      cumulativeCurrent: Math.round(cumCurrent),
-      gain: Math.round(cumCurrent - cumInvested)
+      cumulativeInvested: Math.round(cumInvested * 100) / 100,
+      cumulativeCurrent: Math.round(cumCurrent * 100) / 100,
+      gain: Math.round((cumCurrent - cumInvested) * 100) / 100
     };
   });
 }
@@ -85,11 +85,12 @@ export default function PortfolioValueChart({ holdings }) {
                 const idx = ctx.dataIndex;
                 const point = timeline[idx];
                 if (ctx.datasetIndex === 0) {
-                  return 'Invested: ₹' + point.cumulativeInvested.toLocaleString('en-IN');
+                  return 'Invested: ₹' + point.cumulativeInvested.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 }
+                const gainSign = point.gain >= 0 ? '+' : '−';
                 return [
-                  'Current: ₹' + point.cumulativeCurrent.toLocaleString('en-IN'),
-                  'Gain: +₹' + point.gain.toLocaleString('en-IN')
+                  'Current: ₹' + point.cumulativeCurrent.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                  'Gain: ' + gainSign + '₹' + Math.abs(point.gain).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                 ];
               }
             }
@@ -106,7 +107,12 @@ export default function PortfolioValueChart({ holdings }) {
             ticks: {
               color: muted,
               font: { size: 11 },
-              callback: (v) => '₹' + (v / 100000).toFixed(1) + 'L'
+              callback: (v) => {
+                const absV = Math.abs(v);
+                if (absV >= 1e7) return '₹' + (v / 1e7).toFixed(2) + ' Cr';
+                if (absV >= 1e5) return '₹' + (v / 1e5).toFixed(2) + ' L';
+                return '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              }
             }
           }
         }

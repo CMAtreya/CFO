@@ -332,25 +332,40 @@ export default function BondsSection({ owners, showToast }) {
     return { topName, topPct, sorted };
   }, [allocation, totalMarket]);
 
-  // Owner vs Bond Type Matrix
+  // Helper for bond type icons
+  const getBondTypeIcon = (type) => {
+    const t = (type || "").toLowerCase();
+    if (t.includes("gov") || t.includes("sovereign") || t.includes("rbi") || t.includes("g-sec") || t.includes("treasury")) return "account_balance";
+    if (t.includes("corp") || t.includes("debt") || t.includes("ncd") || t.includes("debenture")) return "corporate_fare";
+    if (t.includes("tax")) return "receipt_long";
+    if (t.includes("infra")) return "domain";
+    if (t.includes("psu") || t.includes("state")) return "apartment";
+    return "payments";
+  };
+
+  // Owner vs Bond Type Matrix Data Preparation
   const matrixData = useMemo(() => {
-    const types = ["Government Bond", "Corporate Debt", "Tax-Free Bond", "RBI Sovereign"];
+    const defaultTypes = ["Government Bond", "Corporate Debt", "Tax-Free Bond", "RBI Sovereign"];
+    const foundTypes = Array.from(new Set(data.map(b => (b.bondType || "Other").trim()).filter(Boolean)));
+    const types = foundTypes.length > 0 ? foundTypes : defaultTypes;
+
     const rows = owners.map(owner => {
       const ownerBonds = data.filter(b => String(b.owner_id) === String(owner.id));
       const typeContributions = types.map(type => {
         const sum = ownerBonds
-          .filter(b => b.bondType === type)
+          .filter(b => (b.bondType || "Other").trim() === type)
           .reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
         return { type, sum };
       });
       const total = ownerBonds.reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
+      const ownerBondCount = ownerBonds.length;
       const initials = (owner.name || "").split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || "FM";
-      return { owner, initials, typeContributions, total };
-    }).filter(row => row.total > 0);
+      return { owner, initials, typeContributions, total, ownerBondCount };
+    }).filter(row => row.total > 0 || (owners.length === 1 && data.length > 0));
 
     const typeTotals = types.map(type => {
       const sum = data
-        .filter(b => b.bondType === type)
+        .filter(b => (b.bondType || "Other").trim() === type)
         .reduce((s, b) => s + (Number(b.valueAtMarket) || 0), 0);
       return { type, sum };
     });
@@ -504,6 +519,8 @@ export default function BondsSection({ owners, showToast }) {
             bondType: mapBondType(rawCategory),
             issuer: String(rawIssuer).trim() || 'Govt / Corporate',
             owner_id: findOwnerId(rawOwner),
+            fileOwner: rawOwner || '',
+            ownerCode: rawOwner || '',
             valueAtCost: costVal,
             valueAtMarket: marketVal,
             coupon: parseRate(rawCoupon),
@@ -532,14 +549,9 @@ export default function BondsSection({ owners, showToast }) {
 
   const handleConfirmImportAllocation = async (result) => {
     if (!pendingImport) return;
-    const targetOwnerId = result?.selectedOwnerId || owners[0]?.id || "";
+    const allocatedItems = result?.allocatedItems || pendingImport.importedItems;
     const importMode = result?.importMode || (data.length > 0 ? 'append' : 'replace');
-    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Family Member";
-
-    const allocatedItems = pendingImport.importedItems.map(item => ({
-      ...item,
-      owner_id: targetOwnerId
-    }));
+    const targetOwnerName = result?.selectedOwner?.name || owners[0]?.name || "Assigned Family Member";
 
     const finalData = importMode === 'replace' ? allocatedItems : [...data, ...allocatedItems];
     await DB.set("bonds", finalData);
@@ -836,86 +848,184 @@ export default function BondsSection({ owners, showToast }) {
 
         </div>
 
-        {/* Matrix Section */}
+        {/* Owner vs Bond Type Contributions Matrix Section */}
         <section className="mb-10">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-bold text-[#181c1a] m-0">Owner vs Bond Type Contributions Matrix</h2>
-            <span className="text-xs text-[#3f4944] uppercase font-bold tracking-wider">Invested Amount by Family & Bond Type</span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#004532]/10 flex items-center justify-center text-[#004532]">
+                <span className="material-symbols-outlined text-xl">grid_view</span>
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-[#181c1a] m-0 font-syne tracking-tight">Owner vs Bond Type Contributions Matrix</h2>
+                <p className="text-xs text-[#404944] mt-0.5">Cross-allocation of bond investments across family members and debt categories</p>
+              </div>
+            </div>
+            {matrixData.types.length > 0 && data.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#e8f5e9] text-[#004532] border border-[#004532]/15 shadow-2xs">
+                  <span className="w-2 h-2 rounded-full bg-[#00a86b] animate-pulse"></span>
+                  {matrixData.types.length} Bond Categor{matrixData.types.length !== 1 ? 'ies' : 'y'} • {data.length} Active Holding{data.length !== 1 ? 's' : ''}
+                </span>
+              </div>
+            )}
           </div>
 
-          <div className="bg-white border border-[#bec9c2] rounded-2xl overflow-hidden p-6 shadow-sm">
-            <div className="overflow-x-auto no-scrollbar">
-              <table className="w-full min-w-[700px] border-collapse">
-                <thead>
-                  <tr className="border-b border-[#bec9c2]/30 text-left">
-                    <th className="pb-4 w-[25%] font-bold text-xs uppercase text-[#3f4944] tracking-wider">Family Member</th>
-                    <th className="pb-4 w-[50%] font-bold text-xs uppercase text-[#3f4944] tracking-wider text-center">Bond Type Contributions</th>
-                    <th className="pb-4 w-[25%] font-bold text-xs uppercase text-[#004532] tracking-wider text-right">Total Assets</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#bec9c2]/20">
-                  {matrixData.rows.map((row) => (
-                    <tr key={row.owner.id} className="align-middle">
-                      <td className="py-6 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-extrabold text-xs">
-                          {row.initials}
-                        </div>
-                        <span className="font-semibold text-sm text-[#181c1a]">{row.owner.name}</span>
-                      </td>
-                      
-                      <td className="py-6">
-                        <div className="flex gap-4 justify-center flex-wrap">
-                          {row.typeContributions.map((contrib, cIdx) => (
-                            contrib.sum > 0 ? (
-                              <div key={`${contrib.type}-${cIdx}`} className="bg-white p-3 rounded-xl border border-[#bec9c2]/30 relative overflow-hidden group min-w-[150px] shadow-sm">
-                                <div className="absolute top-0 left-0 w-1 h-full bg-[#004532]"></div>
-                                <span className="text-[10px] text-[#3f4944] uppercase font-bold block mb-1">{contrib.type}</span>
-                                <span className="text-base font-bold text-[#004532]">{formatIndianCurrency(contrib.sum)}</span>
+          {data.length === 0 || matrixData.rows.length === 0 ? (
+            <div className="bg-white border border-[#e1e3e0] rounded-2xl p-10 text-center shadow-sm">
+              <div className="w-14 h-14 rounded-2xl bg-[#f4f6f4] text-[#6f7973] flex items-center justify-center mx-auto mb-3">
+                <span className="material-symbols-outlined text-2xl">account_balance_wallet</span>
+              </div>
+              <h3 className="text-base font-bold text-[#181c1a] mb-1">No Active Bond Holdings</h3>
+              <p className="text-xs text-[#6f7973] max-w-md mx-auto mb-4">
+                Add your bond investments or import data via spreadsheet to view your real-time owner vs bond type matrix.
+              </p>
+              <button
+                type="button"
+                onClick={() => { setEditing(null); setShowDrawer(true); }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#004532] text-white hover:bg-[#003828] transition-colors shadow-sm cursor-pointer border-none"
+              >
+                <span className="material-symbols-outlined text-sm">add</span>
+                Add Bond Asset
+              </button>
+            </div>
+          ) : (
+            <div className="bg-white border border-[#e1e3e0] rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+              <div className="overflow-x-auto no-scrollbar">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="bg-[#f7faf8] border-b border-[#e1e3e0]">
+                      <th className="py-3.5 px-5 font-bold text-xs uppercase tracking-wider text-[#404944] min-w-[220px]">
+                        Family Member
+                      </th>
+                      {matrixData.types.map((type) => (
+                        <th 
+                          key={type} 
+                          className="py-3.5 px-4 font-bold text-xs uppercase tracking-wider text-[#404944] text-right min-w-[160px]"
+                        >
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="material-symbols-outlined text-[15px] text-[#004532]">
+                              {getBondTypeIcon(type)}
+                            </span>
+                            <span>{type}</span>
+                          </div>
+                        </th>
+                      ))}
+                      <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider text-[#004532] text-right min-w-[170px] bg-[#f0f8f4]/80">
+                        Total Bond Assets
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eef1ee]">
+                    {matrixData.rows.map((row, rIdx) => {
+                      const memberShare = matrixData.grandTotal > 0 
+                        ? ((row.total / matrixData.grandTotal) * 100).toFixed(1) 
+                        : '0.0';
+
+                      return (
+                        <tr 
+                          key={row.owner.id || rIdx} 
+                          className="hover:bg-[#fbfdfb] transition-colors group"
+                        >
+                          {/* Family Member Info */}
+                          <td className="py-4 px-5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-full bg-[#004532]/10 text-[#004532] flex items-center justify-center font-black text-xs shrink-0 border border-[#004532]/15 shadow-2xs">
+                                {row.initials}
                               </div>
-                            ) : (
-                              <div key={`${contrib.type}-${cIdx}`} className="min-w-[150px] p-3 bg-transparent border border-transparent"></div>
-                            )
+                              <div>
+                                <span className="font-bold text-sm text-[#181c1a] group-hover:text-[#004532] transition-colors block">
+                                  {row.owner.name}
+                                </span>
+                                <span className="text-[11px] text-[#6f7973]">
+                                  {row.owner.relationship || 'Self'} • {row.ownerBondCount} holding{row.ownerBondCount !== 1 ? 's' : ''}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Bond Type Matrix Cells */}
+                          {row.typeContributions.map((contrib, cIdx) => (
+                            <td key={`${row.owner.id}-${contrib.type}-${cIdx}`} className="py-4 px-4 text-right">
+                              {contrib.sum > 0 ? (
+                                <div>
+                                  <span className="font-bold text-sm text-[#181c1a] font-numeric-data block">
+                                    {formatIndianCurrency(contrib.sum)}
+                                  </span>
+                                  {row.total > 0 && (
+                                    <span className="text-[10px] text-[#004532] font-semibold">
+                                      {((contrib.sum / row.total) * 100).toFixed(0)}% of member
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[#a0aaa3] text-sm font-medium select-none">—</span>
+                              )}
+                            </td>
                           ))}
+
+                          {/* Member Total Column */}
+                          <td className="py-4 px-5 text-right bg-[#f0f8f4]/40">
+                            <div>
+                              <span className="font-black text-base text-[#004532] font-numeric-data block">
+                                {formatIndianCurrency(row.total)}
+                              </span>
+                              <span className="text-[10px] text-[#6f7973] font-semibold">
+                                {memberShare}% of total
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+
+                  {/* Summary Footer */}
+                  <tfoot>
+                    <tr className="bg-[#f3f7f4] border-t-2 border-[#004532]/20 font-bold">
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black uppercase text-[#004532] tracking-wider">
+                            Total by Type
+                          </span>
                         </div>
+                        <span className="text-[11px] text-[#6f7973]">
+                          Across all {owners.length} family member{owners.length !== 1 ? 's' : ''}
+                        </span>
                       </td>
 
-                      <td className="py-6 text-right">
-                        <div className="bg-[#004532]/5 p-3 rounded-xl border border-[#004532]/15 inline-block min-w-[160px] text-center">
-                          <p className="text-[#004532] font-black text-lg tracking-tight">
-                            {formatIndianCurrency(row.total)}
-                          </p>
-                        </div>
+                      {/* Bond Type Column Totals */}
+                      {matrixData.typeTotals.map((tot, tIdx) => {
+                        const typeShare = matrixData.grandTotal > 0 
+                          ? ((tot.sum / matrixData.grandTotal) * 100).toFixed(1) 
+                          : '0.0';
+
+                        return (
+                          <td key={`tot-${tot.type}-${tIdx}`} className="py-4 px-4 text-right">
+                            <span className="font-black text-sm text-[#181c1a] font-numeric-data block">
+                              {formatIndianCurrency(tot.sum)}
+                            </span>
+                            <span className="text-[10px] text-[#004532] font-bold">
+                              {typeShare}% share
+                            </span>
+                          </td>
+                        );
+                      })}
+
+                      {/* Grand Total */}
+                      <td className="py-4 px-5 text-right bg-[#004532] text-white">
+                        <span className="text-[10px] uppercase font-bold tracking-wider opacity-80 block mb-0.5">
+                          Portfolio Total
+                        </span>
+                        <span className="font-black text-lg text-white font-numeric-data tracking-tight block">
+                          {formatIndianCurrency(matrixData.grandTotal)}
+                        </span>
                       </td>
                     </tr>
-                  ))}
-
-                  {/* Totals Row */}
-                  <tr className="align-middle font-bold bg-[#f7faf6]/40">
-                    <td className="py-6">
-                      <span className="text-xs font-black uppercase text-[#3f4944] tracking-wider">Total by Type</span>
-                    </td>
-                    <td className="py-6">
-                      <div className="flex gap-4 justify-center flex-wrap">
-                        {matrixData.typeTotals.map((tot, tIdx) => (
-                          <div key={`${tot.type}-${tIdx}`} className="bg-[#ecefeb] p-3 rounded-xl border border-[#bec9c2]/50 min-w-[150px]">
-                            <span className="text-[9px] text-[#3f4944] uppercase font-bold block mb-1">{tot.type} Total</span>
-                            <span className="text-base font-black text-[#181c1a]">{formatIndianCurrency(tot.sum)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-6 text-right">
-                      <div className="bg-[#004532] p-3.5 rounded-xl text-center inline-block min-w-[160px] shadow-sm">
-                        <p className="text-white font-black text-lg tracking-tight">
-                          {formatIndianCurrency(matrixData.grandTotal)}
-                        </p>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                  </tfoot>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
         </section>
 
         {/* Yield Map Section */}

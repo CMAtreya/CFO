@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import mycfoLogo from '../assets/ChatGPT Image May 13, 2026, 10_06_31 AM.png';
 import LottieWrapper from './LottieWrapper';
+import { DB } from '../utils/db';
 import './auth.css';
 
 export const RegisterScreen = ({ onNavigateToLogin, theme = { text: '#181C1A' } }) => {
@@ -142,18 +143,27 @@ export const RegisterScreen = ({ onNavigateToLogin, theme = { text: '#181C1A' } 
     setFormSuccess('');
 
     try {
-      if (window.api) {
-        const res = await window.api.register({ username, password });
-        if (res.success) {
-          setFormSuccess(res.message || 'Account created successfully. Redirecting...');
+      const api = window.api || window.electronAPI;
+      if (api && api.register) {
+        const res = await api.register({ username, password });
+        if (res && res.success) {
+          setFormSuccess(res.message || 'Account created successfully. Redirecting to login...');
           setTimeout(() => {
             onNavigateToLogin();
-          }, 1500);
+          }, 1200);
         } else {
-          setFormError(res.error || 'Registration failed');
+          setFormError(res?.error || 'Registration failed');
         }
       } else {
-        setFormError('Registration is only supported in desktop mode.');
+        const res = await DB.registerWebUser({ username, password });
+        if (res && res.success) {
+          setFormSuccess(res.message || 'Account created successfully. Redirecting to login...');
+          setTimeout(() => {
+            onNavigateToLogin();
+          }, 1200);
+        } else {
+          setFormError(res?.error || 'Registration failed');
+        }
       }
     } catch (err) {
       setFormError('Registration failed: ' + err.message);
