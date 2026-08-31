@@ -39,6 +39,7 @@ import CommoditiesSection from './components/CommoditiesSection';
 import PMSSection from './components/PMSSection';
 import PropertySection from './components/PropertySection';
 import ReportsSection from './components/ReportsSection';
+import CustomAssetPage from './components/CustomAssetPage';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -151,7 +152,7 @@ export default function App() {
     }
   }, []);
 
-  const handleAuthenticated = async (username) => {
+  const handleAuthenticated = async (username, targetSection = null) => {
     const finalUsername = username || 'CFO Executive';
     setCurrentUser(finalUsername);
     sessionStorage.setItem('mycfo_session', 'true');
@@ -160,6 +161,9 @@ export default function App() {
     await DB.loadAll(finalUsername);
     const loadedOwners = DB.get('owners');
     setOwners(loadedOwners);
+    if (targetSection) {
+      setActive(targetSection);
+    }
     setDbReady(true);
     setIsAuthenticated(true);
   };
@@ -207,7 +211,10 @@ export default function App() {
       <>
         <GlobalStyles />
         {authPage === 'register' ? (
-          <RegisterScreen onNavigateToLogin={() => setAuthPage('login')} />
+          <RegisterScreen 
+            onNavigateToLogin={() => setAuthPage('login')} 
+            onAuthenticated={(user, section = 'profile') => handleAuthenticated(user, section)}
+          />
         ) : (
           <AuthScreen
             onAuthenticated={handleAuthenticated}
@@ -220,67 +227,6 @@ export default function App() {
 
   // Main App - All sections wired up
   const commonProps = { owners, showToast, onNavigateToSection: setActive, onNavigateToTab: setTopTab };
-
-  const getBreadcrumb = () => {
-    if (active === 'dashboard' && topTab === 'portfolio') {
-      return null;
-    }
-
-    let parent = 'Dashboard';
-    let child = '';
-    let targetTab = 'portfolio';
-
-    if (active === 'dashboard') {
-      if (topTab === 'finscore') { child = 'Financial Health'; }
-      else if (topTab === 'assets') { child = 'Asset Workspace'; }
-      else if (topTab === 'loan') { parent = 'Assets'; child = 'Loans & Liabilities'; }
-      else if (topTab === 'insurance') { parent = 'Protection'; child = 'Insurance'; }
-      else if (topTab === 'retirement') { parent = 'Planning'; child = 'Retirement Intelligence'; }
-      else if (topTab === 'report') { parent = 'Workspace'; child = 'Reports & Analytics'; }
-      else if (topTab === 'interest') { parent = 'Workspace'; child = 'Interest Calculator'; }
-      else if (topTab === 'maturities') { parent = 'Workspace'; child = 'FD Maturities'; }
-      else if (topTab === 'snapshots') { parent = 'Workspace'; child = 'Snapshots'; }
-      else { return null; }
-    } else {
-      if (active === 'savings') { parent = 'Assets'; child = 'Savings'; }
-      else if (active === 'fd') { parent = 'Assets'; child = 'Fixed Deposits'; }
-      else if (active === 'stocks') { parent = 'Assets'; child = 'Stocks'; }
-      else if (active === 'mf') { parent = 'Assets'; child = 'Mutual Funds'; }
-      else if (active === 'retirals') { parent = 'Assets'; child = 'Retirement Benefits'; }
-      else if (active === 'bonds') { parent = 'Assets'; child = 'Bonds'; }
-      else if (active === 'commodities') { parent = 'Assets'; child = 'Commodities'; }
-      else if (active === 'pms') { parent = 'Assets'; child = 'PMS'; }
-      else if (active === 'property') { parent = 'Assets'; child = 'Real Estate'; }
-      else if (active === 'loans') { parent = 'Assets'; child = 'Loans & Liabilities'; }
-      else if (active === 'insurance') { parent = 'Protection'; child = 'Insurance'; }
-      else if (active === 'snapshots') { parent = 'Workspace'; child = 'Snapshots'; }
-      else if (active === 'reports') { parent = 'Workspace'; child = 'Reports & Analytics'; }
-      else if (active === 'retirement') { parent = 'Planning'; child = 'Retirement Intelligence'; }
-      else if (active === 'owners') { parent = 'Settings'; child = 'Family Members'; }
-      else if (active === 'settings') { parent = 'Settings'; child = 'System Settings'; }
-      else if (active === 'profile') { parent = 'Settings'; child = 'User Profile'; }
-      else { child = active.charAt(0).toUpperCase() + active.slice(1); }
-    }
-
-    return { parent, child, targetTab };
-  };
-
-  const handleParentClick = (parent) => {
-    setActive('dashboard');
-    if (parent === 'Assets') {
-      setTopTab('assets');
-    } else if (parent === 'Liabilities') {
-      setTopTab('loan');
-    } else if (parent === 'Protection') {
-      setTopTab('insurance');
-    } else if (parent === 'Planning') {
-      setTopTab('retirement');
-    } else if (parent === 'Workspace') {
-      setTopTab('report');
-    } else {
-      setTopTab('portfolio');
-    }
-  };
 
   const sections = {
     dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
@@ -300,8 +246,9 @@ export default function App() {
     snapshots: <SnapshotsSection {...commonProps} />,
     reports: <ReportsSection 
       owners={owners} 
-      setOwners={setOwners}  // ← ADD THIS LINE
-      showToast={showToast} 
+      setOwners={setOwners}
+      showToast={showToast}
+      onNavigateToSection={setActive}
     />,
     retirement: <RetirementSection {...commonProps} />,
     owners: <OwnersSection owners={owners} setOwners={setOwners} showToast={showToast} onNavigateToSection={setActive} onNavigateToTab={setTopTab} />,
@@ -338,6 +285,7 @@ export default function App() {
         owners={owners} 
         setOwners={setOwners}
         showToast={showToast} 
+        onNavigateToSection={setActive}
       />;
     }
 
@@ -351,6 +299,18 @@ export default function App() {
 
     if (active === 'dashboard' && topTab === 'snapshots') {
       return <SnapshotsSection {...commonProps} />;
+    }
+
+    if (typeof active === 'string' && active.startsWith('custom_asset_')) {
+      const typeId = active.replace('custom_asset_', '');
+      return (
+        <CustomAssetPage 
+          assetType={{ id: typeId }} 
+          onNavigateToSection={setActive} 
+          owners={owners} 
+          showToast={showToast} 
+        />
+      );
     }
 
     if (sections[active]) {
@@ -367,6 +327,10 @@ export default function App() {
 
   return (
     <SectionNavigationContext.Provider value={{ goBack: () => {
+      if (typeof active === 'string' && active.startsWith('custom_asset_')) {
+        setActive('assets');
+        return;
+      }
       if (active === 'dashboard' && topTab !== 'portfolio') {
         setTopTab('portfolio');
         return;
@@ -426,24 +390,7 @@ export default function App() {
             padding: '24px 32px 80px 32px',
             paddingTop: '88px'
           }}>
-          {(() => {
-            const bc = getBreadcrumb();
-            if (!bc) return null;
-            return (
-              <nav className="flex items-center gap-2 mb-4 text-[#6f7973] font-label-sm text-label-sm select-none">
-                <button 
-                  type="button" 
-                  onClick={() => handleParentClick(bc.parent)}
-                  className="hover:text-[#004532] bg-transparent border-none p-0 cursor-pointer font-bold text-[#6f7973] transition-colors"
-                >
-                  {bc.parent}
-                </button>
-                <span className="material-symbols-outlined text-[14px] text-[#6f7973] leading-none">chevron_right</span>
-                <span className="text-[#002d1f] font-bold">{bc.child}</span>
-              </nav>
-            );
-          })()}
-        {renderSection()}
+          {renderSection()}
         </div>
         <EdgeBackButton show={active !== 'dashboard' || topTab !== 'portfolio'} />
       </div>

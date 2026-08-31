@@ -1,28 +1,127 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // MyCFO v2 — Price Update Utilities
-// Fetch current market prices for stocks and mutual funds
+// Real-time and Daily Market Price Synchronizer for NSE/BSE Stocks & Mutual Funds
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Fetch stock price from Yahoo Finance
- * Uses CORS proxy to avoid browser restrictions
- * @param {string} symbol - Stock symbol (e.g., "RELIANCE.NS", "TCS.BO")
- * @returns {Object} { success, data: { symbol, name, price, currency } }
+ * Checks if the Indian Stock Market (NSE/BSE) is currently live.
+ * Regular trading hours: Monday - Friday, 09:15 AM to 03:30 PM IST (UTC+5:30)
+ * Pre-market: 09:00 AM - 09:15 AM IST
+ * Post-market / Closed: After 03:30 PM IST, Weekends & Market Holidays
+ */
+export const isNSEMarketLive = () => {
+  const now = new Date();
+  // Compute exact IST time (UTC + 5:30)
+  const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
+  const ist = new Date(utc + (3600000 * 5.5));
+
+  const day = ist.getDay(); // 0 = Sunday, 6 = Saturday
+  const hours = ist.getHours();
+  const minutes = ist.getMinutes();
+  const totalMinutes = hours * 60 + minutes;
+
+  const istTimeString = ist.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  const istDateString = ist.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  if (day === 0 || day === 6) {
+    return {
+      isLive: false,
+      status: 'CLOSED',
+      label: 'Market Closed (Weekend)',
+      subtext: 'Showing latest official NSE closing prices',
+      istTime: istTimeString,
+      istDate: istDateString
+    };
+  }
+
+  const preMarketStart = 9 * 60; // 09:00
+  const marketOpen = 9 * 60 + 15; // 09:15
+  const marketClose = 15 * 60 + 30; // 15:30
+
+  if (totalMinutes >= marketOpen && totalMinutes <= marketClose) {
+    return {
+      isLive: true,
+      status: 'LIVE',
+      label: 'NSE LIVE',
+      subtext: 'Real-time prices streaming (09:15 AM – 03:30 PM IST)',
+      istTime: istTimeString,
+      istDate: istDateString
+    };
+  } else if (totalMinutes >= preMarketStart && totalMinutes < marketOpen) {
+    return {
+      isLive: false,
+      status: 'PRE_MARKET',
+      label: 'Pre-Market Session',
+      subtext: 'Pre-market discovery (09:00 AM – 09:15 AM IST)',
+      istTime: istTimeString,
+      istDate: istDateString
+    };
+  } else if (totalMinutes > marketClose) {
+    return {
+      isLive: false,
+      status: 'POST_MARKET',
+      label: 'Market Closed (Post-Market)',
+      subtext: 'Showing official NSE closing prices for today',
+      istTime: istTimeString,
+      istDate: istDateString
+    };
+  } else {
+    return {
+      isLive: false,
+      status: 'PRE_OPEN',
+      label: 'Market Closed',
+      subtext: 'Market opens at 09:15 AM IST',
+      istTime: istTimeString,
+      istDate: istDateString
+    };
+  }
+};
+
+/**
+ * Robust network fetch supporting Electron IPC and CORS proxies with fallbacks
  */
 const fetchText = async (url, options = {}) => {
-  if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.fetchUrl === 'function') {
-    const res = await window.electronAPI.fetchUrl(url, options);
-    if (!res.success) {
-      throw new Error(res.error || 'Failed to fetch via Electron IPC');
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && typeof api.fetchUrl === 'function') {
+      try {
+        const res = await api.fetchUrl(url, options);
+        if (res && res.success && res.text) {
+          return res.text;
+        }
+      } catch (err) {
+        console.warn('IPC fetchUrl fallback to browser fetch:', err);
+      }
     }
-    return res.text;
-  } else {
-    const corsProxy = 'https://corsproxy.io/?';
-    const proxiedUrl = corsProxy + encodeURIComponent(url);
-    const response = await fetch(proxiedUrl, options);
-    if (!response.ok) throw new Error(`HTTP error ${response.status}`);
-    return response.text();
   }
+
+  // Browser Fallback with multi-proxy redundancy
+  const proxies = [
+    (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`
+  ];
+
+  for (const proxyFn of proxies) {
+    try {
+      const proxiedUrl = proxyFn(url);
+      const response = await fetch(proxiedUrl, options);
+      if (response.ok) {
+        return await response.text();
+      }
+    } catch (err) {
+      // Continue to next proxy
+    }
+  }
+
+  // Try direct fetch
+  try {
+    const directResponse = await fetch(url, options);
+    if (directResponse.ok) return await directResponse.text();
+  } catch (e) {
+    // ignore
+  }
+
+  throw new Error(`Unable to fetch market data from ${url}`);
 };
 
 const fetchJson = async (url, options = {}) => {
@@ -30,52 +129,86 @@ const fetchJson = async (url, options = {}) => {
   return JSON.parse(text);
 };
 
-export const fetchStockPrice = async (symbol) => {
+/**
+ * Fetch stock price and day change from Yahoo Finance / NSE
+ * @param {string} symbol - Stock symbol (e.g., "RELIANCE", "TCS", "AAPL")
+ * @param {string} exchange - Exchange name (e.g., "NSE", "BSE", "NASDAQ", "NYSE")
+ * @returns {Object} { success, data: { symbol, name, price, previousClose, dayChange, dayChangePercent, ... } }
+ */
+export const fetchStockPrice = async (symbol, exchange = "NSE") => {
   try {
-    // Clean symbol - ensure it has exchange suffix
-    let cleanSymbol = symbol.trim().toUpperCase();
-    
-    // Auto-add .NS (NSE) if no suffix, but don't add for futures (=) or indices (^)
-    if (!cleanSymbol.includes('.') && !cleanSymbol.includes('=') && !cleanSymbol.includes('^')) {
-      cleanSymbol = `${cleanSymbol}.NS`;
+    if (!symbol || !String(symbol).trim()) {
+      throw new Error('Symbol is required');
     }
-    
-    // Yahoo Finance API URL
-    const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${cleanSymbol}`;
-    
-    const json = await fetchJson(yahooUrl);
-    
-    if (!json.chart?.result?.[0]) {
-      throw new Error('No data found');
-    }
-    
-    const result = json.chart.result[0];
-    const meta = result.meta;
-    
-    // Get price - try regularMarketPrice first, then fallback to close prices
-    let latestPrice = meta.regularMarketPrice;
-    
-    if (!latestPrice || latestPrice === 0) {
-      // Fallback to latest close price
-      const quote = result.indicators?.quote?.[0];
-      if (quote?.close) {
-        const prices = quote.close.filter(p => p !== null);
-        latestPrice = prices[prices.length - 1];
+
+    let cleanSymbol = String(symbol).trim().toUpperCase();
+    const ex = String(exchange || 'NSE').trim().toUpperCase();
+
+    // Auto-resolve exchange suffix if not already present
+    if (!cleanSymbol.includes('.') && !cleanSymbol.includes('=') && !cleanSymbol.startsWith('^')) {
+      if (ex === 'BSE' || ex === 'BOM') {
+        cleanSymbol = `${cleanSymbol}.BO`;
+      } else if (ex === 'NASDAQ' || ex === 'NYSE' || ex === 'NYQ' || ex === 'NMS') {
+        cleanSymbol = cleanSymbol;
+      } else if (ex === 'LSE' || ex === 'LON') {
+        cleanSymbol = `${cleanSymbol}.L`;
+      } else {
+        // Default to NSE (.NS) for Indian equities
+        cleanSymbol = `${cleanSymbol}.NS`;
       }
     }
-    
-    if (!latestPrice || latestPrice === 0) {
-      throw new Error('No price data available');
+
+    // Yahoo Finance Chart API endpoint (provides real-time CMP, previous close, highs, lows)
+    const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSymbol)}?interval=1d&range=1d`;
+    const json = await fetchJson(yahooUrl);
+
+    if (!json.chart?.result?.[0]) {
+      throw new Error(`No quote data found for ${cleanSymbol}`);
     }
-    
+
+    const result = json.chart.result[0];
+    const meta = result.meta || {};
+
+    // Get price - try regularMarketPrice first, then fallback to close prices
+    let latestPrice = meta.regularMarketPrice;
+    if (!latestPrice || latestPrice === 0) {
+      const quote = result.indicators?.quote?.[0];
+      if (quote?.close) {
+        const validPrices = quote.close.filter(p => p !== null && p !== undefined);
+        if (validPrices.length > 0) {
+          latestPrice = validPrices[validPrices.length - 1];
+        }
+      }
+    }
+
+    if (!latestPrice || latestPrice === 0) {
+      latestPrice = meta.chartPreviousClose || meta.previousClose;
+    }
+
+    if (!latestPrice || latestPrice === 0) {
+      throw new Error(`No price data available for ${cleanSymbol}`);
+    }
+
+    const prevClose = Number(meta.chartPreviousClose ?? meta.previousClose ?? latestPrice);
+    const dayChange = Math.round((latestPrice - prevClose) * 100) / 100;
+    const dayChangePercent = prevClose > 0 ? Math.round(((latestPrice - prevClose) / prevClose) * 10000) / 100 : 0;
+
     return {
       success: true,
       data: {
-        symbol: meta.symbol,
+        symbol: meta.symbol || cleanSymbol,
+        cleanSymbol: (meta.symbol || cleanSymbol).replace('.NS', '').replace('.BO', ''),
         name: meta.longName || meta.shortName || symbol,
-        price: latestPrice,
-        currency: meta.currency || 'INR',
-        exchange: meta.exchangeName || 'NSE'
+        price: Number(latestPrice),
+        previousClose: prevClose,
+        dayChange,
+        dayChangePercent,
+        dayHigh: Number(meta.regularMarketDayHigh || meta.dayHigh || latestPrice),
+        dayLow: Number(meta.regularMarketDayLow || meta.dayLow || latestPrice),
+        currency: meta.currency || (cleanSymbol.endsWith('.NS') || cleanSymbol.endsWith('.BO') ? 'INR' : 'USD'),
+        exchange: meta.exchangeName || ex || 'NSE',
+        marketState: meta.marketState || 'REGULAR',
+        lastUpdated: new Date(meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now()).toISOString()
       }
     };
   } catch (error) {
@@ -87,40 +220,45 @@ export const fetchStockPrice = async (symbol) => {
 };
 
 /**
- * Fetch mutual fund NAV from MF API India
- * @param {string} schemeCode - Mutual fund scheme code
- * @returns {Object} { success, data: { schemeCode, schemeName, nav } }
+ * Fetch Live Major Market Indices (Nifty 50, Sensex, Nifty Bank, Nifty IT)
  */
-export const fetchMutualFundNAV = async (schemeCode) => {
-  try {
-    const url = `https://api.mfapi.in/mf/${schemeCode}`;
-    
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Failed to fetch');
-    
-    const json = await response.json();
-    
-    if (!json.meta || !json.data || json.data.length === 0) {
-      throw new Error('No data found');
-    }
-    
-    const latestNav = json.data[0].nav;
-    const schemeName = json.meta.scheme_name;
-    
-    return {
-      success: true,
-      data: {
-        schemeCode: json.meta.scheme_code,
-        schemeName: schemeName,
-        nav: parseFloat(latestNav)
+export const fetchNSEIndices = async () => {
+  const indexConfigs = [
+    { name: "Nifty 50", ticker: "^NSEI", defaultPrice: 24800 },
+    { name: "Sensex", ticker: "^BSESN", defaultPrice: 81500 },
+    { name: "Nifty Bank", ticker: "^NSEBANK", defaultPrice: 51200 },
+    { name: "Nifty IT", ticker: "^CNXIT", defaultPrice: 41800 }
+  ];
+
+  const results = await Promise.all(
+    indexConfigs.map(async (idx) => {
+      try {
+        const res = await fetchStockPrice(idx.ticker);
+        if (res.success && res.data && res.data.price > 0) {
+          return {
+            name: idx.name,
+            ticker: idx.ticker,
+            price: res.data.price,
+            change: res.data.dayChangePercent || 0,
+            dayChange: res.data.dayChange || 0,
+            previousClose: res.data.previousClose || res.data.price
+          };
+        }
+      } catch (err) {
+        // Fallback
       }
-    };
-  } catch (error) {
-    return {
-      success: false,
-      error: error.message
-    };
-  }
+      return {
+        name: idx.name,
+        ticker: idx.ticker,
+        price: idx.defaultPrice,
+        change: 0,
+        dayChange: 0,
+        previousClose: idx.defaultPrice
+      };
+    })
+  );
+
+  return results;
 };
 
 /**
@@ -131,12 +269,7 @@ export const fetchMutualFundNAV = async (schemeCode) => {
 export const searchMutualFund = async (schemeName) => {
   try {
     const url = 'https://api.mfapi.in/mf/search?q=' + encodeURIComponent(schemeName);
-    
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Failed to fetch');
-    
-    const json = await response.json();
-    
+    const json = await fetchJson(url);
     return json.map(item => ({
       schemeCode: item.schemeCode,
       schemeName: item.schemeName
@@ -153,28 +286,38 @@ export const searchMutualFund = async (schemeName) => {
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * Batch update stock prices with rate limiting
+ * Batch update stock prices with concurrency & rate limiting
  * @param {Array} stocks - Array of stock records
  * @param {Function} onProgress - Progress callback (current, total, result)
- * @returns {Object} { updated: [], failed: [] }
+ * @returns {Object} { updated: [], failed: [], stats: { total, successCount, failedCount } }
  */
 export const batchUpdateStockPrices = async (stocks, onProgress) => {
   const updated = [];
   const failed = [];
   
+  if (!Array.isArray(stocks) || stocks.length === 0) {
+    return { updated: [], failed: [], stats: { total: 0, successCount: 0, failedCount: 0 } };
+  }
+
   for (let i = 0; i < stocks.length; i++) {
     const stock = stocks[i];
+    const sym = stock.symbol || stock.isin || '';
+    const ex = stock.exchange || 'NSE';
     
-    // Fetch price
-    const result = await fetchStockPrice(stock.symbol || stock.isin);
+    // Fetch real-time price from NSE / exchange
+    const result = await fetchStockPrice(sym, ex);
     
-    if (result.success) {
-      // Update record
+    if (result.success && result.data && result.data.price > 0) {
+      // Update record with live market price and today's day change
       const updatedStock = {
         ...stock,
-        symbol: result.data.symbol.replace('.NS', '').replace('.BO', ''), // Clean symbol
-        companyName: result.data.name,
-        cmp: result.data.price,
+        cmp: Number(result.data.price),
+        previousClose: result.data.previousClose ? Number(result.data.previousClose) : stock.previousClose,
+        dayChange: result.data.dayChange !== undefined ? Number(result.data.dayChange) : stock.dayChange,
+        dayChangePercent: result.data.dayChangePercent !== undefined ? Number(result.data.dayChangePercent) : stock.dayChangePercent,
+        dayHigh: result.data.dayHigh ? Number(result.data.dayHigh) : stock.dayHigh,
+        dayLow: result.data.dayLow ? Number(result.data.dayLow) : stock.dayLow,
+        lastPriceUpdated: new Date().toISOString()
       };
       updated.push(updatedStock);
       
@@ -182,13 +325,15 @@ export const batchUpdateStockPrices = async (stocks, onProgress) => {
         onProgress(i + 1, stocks.length, {
           symbol: stock.symbol,
           status: 'success',
-          price: result.data.price
+          price: result.data.price,
+          dayChangePercent: result.data.dayChangePercent
         });
       }
     } else {
+      // Keep existing stock record if update failed
       failed.push({
         ...stock,
-        error: result.error
+        error: result.error || 'Failed to fetch live price'
       });
       
       if (onProgress) {
@@ -200,42 +345,151 @@ export const batchUpdateStockPrices = async (stocks, onProgress) => {
       }
     }
     
-    // Rate limiting - wait 500ms between requests
+    // Smooth delay between API calls
     if (i < stocks.length - 1) {
-      await delay(500);
+      await delay(250);
     }
   }
   
-  return { updated, failed };
+  return { 
+    updated, 
+    failed, 
+    stats: {
+      total: stocks.length,
+      successCount: updated.length,
+      failedCount: failed.length
+    }
+  };
 };
 
 /**
- * Batch update mutual fund NAVs with rate limiting
+ * Fetch mutual fund NAV from MF API India or Yahoo Finance
+ * @param {string} schemeIdentifier - Mutual fund scheme code, ISIN, Yahoo Symbol, or scheme name
+ * @returns {Object} { success, data: { schemeCode, schemeName, nav, date } }
+ */
+export const fetchMutualFundNAV = async (schemeIdentifier) => {
+  try {
+    if (!schemeIdentifier) throw new Error('Scheme identifier is required');
+    
+    // If numeric code provided, fetch directly from mfapi
+    if (/^\d+$/.test(String(schemeIdentifier).trim())) {
+      const url = `https://api.mfapi.in/mf/${encodeURIComponent(String(schemeIdentifier).trim())}`;
+      const json = await fetchJson(url);
+      
+      if (!json.meta || !json.data || json.data.length === 0) {
+        throw new Error('No data found for scheme code');
+      }
+      
+      const latestNav = Number(json.data[0].nav);
+      const schemeName = json.meta.scheme_name;
+      const navDate = json.data[0].date;
+      
+      return {
+        success: true,
+        data: {
+          schemeCode: json.meta.scheme_code,
+          schemeName: schemeName,
+          nav: latestNav,
+          date: navDate
+        }
+      };
+    }
+
+    // If identifier contains symbol or text
+    const cleanId = String(schemeIdentifier).trim();
+    
+    // Try Yahoo finance if symbol ends with .BO or has yahoo-like symbol
+    if (cleanId.includes('.BO') || cleanId.startsWith('0P') || cleanId.startsWith('^')) {
+      const stockRes = await fetchStockPrice(cleanId);
+      if (stockRes.success && stockRes.data && stockRes.data.price > 0) {
+        return {
+          success: true,
+          data: {
+            schemeCode: cleanId,
+            schemeName: stockRes.data.name,
+            nav: Number(stockRes.data.price),
+            date: new Date().toISOString().split('T')[0]
+          }
+        };
+      }
+    }
+
+    // Try searching mfapi by scheme name or text
+    const searchRes = await searchMutualFund(cleanId);
+    if (searchRes && searchRes.length > 0 && searchRes[0].schemeCode) {
+      const topCode = searchRes[0].schemeCode;
+      const detailUrl = `https://api.mfapi.in/mf/${topCode}`;
+      const json = await fetchJson(detailUrl);
+      if (json.meta && json.data && json.data.length > 0) {
+        return {
+          success: true,
+          data: {
+            schemeCode: json.meta.scheme_code,
+            schemeName: json.meta.scheme_name,
+            nav: Number(json.data[0].nav),
+            date: json.data[0].date
+          }
+        };
+      }
+    }
+
+    throw new Error(`Unable to fetch NAV for ${schemeIdentifier}`);
+  } catch (error) {
+    return {
+      success: false,
+      error: error.message
+    };
+  }
+};
+
+/**
+ * Batch update mutual fund NAVs with rate limiting & multi-identifier support
  * @param {Array} funds - Array of MF records
- * @param {Function} onProgress - Progress callback
- * @returns {Object} { updated: [], failed: [] }
+ * @param {Function} onProgress - Progress callback (current, total, result)
+ * @returns {Object} { updated: [], failed: [], stats: { total, successCount, failedCount } }
  */
 export const batchUpdateMutualFundNAVs = async (funds, onProgress) => {
   const updated = [];
   const failed = [];
   
+  if (!Array.isArray(funds) || funds.length === 0) {
+    return { updated: [], failed: [], stats: { total: 0, successCount: 0, failedCount: 0 } };
+  }
+
   for (let i = 0; i < funds.length; i++) {
     const fund = funds[i];
+    const identifier = fund.schemeCode || fund.yahooSymbol || fund.isin || fund.schemeName;
     
-    // Fetch NAV using scheme code
-    const result = await fetchMutualFundNAV(fund.schemeCode);
+    let result = { success: false };
+    if (fund.yahooSymbol) {
+      const yRes = await fetchStockPrice(fund.yahooSymbol);
+      if (yRes.success && yRes.data && yRes.data.price > 0) {
+        result = {
+          success: true,
+          data: {
+            nav: Number(yRes.data.price),
+            schemeName: fund.schemeName || yRes.data.name,
+            date: new Date().toISOString().split('T')[0]
+          }
+        };
+      }
+    }
+
+    if (!result.success && identifier) {
+      result = await fetchMutualFundNAV(identifier);
+    }
     
-    if (result.success) {
-      // Calculate new market value
-      const units = Number(fund.units) || 0;
-      const newNav = result.data.nav;
-      const newMarketValue = units * newNav;
+    if (result.success && result.data && result.data.nav > 0) {
+      const units = Number(fund.unitBalance ?? fund.units ?? fund.qty ?? 0);
+      const newNav = Number(result.data.nav);
+      const newMarketValue = units > 0 ? units * newNav : (Number(fund.marketValue) || 0);
       
       const updatedFund = {
         ...fund,
-        schemeName: result.data.schemeName,
         nav: newNav,
         marketValue: newMarketValue,
+        navDate: result.data.date || new Date().toISOString().split('T')[0],
+        lastNavUpdated: new Date().toISOString()
       };
       updated.push(updatedFund);
       
@@ -249,7 +503,7 @@ export const batchUpdateMutualFundNAVs = async (funds, onProgress) => {
     } else {
       failed.push({
         ...fund,
-        error: result.error
+        error: result.error || 'Failed to fetch live NAV'
       });
       
       if (onProgress) {
@@ -261,13 +515,21 @@ export const batchUpdateMutualFundNAVs = async (funds, onProgress) => {
       }
     }
     
-    // Rate limiting
+    // Smooth delay between calls
     if (i < funds.length - 1) {
-      await delay(500);
+      await delay(250);
     }
   }
   
-  return { updated, failed };
+  return { 
+    updated, 
+    failed, 
+    stats: {
+      total: funds.length,
+      successCount: updated.length,
+      failedCount: failed.length
+    }
+  };
 };
 
 export const searchYahooFinanceMutualFunds = async (query) => {

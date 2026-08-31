@@ -4,7 +4,7 @@ import LottieWrapper from './LottieWrapper';
 import { DB } from '../utils/db';
 import './auth.css';
 
-export const RegisterScreen = ({ onNavigateToLogin, theme = { text: '#181C1A' } }) => {
+export const RegisterScreen = ({ onNavigateToLogin, onAuthenticated, theme = { text: '#181C1A' } }) => {
   const [entered, setEntered] = useState(false);
 
   const [username, setUsername] = useState('');
@@ -143,24 +143,43 @@ export const RegisterScreen = ({ onNavigateToLogin, theme = { text: '#181C1A' } 
     setFormSuccess('');
 
     try {
+      const cleanU = username.trim();
       const api = window.api || window.electronAPI;
       if (api && api.register) {
-        const res = await api.register({ username, password });
+        const res = await api.register({ username: cleanU, password });
         if (res && res.success) {
-          setFormSuccess(res.message || 'Account created successfully. Redirecting to login...');
-          setTimeout(() => {
+          setFormSuccess('Account created! Entering Family Office profile...');
+          const loginRes = await api.login({ username: cleanU, password });
+          if (loginRes && loginRes.success) {
+            setTimeout(() => {
+              if (onAuthenticated) {
+                onAuthenticated(loginRes.username || cleanU, 'profile');
+              } else {
+                onNavigateToLogin();
+              }
+            }, 600);
+          } else {
             onNavigateToLogin();
-          }, 1200);
+          }
         } else {
           setFormError(res?.error || 'Registration failed');
         }
       } else {
-        const res = await DB.registerWebUser({ username, password });
+        const res = await DB.registerWebUser({ username: cleanU, password });
         if (res && res.success) {
-          setFormSuccess(res.message || 'Account created successfully. Redirecting to login...');
-          setTimeout(() => {
+          setFormSuccess('Account created! Entering Family Office profile...');
+          const loginRes = await DB.loginWebUser({ username: cleanU, password });
+          if (loginRes && loginRes.success) {
+            setTimeout(() => {
+              if (onAuthenticated) {
+                onAuthenticated(loginRes.username || cleanU, 'profile');
+              } else {
+                onNavigateToLogin();
+              }
+            }, 600);
+          } else {
             onNavigateToLogin();
-          }, 1200);
+          }
         } else {
           setFormError(res?.error || 'Registration failed');
         }

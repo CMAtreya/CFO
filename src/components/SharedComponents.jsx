@@ -540,9 +540,19 @@ export const OwnerSelect = ({ value, onChange, owners, className, style }) => (
   </select>
 );
 
-export const ownerName = (id, owners) => {
-  const o = owners.find(x => x.id === id);
-  return o ? o.name : "—";
+export const ownerName = (a, b) => {
+  let id = a;
+  let ownersList = b;
+  if (Array.isArray(a)) {
+    ownersList = a;
+    id = b;
+  }
+  if (!ownersList || !Array.isArray(ownersList)) {
+    ownersList = (typeof DB !== 'undefined' && DB.get) ? (DB.get('owners') || []) : [];
+  }
+  if (!id || id === 'all' || id === 'ALL') return "All Family Members";
+  const o = ownersList.find(x => String(x.id) === String(id) || String(x.name).toLowerCase() === String(id).toLowerCase());
+  return o ? o.name : String(id);
 };
 
 // ─── Simple Pie Chart ──────────────────────────────────────────────────────────

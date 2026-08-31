@@ -17,6 +17,12 @@ export const formatIndianNumber = (value) => {
   return decPart !== null ? `${formattedInt}.${decPart}` : formattedInt;
 };
 
+export const formatIndianCurrency = (value) => {
+  const num = Number(String(value ?? '').replace(/,/g, ''));
+  if (isNaN(num)) return '₹0';
+  return `₹${num.toLocaleString('en-IN')}`;
+};
+
 export const countNonCommas = (s, pos) => {
   let c = 0;
   for (let i = 0; i < pos && i < s.length; i++) if (s[i] !== ',') c++;

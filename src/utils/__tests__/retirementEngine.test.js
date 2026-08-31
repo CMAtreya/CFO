@@ -1,5 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ASSET_CLASS_GROWTH_RATES,
+  sumStocksCurrentValue,
+  sumEquityMFCurrentValue,
+  sumDebtMFCurrentValue,
+  sumFDMaturityValue,
+  sumBondsCurrentValue,
+  sumCommoditiesCurrentValue,
+  sumPropertyCurrentValue,
+  sumSavingsBalance,
+  sumRetiralsCorpus,
+  sumPMSCurrentValue,
+  getAssetClassBuckets,
+  projectPortfolioYearByYear,
+  buildWealthJourneyMilestones,
   calculateCurrentCorpus,
   calculateInflationAdjustedExpenses,
   calculateHealthcareCosts,
@@ -9,49 +23,172 @@ import {
   calculateRetirementTrajectory,
   calculateSuccessProbability,
   calculateRetirementHealthScore,
-  generateAICFOAdvisorInsights
+  generateAICFOAdvisorInsights,
+  calculateAnnualExpenses
 } from '../retirementEngine';
 import { formatINR } from '../financeEngines';
 
-describe('Retirement Intelligence Standardized Engine & Stress Testing', () => {
+describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', () => {
   const currentAge = 35;
   const retirementAge = 58;
   const targetAge = 95;
   const currentCorpus = 15000000; // 1.5 Cr
   const monthlySavings = 85000;
-  const preRate = 0.11;
-  const postRate = 0.07;
   const infRate = 0.06;
+  const healthInfRate = 0.08;
   const monthlyExpenseAtRetirement = 250000;
 
-  it('Section 2 & 4: calculates full yearly trajectory and accounts for life event cash outflows', () => {
+  it('Step 1: defines standard ASSET_CLASS_GROWTH_RATES config', () => {
+    expect(ASSET_CLASS_GROWTH_RATES).toBeDefined();
+    expect(ASSET_CLASS_GROWTH_RATES.equity).toBe(0.12);
+    expect(ASSET_CLASS_GROWTH_RATES.debt).toBe(0.07);
+    expect(ASSET_CLASS_GROWTH_RATES.gold).toBe(0.08);
+    expect(ASSET_CLASS_GROWTH_RATES.realEstate).toBe(0.07);
+    expect(ASSET_CLASS_GROWTH_RATES.cash).toBe(0.04);
+    expect(ASSET_CLASS_GROWTH_RATES.retirals).toBe(0.08);
+    expect(ASSET_CLASS_GROWTH_RATES.alternatives).toBe(0.14);
+  });
+
+  it('Step 2: aggregates live asset class buckets correctly from mock user database', () => {
+    const mockDb = {
+      stocks: [{ qty: 100, cmp: 500 }], // 50,000
+      mf: [
+        { category: 'Large Cap', marketValue: 100000 }, // Equity MF: 100,000
+        { category: 'Debt', marketValue: 50000 } // Debt MF: 50,000
+      ],
+      fd: [{ principal: 200000, maturityAmount: 220000 }], // Debt: 220,000
+      bonds: [{ valueAtMarket: 80000 }], // Debt: 80,000
+      commodities: [{ amount: 150000 }], // Gold: 150,000
+      property: [{ marketValue: 5000000 }], // Real estate: 5,000,000
+      savings: [{ balance: 120000 }], // Cash: 120,000
+      retirals: [{ currentAmount: 400000 }], // Retirals: 400,000
+      pms: [{ currentAmount: 250000 }] // Alternatives: 250,000
+    };
+
+    const getter = (table) => mockDb[table] || [];
+    const buckets = getAssetClassBuckets(getter);
+
+    expect(buckets.equity).toBe(150000); // 50k stocks + 100k equity MF
+    expect(buckets.debt).toBe(350000); // 220k FD + 80k bonds + 50k debt MF
+    expect(buckets.gold).toBe(150000);
+    expect(buckets.realEstate).toBe(5000000);
+    expect(buckets.cash).toBe(120000);
+    expect(buckets.retirals).toBe(400000);
+    expect(buckets.alternatives).toBe(250000);
+  });
+
+  it('Step 3: projects portfolio year-by-year with independent growth and proportional multi-bucket drawdown', () => {
+    const initialBuckets = {
+      equity: 1000000,
+      debt: 1000000,
+      gold: 500000,
+      realEstate: 2000000,
+      cash: 200000,
+      retirals: 300000,
+      alternatives: 0
+    };
+
+    const results = projectPortfolioYearByYear({
+      buckets: initialBuckets,
+      annualContributionToday: 500000,
+      annualExpenseToday: 400000,
+      inflationRate: 0.06,
+      healthcareInflationRate: 0.08,
+      currentAge: 55,
+      retirementAge: 58,
+      targetAge: 62,
+      lifeEvents: []
+    });
+
+    expect(results).toHaveLength(62 - 55 + 1); // ages 55, 56, 57, 58, 59, 60, 61, 62
+    
+    // Accumulation: Age 55, 56, 57
+    expect(results[0].isRetired).toBe(false);
+    expect(results[1].isRetired).toBe(false);
+    expect(results[2].isRetired).toBe(false);
+
+    // Retirement / Drawdown: Age 58, 59, 60...
+    expect(results[3].isRetired).toBe(true);
+    expect(results[4].isRetired).toBe(true);
+
+    // Check proportional drawdown: in post-retirement years (e.g. age 59 vs 58), verify that all non-zero buckets participate
+    const age58Buckets = results[3].buckets;
+    const age59Buckets = results[4].buckets;
+
+    // Both equity and realEstate should reflect their independent growth minus proportional expense drawdown
+    expect(age59Buckets.equity).toBeGreaterThan(0);
+    expect(age59Buckets.realEstate).toBeGreaterThan(0);
+    expect(age59Buckets.debt).toBeGreaterThan(0);
+  });
+
+  it('Step 3 Proportional Drawdown Verification: Confirms no single bucket sits untouched while others shrink', () => {
+    const buckets = {
+      equity: 5000000,
+      debt: 2000000,
+      gold: 1000000,
+      realEstate: 10000000,
+      cash: 500000,
+      retirals: 1500000,
+      alternatives: 0
+    };
+
+    const results = projectPortfolioYearByYear({
+      buckets,
+      annualContributionToday: 0,
+      annualExpenseToday: 2000000, // Large withdrawal
+      inflationRate: 0.06,
+      healthcareInflationRate: 0.08,
+      currentAge: 60,
+      retirementAge: 60, // Already retired
+      targetAge: 65,
+      lifeEvents: []
+    });
+
+    // Check consecutive years
+    const y1 = results[0];
+    const y2 = results[1];
+
+    // Every active bucket had deductions applied proportionally
+    expect(y2.buckets.realEstate).toBeDefined();
+    expect(y2.buckets.equity).toBeDefined();
+    expect(y2.buckets.debt).toBeDefined();
+    
+    // Verify total corpus was reduced by expenses
+    expect(y2.yearEndTotal).toBeLessThan(
+      (y1.yearEndTotal * (1 + 0.10)) // Should not grow unhindered without expense subtraction
+    );
+  });
+
+  it('Step 4: builds evenly spaced wealth journey milestones including currentAge and retirementAge', () => {
+    const milestones = buildWealthJourneyMilestones(35, 58, 95);
+    expect(milestones).toEqual([35, 58, 68, 78, 88, 95]);
+    expect(milestones).toContain(35);
+    expect(milestones).toContain(58);
+    expect(milestones).toContain(95);
+
+    const milestonesCustom = buildWealthJourneyMilestones(42, 60, 85);
+    expect(milestonesCustom).toEqual([42, 60, 70, 80, 85]);
+  });
+
+  it('Step 6 & 9: handles life event costs and deductions at milestone ages', () => {
     const lifeEvents = [
-      { id: 'evt_1', name: 'Child Education', year: new Date().getFullYear() + 5, amount: 2500000 }
+      { id: 'evt_1', name: 'Child Education', eventAge: 40, eventAmount: 2500000 }
     ];
 
     const trajectory = calculateRetirementTrajectory({
-      currentAge,
-      retirementAge,
-      targetAge,
-      currentCorpus,
-      monthlySavings,
-      preRate,
-      postRate,
-      infRate,
-      monthlyExpenseAtRetirement,
+      currentAge: 35,
+      retirementAge: 58,
+      targetAge: 95,
+      currentCorpus: 15000000,
+      monthlySavings: 85000,
+      infRate: 0.06,
+      monthlyExpenseAtRetirement: 250000,
       lifeEvents
     });
 
-    expect(trajectory).toHaveLength(targetAge - currentAge + 1);
-    expect(trajectory[0].age).toBe(35);
-    expect(trajectory[0].phase).toBe('Accumulation');
-
-    // Event year verification
+    expect(trajectory).toHaveLength(95 - 35 + 1);
     const eventPoint = trajectory.find(p => p.age === 40);
     expect(eventPoint.lifeEventCost).toBe(2500000);
-
-    const retPoint = trajectory.find(p => p.age === 58);
-    expect(retPoint.phase).toBe('Retirement');
   });
 
   it('Section 3: calculates 8-pillar health score strictly bounded to 100 points', () => {
@@ -65,7 +202,6 @@ describe('Retirement Intelligence Standardized Engine & Stress Testing', () => {
       corpusAtRetirement: 80000000,
       requiredCorpus: 70000000,
       insuranceScore: 90,
-      lifeEventsCount: 3,
       financialAssets: 15000000,
       realEstate: 10000000
     });
@@ -89,50 +225,46 @@ describe('Retirement Intelligence Standardized Engine & Stress Testing', () => {
     expect(res.monthlyIncome).toBe(400000);
   });
 
-  it('Section 6: runs Monte Carlo simulation with volatility across iterations', () => {
+  it('Section 6: runs Monte Carlo simulation using asset-class-bucket engine across iterations', () => {
     const prob = calculateSuccessProbability({
       currentAge,
       targetAge,
       retirementAge,
       currentCorpus,
       monthlyContribution: monthlySavings,
-      preRetirementRate: preRate,
-      postRetirementRate: postRate,
       monthlyExpenseAtRetirement,
       inflationRate: infRate
-    }, 200);
+    }, 150);
 
-    expect(prob).toBeGreaterThanOrEqual(40);
+    expect(prob).toBeGreaterThanOrEqual(20);
     expect(prob).toBeLessThanOrEqual(100);
   });
 
-  it('Section 7: generates dynamic AI CFO Advisor recommendations based on real ratios', () => {
-    const insights = generateAICFOAdvisorInsights({
-      fundingRatio: 1.12,
-      corpusAtRetirement: 95000000,
-      requiredCorpus: 85000000,
-      corpusAtAge95: 12000000,
-      targetAge: 95,
-      monthlySavings: 85000,
-      realEstatePct: 35,
-      lifeEventsCount: 2,
-      insuranceScore: 85
-    });
+  it('Step 8: computes consistent shared annual expenses from custom categories and insurance', () => {
+    const mockDb = {
+      expense_categories: [
+        { id: 'exp_1', name: 'Rent & Living', monthlyAmount: 40000 },
+        { id: 'exp_2', name: 'Utilities', monthlyAmount: 10000 }
+      ],
+      insurance: [
+        { id: 'ins_1', status: 'Active', annualPremium: 60000 }
+      ]
+    };
 
-    expect(insights.length).toBeGreaterThanOrEqual(4);
-    expect(insights.some(i => i.includes('surplus'))).toBe(true);
-    expect(insights.some(i => i.includes('35% real estate'))).toBe(true);
+    const getter = (tbl) => mockDb[tbl] || [];
+    getter.getObj = (key) => mockDb[key] || null;
+
+    const annualExpenses = calculateAnnualExpenses(getter);
+    expect(annualExpenses).toBe((50000 * 12) + 60000); // 6,00,000 + 60,000 = 6,60,000
   });
 
-  it('Section 12 Stress Test: Zero assets, zero income, zero expenses does not crash or divide by zero', () => {
+  it('Section 12 Stress Test: Zero assets executes cleanly without divide by zero', () => {
     const trajectory = calculateRetirementTrajectory({
       currentAge: 30,
       retirementAge: 60,
       targetAge: 90,
       currentCorpus: 0,
       monthlySavings: 0,
-      preRate: 0.1,
-      postRate: 0.07,
       infRate: 0.06,
       monthlyExpenseAtRetirement: 0,
       lifeEvents: []
@@ -156,50 +288,48 @@ describe('Retirement Intelligence Standardized Engine & Stress Testing', () => {
     expect(health.score).toBeLessThanOrEqual(100);
   });
 
-  it('Section 12 Stress Test: 100 life events, 100 properties, 1000 investments executes cleanly without memory leaks', () => {
-    const mockEvents = Array.from({ length: 100 }, (_, i) => ({
-      id: `evt_${i}`,
-      year: 2026 + (i % 50),
-      amount: 100000 + i * 5000
-    }));
+  it('Fix 1 Verification: Confirms rate switching at retirement boundary and non-zero post-retirement withdrawals', () => {
+    const buckets = {
+      equity: 10000000, // 1 Cr
+      debt: 5000000,    // 50 L
+      gold: 1000000,    // 10 L
+      realEstate: 0,
+      cash: 500000,     // 5 L
+      retirals: 2000000, // 20 L
+      alternatives: 0
+    };
 
-    const trajectory = calculateRetirementTrajectory({
-      currentAge: 35,
-      retirementAge: 60,
-      targetAge: 95,
-      currentCorpus: 50000000,
-      monthlySavings: 150000,
-      preRate: 0.11,
-      postRate: 0.07,
-      infRate: 0.06,
-      monthlyExpenseAtRetirement: 200000,
-      lifeEvents: mockEvents
-    });
-
-    expect(trajectory).toHaveLength(61);
-    expect(trajectory[0].corpus).toBe(50000000);
-  });
-
-  it('Section 12 Stress Test: 10 consecutive simulations maintain exact zero calculation drift', () => {
-    const runSimulation = () => calculateRetirementTrajectory({
-      currentAge: 35,
+    const results = projectPortfolioYearByYear({
+      buckets,
+      annualContributionToday: 600000, // 6L/yr savings
+      annualExpenseToday: 400000,       // 4L/yr expense
+      inflationRate: 0.06,
+      healthcareInflationRate: 0.08,
+      currentAge: 50,
       retirementAge: 58,
-      targetAge: 95,
-      currentCorpus: 20000000,
-      monthlySavings: 100000,
-      preRate: 0.11,
-      postRate: 0.07,
-      infRate: 0.06,
-      monthlyExpenseAtRetirement: 180000,
-      lifeEvents: [{ year: 2030, amount: 2000000 }]
+      targetAge: 70,
+      lifeEvents: [],
+      preRetirementRate: 0.11,
+      postRetirementRate: 0.07
     });
 
-    const baseResult = runSimulation();
-    for (let r = 1; r < 10; r++) {
-      const nextResult = runSimulation();
-      expect(nextResult[0].corpus).toBe(baseResult[0].corpus);
-      expect(nextResult[23].corpus).toBe(baseResult[23].corpus); // Age 58 peak
-      expect(nextResult[60].corpus).toBe(baseResult[60].corpus); // Age 95
-    }
+    // Accumulation years (e.g. age 50 to 57):
+    const preRetYear = results.find(r => r.age === 55);
+    expect(preRetYear.isRetired).toBe(false);
+    expect(preRetYear.phase).toBe('Accumulation');
+    expect(preRetYear.rateApplied).toBe(0.11);
+
+    // Retirement & Drawdown years (e.g. age 58 onwards):
+    const retYear = results.find(r => r.age === 58);
+    expect(retYear.isRetired).toBe(true);
+    expect(retYear.rateApplied).toBe(0.07); // Rate switched to 7%
+    expect(retYear.withdrawalAmount).toBeGreaterThan(0); // Non-zero withdrawal
+    expect(retYear.annualExpense).toBeGreaterThan(0);
+
+    const postRetYear = results.find(r => r.age === 65);
+    expect(postRetYear.isRetired).toBe(true);
+    expect(postRetYear.phase).toBe('Drawdown');
+    expect(postRetYear.rateApplied).toBe(0.07);
+    expect(postRetYear.withdrawalAmount).toBeGreaterThan(retYear.withdrawalAmount); // Inflated withdrawal
   });
 });

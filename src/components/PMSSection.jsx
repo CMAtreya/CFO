@@ -5,6 +5,7 @@ import { today, genId, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g. ₹10,21,250 or -₹5,00,000)
@@ -60,6 +61,7 @@ export default function PMSSection({ owners, showToast }) {
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [errors, setErrors] = useState([]);
   const [search, setSearch] = useState("");
   const [journeyOwnerFilter, setJourneyOwnerFilter] = useState("ALL");
@@ -523,34 +525,87 @@ export default function PMSSection({ owners, showToast }) {
     });
   }, [data, search]);
 
-  // Export CSV
+  // Export Excel
   const handleExport = () => {
     if (data.length === 0) {
       showToast("No PMS holdings to export", "info");
       return;
     }
-    const headers = ["Asset Name", "Category", "Broker/Manager", "Owner ID", "Invested Capital", "Current Valuation", "XIRR (%)", "Status", "Invested Date"];
-    const csvContent = "data:text/csv;charset=utf-8," 
-      + headers.join(",") + "\n"
-      + data.map(item => [
-          `"${item.name}"`,
-          `"${item.investmentType}"`,
-          `"${item.manager || ""}"`,
-          `"${item.owner_id}"`,
-          item.investedAmount,
-          item.currentAmount,
-          item.xirr,
-          `"${item.status}"`,
-          item.investedDate || ""
-        ].join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "MyCFO_PMS.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast("PMS holdings exported successfully!", "success");
+    const headers = [
+      "Investment / Strategy Name",
+      "Category / Vehicle",
+      "Fund Manager / Broker",
+      "Owner",
+      "Invested Capital (₹)",
+      "Current Valuation (₹)",
+      "Absolute Gain / Loss (₹)",
+      "Return (%)",
+      "Investment Date",
+      "Status"
+    ];
+
+    let totalInvested = 0;
+    let totalCurrent = 0;
+
+    const rows = data.map(item => {
+      const owner = owners.find(o => o.id === item.owner_id);
+      const invested = Number(item.investedAmount) || 0;
+      const current = Number(item.currentAmount) || invested;
+      const gain = current - invested;
+      const gainPct = invested > 0 ? (gain / invested) * 100 : 0;
+
+      totalInvested += invested;
+      totalCurrent += current;
+
+      return [
+        item.name || "Alternative Investment",
+        item.investmentType || "PMS",
+        item.manager || "—",
+        owner ? owner.name : "Primary Member",
+        invested,
+        current,
+        gain,
+        `${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}%`,
+        item.investedDate || "—",
+        item.status || "Active"
+      ];
+    });
+
+    const totalGain = totalCurrent - totalInvested;
+    const totalGainPct = totalInvested > 0 ? (totalGain / totalInvested) * 100 : 0;
+
+    const summaryRow = [
+      "TOTAL / PORTFOLIO",
+      `${data.length} Investments`,
+      "",
+      "",
+      totalInvested,
+      totalCurrent,
+      totalGain,
+      `${totalGainPct >= 0 ? '+' : ''}${totalGainPct.toFixed(2)}%`,
+      "",
+      "ACTIVE PORTFOLIO"
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_PMS_Alternatives_${today()}.xlsx`,
+      sheetName: "PMS & Alternatives",
+      title: "MyCFO — Portfolio Management Services & Alternatives Report",
+      subtitle: `Summary: ${data.length} Strategies | Valuation: ₹${totalCurrent.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        4: { align: 'right' },
+        5: { align: 'right' },
+        6: { align: 'right', type: 'gainLoss' },
+        7: { align: 'right', type: 'gainLoss' },
+        8: { align: 'center' },
+        9: { align: 'center', type: 'status' }
+      }
+    });
+
+    showToast("PMS holdings exported to Excel successfully!", "success");
   };
 
   // Helper to resolve owner ID from name, initial, or relationship
@@ -860,7 +915,17 @@ export default function PMSSection({ owners, showToast }) {
     setData(updatedList);
     setConfirmDeleteId(null);
     setShowDrawer(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     showToast("PMS holding deleted successfully", "success");
+  };
+
+  const handleClearAll = async () => {
+    await DB.set("pms", []);
+    setData([]);
+    setConfirmClearAll(false);
+    setShowDrawer(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    showToast("All PMS holdings deleted successfully", "success");
   };
 
   return (
@@ -890,28 +955,50 @@ export default function PMSSection({ owners, showToast }) {
               Track portfolio management services, private investments, alternative assets, and exclusive wealth opportunities.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all PMS investments"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('pmsAlternatives')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for PMS & Alternatives"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
             <button 
               type="button"
               onClick={openAddDrawer}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Investment
+              <span>Add Investment</span>
             </button>
           </div>
         </header>
@@ -1853,6 +1940,17 @@ export default function PMSSection({ owners, showToast }) {
 
         </div>
       </div>
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <ConfirmDialog
+          title="Delete All PMS Assets"
+          msg={`Are you sure you want to permanently delete all ${data.length} PMS & Alternative investments? This action cannot be undone.`}
+          onConfirm={handleClearAll}
+          onCancel={() => setConfirmClearAll(false)}
+          onClose={() => setConfirmClearAll(false)}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

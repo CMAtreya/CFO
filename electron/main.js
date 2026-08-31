@@ -490,7 +490,6 @@ function initializeUserDatabase(userId, username = null) {
       rate REAL DEFAULT 0,
       interest_rate REAL DEFAULT 0,
       emi REAL DEFAULT 0,
-      EMI REAL DEFAULT 0,
       dueDate INTEGER DEFAULT 5,
       tenure INTEGER DEFAULT 0,
       startDate TEXT,
@@ -582,6 +581,39 @@ function initializeUserDatabase(userId, username = null) {
       post_retirement_roi REAL DEFAULT 8.0,
       created_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS custom_asset_types (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type_name TEXT NOT NULL,
+      liquidity_class TEXT NOT NULL CHECK(liquidity_class IN ('Liquid', 'Non-Liquid')),
+      sub_category TEXT,
+      icon TEXT DEFAULT 'category',
+      field_schema TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS custom_asset_holdings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      asset_type_id INTEGER NOT NULL,
+      owner TEXT,
+      field_values TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (asset_type_id) REFERENCES custom_asset_types(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS custom_assets (
+      id TEXT PRIMARY KEY,
+      name TEXT,
+      assetType TEXT,
+      section TEXT,
+      currentValue REAL DEFAULT 0,
+      investedValue REAL DEFAULT 0,
+      owner_id TEXT,
+      icon TEXT,
+      notes TEXT,
+      items_json TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
   `);
 
   try { userDb.prepare("ALTER TABLE stocks ADD COLUMN exchange TEXT DEFAULT 'NSE'").run(); } catch(e){}
@@ -639,13 +671,7 @@ function initializeUserDatabase(userId, username = null) {
   try { userDb.prepare("ALTER TABLE fd ADD COLUMN notes TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE fd ADD COLUMN tenureMonths INTEGER").run(); } catch(e){}
 
-  // Check and automatically migrate legacy database records if user is empty
-  try {
-    migrateLegacyDataIfPresent(userDb, userId, username);
-  } catch (mErr) {
-    console.error('Error during legacy data migration:', mErr);
-  }
-
+  // Ensure default owner is created for new user accounts with clean slate
   if (username) {
     try {
       const existing = userDb.prepare('SELECT count(*) as cnt FROM owners').get();
@@ -677,12 +703,146 @@ const VALID_TABLES = new Set([
   'stocks', 'mf', 'mutual_funds', 'retirals', 'bonds', 'commodities',
   'pms', 'pms_alternatives', 'property', 'loans', 'insurance', 'insurance_policies',
   'snapshots', 'app_settings', 'life_events', 'income_sources', 'expense_categories',
-  'retirement_assumptions', 'auth'
+  'retirement_assumptions', 'auth', 'custom_asset_types', 'custom_asset_holdings', 'custom_assets'
 ]);
 
 function isValidTable(table) {
   return typeof table === 'string' && VALID_TABLES.has(table.toLowerCase().trim());
 }
+
+// ─── Custom Assets IPC Handlers ───────────────────────────────────────────────
+ipcMain.handle('customAssets:createType', async (event, { typeName, liquidityClass, subCategory, icon, fieldSchema }) => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    const stmt = activeSession.userDb.prepare(`
+      INSERT INTO custom_asset_types (type_name, liquidity_class, sub_category, icon, field_schema)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    const result = stmt.run(typeName, liquidityClass, subCategory || '', icon || 'category', JSON.stringify(fieldSchema || []));
+    return {
+      success: true,
+      assetType: { id: result.lastInsertRowid, typeName, liquidityClass, subCategory, icon, fieldSchema }
+    };
+  } catch (e) {
+    console.error('customAssets:createType error:', e.message);
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('customAssets:getAllTypes', () => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    const types = activeSession.userDb.prepare('SELECT * FROM custom_asset_types ORDER BY created_at ASC').all();
+    return {
+      success: true,
+      data: types.map(t => ({
+        ...t,
+        fieldSchema: typeof t.field_schema === 'string' ? JSON.parse(t.field_schema || '[]') : (t.field_schema || [])
+      }))
+    };
+  } catch (e) {
+    console.error('customAssets:getAllTypes error:', e.message);
+    return { success: false, error: e.message, data: [] };
+  }
+});
+
+ipcMain.handle('customAssets:deleteType', (event, typeId) => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    activeSession.userDb.prepare('DELETE FROM custom_asset_holdings WHERE asset_type_id = ?').run(typeId);
+    activeSession.userDb.prepare('DELETE FROM custom_asset_types WHERE id = ?').run(typeId);
+    return { success: true };
+  } catch (e) {
+    console.error('customAssets:deleteType error:', e.message);
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('customAssets:addHolding', (event, { assetTypeId, owner, fieldValues }) => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    const stmt = activeSession.userDb.prepare(`
+      INSERT INTO custom_asset_holdings (asset_type_id, owner, field_values)
+      VALUES (?, ?, ?)
+    `);
+    const result = stmt.run(assetTypeId, owner || '', JSON.stringify(fieldValues || {}));
+    return { success: true, id: result.lastInsertRowid };
+  } catch (e) {
+    console.error('customAssets:addHolding error:', e.message);
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('customAssets:getHoldings', (event, assetTypeId) => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    const query = assetTypeId 
+      ? activeSession.userDb.prepare('SELECT * FROM custom_asset_holdings WHERE asset_type_id = ? ORDER BY created_at DESC')
+      : activeSession.userDb.prepare('SELECT * FROM custom_asset_holdings ORDER BY created_at DESC');
+    const holdings = assetTypeId ? query.all(assetTypeId) : query.all();
+    return {
+      success: true,
+      data: holdings.map(h => ({
+        ...h,
+        fieldValues: typeof h.field_values === 'string' ? JSON.parse(h.field_values || '{}') : (h.field_values || {})
+      }))
+    };
+  } catch (e) {
+    console.error('customAssets:getHoldings error:', e.message);
+    return { success: false, error: e.message, data: [] };
+  }
+});
+
+ipcMain.handle('customAssets:updateHolding', (event, { holdingId, fieldValues, owner }) => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    if (owner !== undefined) {
+      activeSession.userDb.prepare(
+        'UPDATE custom_asset_holdings SET field_values = ?, owner = ? WHERE id = ?'
+      ).run(JSON.stringify(fieldValues || {}), owner || '', holdingId);
+    } else {
+      activeSession.userDb.prepare(
+        'UPDATE custom_asset_holdings SET field_values = ? WHERE id = ?'
+      ).run(JSON.stringify(fieldValues || {}), holdingId);
+    }
+    return { success: true };
+  } catch (e) {
+    console.error('customAssets:updateHolding error:', e.message);
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('customAssets:deleteHolding', (event, holdingId) => {
+  if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
+  try {
+    activeSession.userDb.prepare('DELETE FROM custom_asset_holdings WHERE id = ?').run(holdingId);
+    return { success: true };
+  } catch (e) {
+    console.error('customAssets:deleteHolding error:', e.message);
+    return { success: false, error: e.message };
+  }
+});
+
+// ─── Professional Tax Report IPC Handler ──────────────────────────────────────
+ipcMain.handle('tax:generateReport', async (event, { financialYear, pdfBase64, customPath }) => {
+  try {
+    const fy = financialYear || '2025-26';
+    const downloadsDir = app.getPath('downloads');
+    const fileName = `MyCFO_Tax_Report_FY_${fy.replace(/-/g, '_')}.pdf`;
+    const outputPath = customPath || path.join(downloadsDir, fileName);
+
+    if (pdfBase64) {
+      const buffer = Buffer.from(pdfBase64, 'base64');
+      fs.writeFileSync(outputPath, buffer);
+      return { success: true, filePath: outputPath, fileName };
+    }
+
+    return { success: false, error: 'No PDF payload provided' };
+  } catch (e) {
+    console.error('tax:generateReport error:', e.message);
+    return { success: false, error: e.message };
+  }
+});
 
 // ─── IPC Handlers ──────────────────────────────────────────────────────────────
 ipcMain.handle('db:getAll', (event, table) => {

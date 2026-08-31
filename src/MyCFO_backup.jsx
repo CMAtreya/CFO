@@ -97,7 +97,7 @@ const OwnersSection = ({ owners, setOwners }) => {
       {showModal && (
         <Modal title={editing ? "Edit Member" : "Add Family Member"} onClose={() => { setShowModal(false); setEditing(null); }}>
           <div className="form-grid">
-            <Field label="Full Name"><NoNumbersInput value={form.name} onChange={v => setForm({ ...form, name: v })} placeholder="e.g., John Doe" /></Field>
+            <Field label="Full Name"><NoNumbersInput value={form.name} onChange={v => setForm({ ...form, name: v })} placeholder="e.g., Rajesh Sharma" /></Field>
             <Field label="Relationship">
               <select value={form.relationship} onChange={e => setForm({ ...form, relationship: e.target.value })}>
                 {rels.map(r => <option key={r}>{r}</option>)}

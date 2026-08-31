@@ -37,6 +37,18 @@ contextBridge.exposeInMainWorld('api', {
     fetchLivePrices: (params) => ipcRenderer.invoke('commodities:fetchLivePrices', params),
     fetchGoodReturnsRates: (params) => ipcRenderer.invoke('commodities:fetchGoodReturnsRates', params),
   },
+  customAssets: {
+    createType:    (params) => ipcRenderer.invoke('customAssets:createType', params),
+    getAllTypes:   ()       => ipcRenderer.invoke('customAssets:getAllTypes'),
+    deleteType:    (typeId) => ipcRenderer.invoke('customAssets:deleteType', typeId),
+    addHolding:    (params) => ipcRenderer.invoke('customAssets:addHolding', params),
+    getHoldings:   (typeId) => ipcRenderer.invoke('customAssets:getHoldings', typeId),
+    updateHolding: (params) => ipcRenderer.invoke('customAssets:updateHolding', params),
+    deleteHolding: (id)     => ipcRenderer.invoke('customAssets:deleteHolding', id),
+  },
+  tax: {
+    generateReport: (params) => ipcRenderer.invoke('tax:generateReport', params),
+  }
 });
 
 // Preserve 'electronAPI' for compatibility with existing database code in the renderer
@@ -63,4 +75,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     fetchLivePrices: (params) => ipcRenderer.invoke('commodities:fetchLivePrices', params),
     fetchGoodReturnsRates: (params) => ipcRenderer.invoke('commodities:fetchGoodReturnsRates', params),
   },
+  customAssets: {
+    createType:    (params) => ipcRenderer.invoke('customAssets:createType', params),
+    getAllTypes:   ()       => ipcRenderer.invoke('customAssets:getAllTypes'),
+    deleteType:    (typeId) => ipcRenderer.invoke('customAssets:deleteType', typeId),
+    addHolding:    (params) => ipcRenderer.invoke('customAssets:addHolding', params),
+    getHoldings:   (typeId) => ipcRenderer.invoke('customAssets:getHoldings', typeId),
+    updateHolding: (params) => ipcRenderer.invoke('customAssets:updateHolding', params),
+    deleteHolding: (id)     => ipcRenderer.invoke('customAssets:deleteHolding', id),
+  },
+  tax: {
+    generateReport: (params) => ipcRenderer.invoke('tax:generateReport', params),
+  }
 });

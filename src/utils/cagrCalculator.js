@@ -676,7 +676,9 @@ export function calculateLossHoldingsSummary(holdings = [], asOfDate = getCalcul
     return { stock, cagrResult, ...classification };
   });
 
-  const lossHoldings = classified.filter(c => c.isLoss);
+  const lossHoldings = classified
+    .filter(c => c.isLoss)
+    .sort((a, b) => (a.absoluteGainLoss ?? 0) - (b.absoluteGainLoss ?? 0));
   const totalInvested = classified.reduce((sum, c) => sum + c.invested, 0);
   const capitalInLoss = lossHoldings.reduce((sum, c) => sum + c.invested, 0);
   const totalLossDrag = lossHoldings.reduce((sum, c) => sum + c.absoluteGainLoss, 0); // negative or 0

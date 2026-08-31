@@ -4,6 +4,7 @@ import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import { calculateActiveDebt } from '../utils/financeEngines';
 
@@ -43,6 +44,7 @@ export default function PropertySection({ owners = [], showToast }) {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [selectedProperty, setSelectedProperty] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('ALL');
@@ -133,7 +135,17 @@ export default function PropertySection({ owners = [], showToast }) {
     setProperties(updatedList);
     setDeletingId(null);
     if (selectedProperty && selectedProperty.id === id) setSelectedProperty(null);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     if (showToast) showToast('Property deleted successfully', 'success');
+  };
+
+  const handleClearAll = () => {
+    DB.set('property', []);
+    setProperties([]);
+    setConfirmClearAll(false);
+    setSelectedProperty(null);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    if (showToast) showToast('All properties deleted successfully', 'success');
   };
 
   // Native Excel (.xlsx, .xls) & CSV Import Parser
@@ -242,39 +254,108 @@ export default function PropertySection({ owners = [], showToast }) {
     if (showToast) showToast(`Allocated ${allocatedItems.length} Real Estate Properties (₹${Math.round(totalMkt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
-  // Export CSV
+  // Export Excel
   const handleExport = () => {
     if (!properties.length) {
       if (showToast) showToast("No property holdings to export", "info");
       return;
     }
-    const headers = ['Property Name', 'Type', 'Owner', 'Location', 'Area', 'Purchase Date', 'Purchase Value (INR)', 'Market Value (INR)', 'Appreciation (INR)', 'Rental Income (INR/mo)', 'Occupancy Status', 'Property Tax (INR)'];
+    const headers = [
+      'Property Name',
+      'Property Type',
+      'Owner',
+      'Location / City',
+      'Area',
+      'Purchase Cost (₹)',
+      'Current Market Value (₹)',
+      'Capital Appreciation (₹)',
+      'Appreciation (%)',
+      'Monthly Rent (₹)',
+      'Annual Rent (₹)',
+      'Occupancy Status',
+      'Property Tax (₹)',
+      'Purchase Date'
+    ];
+
+    let totalCost = 0;
+    let totalMkt = 0;
+    let totalMonthlyRent = 0;
+    let totalTax = 0;
+
     const rows = properties.map(p => {
       const owner = owners.find(o => o.id === p.owner_id);
+      const cost = Number(p.purchaseValue) || 0;
+      const mkt = Number(p.marketValue) || cost;
+      const gain = mkt - cost;
+      const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
+      const rent = Number(p.rentalIncome) || 0;
+      const tax = Number(p.taxAmount) || 0;
+
+      totalCost += cost;
+      totalMkt += mkt;
+      totalMonthlyRent += rent;
+      totalTax += tax;
+
       return [
-        `"${p.propertyName}"`,
-        `"${p.type}"`,
-        `"${owner ? owner.name : 'Primary'}"`,
-        `"${p.location}"`,
-        `"${p.area} ${p.areaUnit || 'sqft'}"`,
-        `"${p.purchaseDate}"`,
-        p.purchaseValue || 0,
-        p.marketValue || 0,
-        (p.marketValue || 0) - (p.purchaseValue || 0),
-        p.rentalIncome || 0,
-        `"${p.occupancyStatus || 'Rented'}"`,
-        p.taxAmount || 0
-      ].join(',');
+        p.propertyName || 'Real Estate Asset',
+        p.type || 'Residential',
+        owner ? owner.name : 'Primary Member',
+        p.location || '—',
+        `${p.area || 0} ${p.areaUnit || 'sqft'}`,
+        cost,
+        mkt,
+        gain,
+        `${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}%`,
+        rent,
+        rent * 12,
+        p.occupancyStatus || 'Rented',
+        tax,
+        p.purchaseDate || '—'
+      ];
     });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `MyCFO_Property_Portfolio_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (showToast) showToast("Property holdings exported successfully!", "success");
+
+    const totalGain = totalMkt - totalCost;
+    const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
+
+    const summaryRow = [
+      'TOTAL / PORTFOLIO',
+      `${properties.length} Properties`,
+      '',
+      '',
+      '',
+      totalCost,
+      totalMkt,
+      totalGain,
+      `${totalGainPct >= 0 ? '+' : ''}${totalGainPct.toFixed(2)}%`,
+      totalMonthlyRent,
+      totalMonthlyRent * 12,
+      '',
+      totalTax,
+      ''
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Real_Estate_Portfolio_${today()}.xlsx`,
+      sheetName: 'Real Estate',
+      title: 'MyCFO — Real Estate & Property Portfolio Report',
+      subtitle: `Summary: ${properties.length} Properties | Total Valuation: ₹${totalMkt.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Annual Rent: ₹${(totalMonthlyRent * 12).toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        5: { align: 'right' },
+        6: { align: 'right' },
+        7: { align: 'right', type: 'gainLoss' },
+        8: { align: 'right', type: 'gainLoss' },
+        9: { align: 'right' },
+        10: { align: 'right' },
+        11: { align: 'center', type: 'status' },
+        12: { align: 'right' },
+        13: { align: 'center' }
+      }
+    });
+
+    if (showToast) showToast("Property holdings exported to Excel successfully!", "success");
   };
 
   // Compute Aggregates & Financial Indicators
@@ -514,19 +595,41 @@ export default function PropertySection({ owners = [], showToast }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {properties.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all properties"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('property')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Real Estate & Property"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileUpload} className="hidden" />
             </label>
 
@@ -537,10 +640,10 @@ export default function PropertySection({ owners = [], showToast }) {
                 setFormData(defaultForm);
                 setShowAddModal(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Property
+              <span>Add Property</span>
             </button>
           </div>
         </header>
@@ -1538,6 +1641,37 @@ export default function PropertySection({ owners = [], showToast }) {
                 className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
               >
                 Delete Property
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
+            <div className="flex items-center gap-3 text-rose-600">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Real Estate Properties</h3>
+            </div>
+            <p className="text-xs text-[#404944]">
+              Are you sure you want to permanently delete all <strong>{properties.length}</strong> real estate properties? This will reset all real estate records and update your total net worth. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearAll}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
+              >
+                Yes, Delete All
               </button>
             </div>
           </div>

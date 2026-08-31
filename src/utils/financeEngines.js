@@ -19,6 +19,17 @@ export function formatINR(amount, compact = false) {
   return `${prefix}₹${absNum.toLocaleString('en-IN')}`;
 }
 
+export function getOrdinalSuffix(num) {
+  const n = Number(num) || 0;
+  if (!n) return '';
+  const j = n % 10;
+  const k = n % 100;
+  if (j === 1 && k !== 11) return n + "st";
+  if (j === 2 && k !== 12) return n + "nd";
+  if (j === 3 && k !== 13) return n + "rd";
+  return n + "th";
+}
+
 export function fvCompoundPeriodic(principal, annualRatePct, years, compoundingPerYear = 1) {
   const r = annualRatePct / 100;
   const n = compoundingPerYear;
@@ -601,7 +612,38 @@ export function calculateFamilyNetWorth(dbGetter = null) {
   const pms = (get("pms") || []).reduce((s, a) => s + Number(a.currentAmount || a.current_value || a.investedAmount || a.invested_amount || 0), 0);
   const property = (get("property") || []).reduce((s, a) => s + Number(a.marketValue || a.purchaseValue || a.current_value || 0), 0);
   
-  const totalAssets = savings + fd + stocks + mf + retirals + bonds + commodities + pms + property;
+  // Custom Asset Types & Holdings (Grouped by Liquid vs Non-Liquid)
+  const customTypes = get("custom_asset_types") || [];
+  const customHoldings = get("custom_asset_holdings") || [];
+  const legacyCustomAssets = get("custom_assets") || [];
+
+  let customLiquid = 0;
+  let customNonLiquid = 0;
+
+  customHoldings.forEach(h => {
+    const parentType = customTypes.find(t => String(t.id) === String(h.asset_type_id));
+    const vals = typeof h.fieldValues === 'object' && h.fieldValues !== null 
+      ? h.fieldValues 
+      : (typeof h.field_values === 'string' ? JSON.parse(h.field_values || '{}') : (h.field_values || {}));
+    const val = Number(vals.currentValue || vals.current_value || vals.amount || 0);
+    const isLiquid = (parentType?.liquidity_class || parentType?.liquidityClass || 'Liquid') === 'Liquid';
+    if (isLiquid) {
+      customLiquid += val;
+    } else {
+      customNonLiquid += val;
+    }
+  });
+
+  legacyCustomAssets.forEach(ca => {
+    const val = Number(ca.currentValue || ca.marketValue || ca.balance || 0);
+    if (ca.section === 'liquid' || ca.liquidityClass === 'Liquid') {
+      customLiquid += val;
+    } else {
+      customNonLiquid += val;
+    }
+  });
+
+  const totalAssets = savings + fd + stocks + mf + retirals + bonds + commodities + pms + property + customLiquid + customNonLiquid;
   
   const allLoans = get("loans") || [];
   const totalLiabilities = calculateActiveDebt(allLoans);
@@ -620,6 +662,8 @@ export function calculateFamilyNetWorth(dbGetter = null) {
       commodities,
       pms,
       property,
+      customLiquid,
+      customNonLiquid,
       loans: totalLiabilities
     }
   };
@@ -662,7 +706,21 @@ export function calculateAssetsForOwner(ownerIdOrName, dbGetter = null, ownersLi
   const pms = (get("pms") || []).filter(matchesOwner).reduce((s, a) => s + Number(a.currentAmount || 0), 0);
   const property = (get("property") || []).filter(matchesOwner).reduce((s, a) => s + Number(a.marketValue || 0), 0);
 
-  return savings + fd + stocks + mf + retirals + bonds + commodities + pms + property;
+  let customAssetsVal = 0;
+  const customHoldings = (get("custom_asset_holdings") || []).filter(matchesOwner);
+  customHoldings.forEach(h => {
+    const vals = typeof h.fieldValues === 'object' && h.fieldValues !== null 
+      ? h.fieldValues 
+      : (typeof h.field_values === 'string' ? JSON.parse(h.field_values || '{}') : (h.field_values || {}));
+    customAssetsVal += Number(vals.currentValue || vals.current_value || vals.amount || 0);
+  });
+
+  const legacyCustomAssets = (get("custom_assets") || []).filter(matchesOwner);
+  legacyCustomAssets.forEach(ca => {
+    customAssetsVal += Number(ca.currentValue || ca.marketValue || 0);
+  });
+
+  return savings + fd + stocks + mf + retirals + bonds + commodities + pms + property + customAssetsVal;
 }
 
 export function calculateLiabilitiesForOwner(ownerIdOrName, dbGetter = null, ownersList = []) {
@@ -749,8 +807,8 @@ export function calculateInsuranceCoverage(dbGetter = null) {
   });
 
   const getPolicyType = (p) => String(p.type || p.policy_type || p.insuranceType || p.policyType || '').toLowerCase().trim();
-  const getSumAssured = (p) => Number(p.sumAssured ?? p.sum_assured ?? p.coverage ?? 0);
-  const getPremium = (p) => Number(p.premium ?? p.premium_amount ?? p.annualPremium ?? 0);
+  const getSumAssured = (p) => Number(p.sumAssured ?? p.sum_assured ?? p.coverage ?? p.sumInsured ?? p.sum_insured ?? p.amount ?? p.insuredAmount ?? p.totalCoverage ?? 0);
+  const getPremium = (p) => Number(p.premium ?? p.premium_amount ?? p.annualPremium ?? p.annual_premium ?? p.premiumAmount ?? 0);
 
   const lifeCover = policies
     .filter(p => {
@@ -808,80 +866,20 @@ export function calculateInsuranceScore(life, health, critical, accident) {
   return Math.min(100, score);
 }
 
-// Project Corpus to Target Age with Accumulation & Inflation-Adjusted Post-Retirement Drawdown
-export function projectCorpusToAge(
-  currentAge,
-  targetAge,
-  retirementAge,
-  currentCorpus,
-  monthlyContribution,
-  preRetirementRate,
-  postRetirementRate,
-  monthlyExpenseAtRetirement,
-  cpiRate = 0.06
-) {
-  let corpus = Number(currentCorpus) || 0;
-  const monthsToRetirement = Math.max(0, (retirementAge - currentAge) * 12);
-  const monthlyPreRate = preRetirementRate / 12;
-  const monthlyPostRate = postRetirementRate / 12;
+import {
+  getRetirementSummaryForDashboard as getSharedRetirementSummary,
+  calculateSuccessProbability,
+  calculateRetirementTrajectory,
+  calculateRetirementHealthScore,
+  calculateRequiredRetirementCorpus
+} from './retirementEngine.js';
 
-  // 1. Pre-Retirement Accumulation Phase
-  for (let m = 1; m <= monthsToRetirement; m++) {
-    corpus = corpus * (1 + monthlyPreRate) + Number(monthlyContribution || 0);
-  }
-
-  if (targetAge <= retirementAge) {
-    return Math.round(corpus);
-  }
-
-  // 2. Post-Retirement Drawdown Phase
-  const monthsInRetirement = (targetAge - retirementAge) * 12;
-  let monthlyWithdrawal = Number(monthlyExpenseAtRetirement || 0);
-
-  for (let m = 1; m <= monthsInRetirement; m++) {
-    corpus = corpus * (1 + monthlyPostRate) - monthlyWithdrawal;
-    monthlyWithdrawal = monthlyWithdrawal * (1 + cpiRate / 12);
-    if (corpus < 0) {
-      corpus = 0;
-      break;
-    }
-  }
-
-  return Math.round(corpus);
-}
-
-const gaussianRandom = () => {
-  let u = 0, v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
-  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+export {
+  calculateSuccessProbability,
+  calculateRetirementTrajectory,
+  calculateRetirementHealthScore,
+  calculateRequiredRetirementCorpus
 };
-
-export function calculateSuccessProbability(params, iterations = 300) {
-  let successCount = 0;
-  const meanReturn = params.preRetirementRate || 0.11;
-  const stdDev = 0.15;
-
-  for (let i = 0; i < iterations; i++) {
-    const randomReturn = Math.max(-0.20, meanReturn + gaussianRandom() * stdDev);
-    const finalCorpus = projectCorpusToAge(
-      params.currentAge,
-      params.targetAge,
-      params.retirementAge,
-      params.currentCorpus,
-      params.monthlyContribution,
-      randomReturn,
-      params.postRetirementRate,
-      params.monthlyExpenseAtRetirement,
-      params.inflationRate
-    );
-    if (finalCorpus > 0) successCount++;
-  }
-
-  return Math.round((successCount / iterations) * 100);
-}
-
-import { getRetirementSummaryForDashboard as getSharedRetirementSummary } from './retirementEngine.js';
 
 export function getRetirementSummaryForDashboard(dbGetter = null, userAssumptions = null) {
   return getSharedRetirementSummary(dbGetter, userAssumptions);
@@ -890,91 +888,6 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
 export function calculateMonthlyIncomeAtRetirement(corpusAtRetirement, safeWithdrawalRate = 0.04) {
   const annualIncome = (Number(corpusAtRetirement) || 0) * (Number(safeWithdrawalRate) || 0.04);
   return Math.round(annualIncome / 12);
-}
-
-export function calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, postRate = 0.07, infRate = 0.06, yearsInRetirement = 37) {
-  const realRate = (1 + postRate) / (1 + infRate) - 1;
-  const annualExpense = Number(monthlyExpenseAtRetirement || 0) * 12;
-  if (Math.abs(realRate) < 0.0001) {
-    return Math.round(annualExpense * yearsInRetirement);
-  }
-  const pvFactor = (1 - Math.pow(1 + realRate, -yearsInRetirement)) / realRate;
-  return Math.round(annualExpense * pvFactor);
-}
-
-export function calculateRetirementTrajectory(
-  currentAge = 35,
-  retirementAge = 58,
-  targetAge = 95,
-  currentCorpus = 0,
-  monthlyContribution = 0,
-  preRate = 0.11,
-  postRate = 0.07,
-  monthlyExpenseAtRetirement = 0,
-  infRate = 0.06
-) {
-  const currentYear = new Date().getFullYear();
-  const trajectory = [];
-  let corpus = Number(currentCorpus) || 0;
-  let monthlyExpense = Number(monthlyExpenseAtRetirement) || 0;
-
-  const monthlyPreRate = preRate / 12;
-  const monthlyPostRate = postRate / 12;
-
-  // Yearly simulation
-  for (let age = currentAge; age <= targetAge; age++) {
-    const year = currentYear + (age - currentAge);
-    const isAccumulation = age < retirementAge;
-    const isRetirementYear = age === retirementAge;
-
-    trajectory.push({
-      age,
-      year,
-      corpus: Math.round(corpus),
-      phase: isAccumulation ? 'Accumulation' : 'Drawdown',
-      annualExpense: isAccumulation ? 0 : Math.round(monthlyExpense * 12)
-    });
-
-    if (isAccumulation) {
-      for (let m = 1; m <= 12; m++) {
-        corpus = corpus * (1 + monthlyPreRate) + Number(monthlyContribution || 0);
-      }
-    } else {
-      for (let m = 1; m <= 12; m++) {
-        corpus = corpus * (1 + monthlyPostRate) - monthlyExpense;
-        monthlyExpense = monthlyExpense * (1 + infRate / 12);
-        if (corpus < 0) {
-          corpus = 0;
-          break;
-        }
-      }
-    }
-  }
-
-  return trajectory;
-}
-
-export function calculateRetirementHealthScore(params) {
-  const fundingRatio = Number(params?.fundingRatio) || 1.0;
-  const monthlySavingsRate = Number(params?.monthlySavingsRate) || 0;
-  const monthlyIncome = Number(params?.monthlyIncome) || 1;
-  const recSavingsRate = Number(params?.recSavingsRate) || 0.20;
-  const diversificationScore = Number(params?.diversificationScore) || 85;
-  const lifeEventsCount = Number(params?.lifeEventsCount) || 1;
-
-  const fundingScore = Math.min(100, Math.max(0, (fundingRatio / 1.1) * 100));
-  const savingsRatePct = monthlyIncome > 0 ? (monthlySavingsRate / monthlyIncome) : 0;
-  const savingsScore = Math.min(100, Math.max(0, (savingsRatePct / recSavingsRate) * 100));
-  const goalCoverageScore = Math.min(100, Math.max(0, lifeEventsCount > 0 ? (fundingRatio >= 0.8 ? 100 : 75) : 100));
-
-  const composite = Math.round(
-    fundingScore * 0.40 +
-    diversificationScore * 0.20 +
-    savingsScore * 0.20 +
-    goalCoverageScore * 0.20
-  );
-
-  return Math.min(100, Math.max(10, composite));
 }
 
 export function calculateAssetAllocation(dbGetter = null, userAge = 35) {
@@ -1152,6 +1065,7 @@ export function getFamilyIncome(dbGetter = null, fallback = 150000) {
 
 export default {
   formatINR,
+  getOrdinalSuffix,
   fvCompoundPeriodic,
   fvCompoundMonthly,
   sipFutureValue,
@@ -1181,7 +1095,6 @@ export default {
   calculateLiabilitiesOverview,
   calculateInsuranceCoverage,
   calculateInsuranceScore,
-  projectCorpusToAge,
   calculateSuccessProbability,
   calculateMonthlyIncomeAtRetirement,
   calculateRequiredRetirementCorpus,

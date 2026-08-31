@@ -4,6 +4,7 @@ import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import ImportCASModal from './ImportCASModal';
 import { ALL_MF_CATEGORIES, resolveFundCategory, inferCategoryFromFundName, buildCategoryAllocation } from '../utils/mfCategoryEngine';
@@ -61,6 +62,7 @@ export default function MFSection({ owners = [], showToast }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [selectedFund, setSelectedFund] = useState(null);
   const [search, setSearch] = useState('');
   const [filterCap, setFilterCap] = useState('ALL');
@@ -167,6 +169,14 @@ export default function MFSection({ owners = [], showToast }) {
     setConfirmDeleteId(null);
     if (selectedFund && selectedFund.id === id) setSelectedFund(null);
     if (showToast) showToast('Mutual Fund record deleted successfully', 'success');
+  };
+
+  const handleClearAll = () => {
+    DB.set('mf', []);
+    setData([]);
+    setConfirmClearAll(false);
+    setSelectedFund(null);
+    if (showToast) showToast('All Mutual Fund holdings deleted successfully', 'success');
   };
 
   // Excel / CSV Importer Parser
@@ -428,44 +438,110 @@ export default function MFSection({ owners = [], showToast }) {
     }
   };
 
-  // Export CSV
+  // Export Excel
   const handleExport = () => {
     if (!data.length) {
       if (showToast) showToast("No mutual fund holdings to export", "info");
       return;
     }
-    const headers = ['Scheme Name', 'Fund House', 'Category / Cap', 'Owner', 'Folio No', 'Units', 'NAV (INR)', 'Invested Cost (INR)', 'Market Value (INR)', 'Absolute Gain (INR)', 'Return (%)', 'Investment Type', 'Monthly SIP (INR)'];
+    const headers = [
+      'Scheme Name',
+      'Fund House',
+      'Category',
+      'Owner',
+      'Folio Number',
+      'Units',
+      'Purchase NAV (₹)',
+      'Current NAV (₹)',
+      'Invested Amount (₹)',
+      'Current Value (₹)',
+      'Unrealized Gain / Loss (₹)',
+      'Return (%)',
+      'Investment Type',
+      'Monthly SIP (₹)',
+      'Purchase Date'
+    ];
+
+    let totalCost = 0;
+    let totalMkt = 0;
+    let totalSip = 0;
+
     const rows = data.map(r => {
       const owner = owners.find(o => o.id === r.owner_id);
       const cost = Number(r.costValue) || 0;
       const mkt = Number(r.marketValue) || 0;
       const gain = mkt - cost;
       const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
+      const sip = Number(r.sipAmount) || 0;
+      const resolvedCat = resolveFundCategory(r.category || r.fundSubType, r.schemeName);
+
+      totalCost += cost;
+      totalMkt += mkt;
+      totalSip += sip;
+
       return [
-        `"${r.schemeName}"`,
-        `"${r.fundHouse}"`,
-        `"${r.fundSubType || 'Large Cap'}"`,
-        `"${owner ? owner.name : 'Primary'}"`,
-        `"${r.folioNo}"`,
-        r.unitBalance || 0,
-        r.nav || 0,
+        r.schemeName,
+        r.fundHouse || '—',
+        resolvedCat,
+        owner ? owner.name : 'Primary Member',
+        r.folioNo || '—',
+        Number(r.unitBalance) || 0,
+        Number(r.purchasePrice || r.avgNav || (r.unitBalance > 0 ? (cost / r.unitBalance) : 0)).toFixed(2),
+        Number(r.nav || 0).toFixed(2),
         cost,
         mkt,
         gain,
-        gainPct.toFixed(2),
-        `"${r.investmentType || 'SIP'}"`,
-        r.sipAmount || 0
-      ].join(',');
+        `${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}%`,
+        r.investmentType || 'SIP',
+        sip,
+        r.purchaseDate || '—'
+      ];
     });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `MyCFO_Mutual_Funds_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (showToast) showToast("Mutual Fund holdings exported successfully!", "success");
+
+    const totalGain = totalMkt - totalCost;
+    const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
+
+    const summaryRow = [
+      'TOTAL / PORTFOLIO',
+      `${data.length} Funds`,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      totalCost,
+      totalMkt,
+      totalGain,
+      `${totalGainPct >= 0 ? '+' : ''}${totalGainPct.toFixed(2)}%`,
+      '',
+      totalSip,
+      ''
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Mutual_Funds_${today()}.xlsx`,
+      sheetName: 'Mutual Funds',
+      title: 'MyCFO — Mutual Funds Portfolio Report',
+      subtitle: `Summary: ${data.length} holdings | Valuation: ₹${totalMkt.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        5: { align: 'right' },
+        6: { align: 'right' },
+        7: { align: 'right' },
+        8: { align: 'right' },
+        9: { align: 'right' },
+        10: { align: 'right', type: 'gainLoss' },
+        11: { align: 'right', type: 'gainLoss' },
+        12: { align: 'center' },
+        13: { align: 'right' },
+        14: { align: 'center' }
+      }
+    });
+
+    if (showToast) showToast("Mutual Fund holdings exported to Excel successfully!", "success");
   };
 
   // Standardized Formulas & Summary Metrics Computation
@@ -618,21 +694,53 @@ export default function MFSection({ owners = [], showToast }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#002d1f] hover:bg-[#f1f4f0] cursor-pointer shadow-2xs transition-colors">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import Holdings (Excel)
-              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
-            </label>
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all mutual fund holdings"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => setShowCasModal(true)}
-              className="flex items-center gap-2 px-4 py-2 border border-[#004532]/30 bg-[#f0f8f4] text-[#004532] rounded-lg font-bold text-xs hover:bg-[#e2f3ea] transition-all cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#eef8f2] text-[#004532] border border-[#004532]/25 hover:bg-[#d8efe2] hover:border-[#004532]/40 rounded-xl font-semibold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Import Consolidated Account Statement (CAS) PDF"
             >
-              <span className="material-symbols-outlined text-[18px]">lock</span>
-              Import CAS Statement (PDF)
+              <span className="material-symbols-outlined text-[17px]">lock</span>
+              <span>Import CAS (PDF)</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('mutualFunds')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Mutual Funds"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExport}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
+            </button>
+
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
+            </label>
 
             <button 
               type="button"
@@ -641,10 +749,10 @@ export default function MFSection({ owners = [], showToast }) {
                 setForm(defaultForm);
                 setShowModal(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Mutual Fund
+              <span>Add Mutual Fund</span>
             </button>
           </div>
         </header>
@@ -1362,6 +1470,37 @@ export default function MFSection({ owners = [], showToast }) {
                 className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
               >
                 Delete Scheme
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
+            <div className="flex items-center gap-3 text-rose-600">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Mutual Funds</h3>
+            </div>
+            <p className="text-xs text-[#404944]">
+              Are you sure you want to permanently delete all <strong>{data.length}</strong> mutual fund holdings? This will reset all MF portfolios and update your total net worth. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearAll}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
+              >
+                Yes, Delete All
               </button>
             </div>
           </div>

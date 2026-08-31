@@ -5,6 +5,7 @@ import { today, genId, daysUntil, fmtDaysUntil, parseCSVLine } from '../utils/fo
 import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
 import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g., ₹21,25,400 or ₹1,29,547.00)
@@ -97,6 +98,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedFD, setSelectedFD] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
   const [formErrors, setFormErrors] = useState([]);
   const [realRates, setRealRates] = useState({
@@ -562,7 +564,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     setFds(updatedList);
     setDeleteId(null);
     setDrawerOpen(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     showToast("Fixed Deposit deleted successfully", "success");
+  };
+
+  const handleClearAll = async () => {
+    await DB.set("fd", []);
+    setFds([]);
+    setConfirmClearAll(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    showToast("All Fixed Deposits deleted successfully", "success");
   };
 
   const toggleDetails = (id) => {
@@ -577,30 +588,89 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       showToast("No fixed deposits to export", "info");
       return;
     }
-    const headers = ["Bank Name", "Category", "FD Number", "Owner ID", "Nominee", "Principal", "Maturity Amount", "Interest Rate", "Cumulative", "Invested Date", "Maturity Date"];
-    const csvContent = "data:text/csv;charset=utf-8," 
-      + headers.join(",") + "\n"
-      + fds.map(item => [
-          `"${item.bankName}"`,
-          `"${item.category || "Bank FD"}"`,
-          `"${item.fdNo}"`,
-          `"${item.owner_id}"`,
-          `"${item.nominee || ""}"`,
-          item.principal,
-          item.maturityAmt,
-          item.rate,
-          item.cumulative || 1,
-          `"${item.investedDate || ""}"`,
-          `"${item.maturityDate || ""}"`
-        ].join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "MyCFO_FDs.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast("Fixed Deposits exported successfully!", "success");
+    const headers = [
+      "Bank / Institution",
+      "FD Type",
+      "Receipt / Account No",
+      "Owner",
+      "Nominee",
+      "Principal Amount (₹)",
+      "Maturity Amount (₹)",
+      "Interest Earned (₹)",
+      "Interest Rate (%)",
+      "Deposit Date",
+      "Maturity Date",
+      "Status"
+    ];
+
+    let totalPrincipal = 0;
+    let totalMaturity = 0;
+
+    const rows = fds.map(item => {
+      const principal = Number(item.principal) || 0;
+      const maturity = Number(item.maturityAmt) || principal;
+      const interest = maturity - principal;
+      const rate = Number(item.rate) || 0;
+      const owner = owners.find(o => o.id === item.owner_id);
+
+      totalPrincipal += principal;
+      totalMaturity += maturity;
+
+      const isMatured = item.maturityDate && new Date(item.maturityDate) < new Date();
+
+      return [
+        item.bankName || "—",
+        item.category || "Standard Bank FD",
+        item.fdNo || "—",
+        owner ? owner.name : "Primary Member",
+        item.nominee || "—",
+        principal,
+        maturity,
+        interest,
+        `${rate.toFixed(2)}%`,
+        item.investedDate || "—",
+        item.maturityDate || "—",
+        isMatured ? "MATURED" : "ACTIVE"
+      ];
+    });
+
+    const totalInterest = totalMaturity - totalPrincipal;
+
+    const summaryRow = [
+      "TOTAL / PORTFOLIO",
+      `${fds.length} Deposits`,
+      "",
+      "",
+      "",
+      totalPrincipal,
+      totalMaturity,
+      totalInterest,
+      "",
+      "",
+      "",
+      "ACTIVE PORTFOLIO"
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Fixed_Deposits_${today()}.xlsx`,
+      sheetName: "Fixed Deposits",
+      title: "MyCFO — Fixed Deposits & Term Deposits Report",
+      subtitle: `Summary: ${fds.length} Deposits | Principal: ₹${totalPrincipal.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Maturity Value: ₹${totalMaturity.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        5: { align: 'right' },
+        6: { align: 'right' },
+        7: { align: 'right', type: 'gainLoss' },
+        8: { align: 'right' },
+        9: { align: 'center' },
+        10: { align: 'center' },
+        11: { align: 'center', type: 'status' }
+      }
+    });
+
+    showToast("Fixed Deposits exported to Excel successfully!", "success");
   };
 
   const handleImport = (e) => {
@@ -854,28 +924,50 @@ export default function FDSection({ owners: dbOwners, showToast }) {
             <p className="text-sm text-[#404944] mt-1">Algorithmic management of fixed-term yields and maturity timelines.</p>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {fds.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all fixed deposits"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('fixedDeposits')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Fixed Deposits"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export Report
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import Holdings
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
             <button 
               type="button"
-              className="flex items-center gap-2 px-6 py-2.5 bg-[#004532] text-white rounded-full font-bold hover:bg-[#065f46] hover:-translate-y-0.5 hover:shadow-lg active:scale-95 transition-all shadow-md cursor-pointer border-none group text-sm"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
               onClick={openAddDrawer}
             >
-              <span className="material-symbols-outlined text-[18px] transition-transform group-hover:rotate-90">add</span>
+              <span className="material-symbols-outlined text-[18px]">add</span>
               <span>Add Fixed Deposit</span>
             </button>
           </div>
@@ -2022,6 +2114,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
 
           </div>
         </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <ConfirmDialog
+          title="Delete All Fixed Deposits"
+          msg={`Are you sure you want to permanently delete all ${fds.length} Fixed Deposit records? This action cannot be undone.`}
+          onConfirm={handleClearAll}
+          onCancel={() => setConfirmClearAll(false)}
+        />
       )}
 
       {/* Delete Confirmation Modal */}

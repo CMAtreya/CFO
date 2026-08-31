@@ -179,11 +179,11 @@ export const Header = ({
 
   const topTabs = [
     { key: 'portfolio', label: 'Portfolio' },
-    { key: 'finscore', label: 'FinScore' },
     { key: 'assets', label: 'Assets' },
     { key: 'loan', label: 'Loan' },
     { key: 'insurance', label: 'Insurance' },
     { key: 'retirement', label: 'Retirement' },
+    { key: 'finscore', label: 'FinScore' },
     { key: 'report', label: 'Report' },
   ];
 

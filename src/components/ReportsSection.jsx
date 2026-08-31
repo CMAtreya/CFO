@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { DB } from '../utils/db';
+import { fmtSnapshotDateTime, fmtCurr } from '../utils/formatters';
 import {
   formatINR,
+  getOrdinalSuffix,
   calculateLoanStatus,
   isLoanActive,
   calculateTotalSanctioned,
@@ -12,8 +14,13 @@ import {
   calculatePortfolioAmortization,
   calculateInterestBurden,
   calculateRepaymentEfficiencyScore,
+  calculateFamilyNetWorth,
   getFamilyIncome
 } from '../utils/financeEngines';
+import { calculateCoverageByOwner } from '../utils/insuranceEngine';
+import { exportStyledReport } from '../utils/excelStyler';
+import { getLastFiveFinancialYears, getCurrentFinancialYear, aggregateAllTaxData } from '../utils/taxComputationEngine';
+import { generateTaxReportPDF, downloadTaxReportInBrowser } from '../utils/taxReportPdfGenerator';
 
 const getOwnerAvatar = (name) => {
   if (!name) return `https://api.dicebear.com/7.x/avataaars/svg?seed=Family`;
@@ -34,15 +41,28 @@ const LOAN_TYPE_BADGES = {
   'Overdraft': 'bg-[#002d1f]/10 text-[#002d1f] border-[#002d1f]/30'
 };
 
-const fmtCurr = (val, compact = false) => formatINR(val, compact);
-
-export default function ReportsSection({ owners = [], setOwners, showToast }) {
+export default function ReportsSection({ owners = [], setOwners, showToast, onNavigateToSection }) {
   const [filterType, setFilterType] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('LIVE');
   const [previewModalImg, setPreviewModalImg] = useState(null);
+  const [hoveredRiskSegment, setHoveredRiskSegment] = useState(null);
 
-  // 1. Load All Datasets
+  // Tax Report Generator State
+  const [generatingTaxPdf, setGeneratingTaxPdf] = useState(false);
+  const [selectedTaxFY, setSelectedTaxFY] = useState(getCurrentFinancialYear());
+  const [selectedTaxOwner, setSelectedTaxOwner] = useState('ALL');
+  const [taxPreview, setTaxPreview] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    aggregateAllTaxData(DB.get.bind(DB), selectedTaxFY, selectedTaxOwner).then(res => {
+      if (isMounted) setTaxPreview(res);
+    });
+    return () => { isMounted = false; };
+  }, [selectedTaxFY, selectedTaxOwner]);
+
+  // 1. Load All Datasets (Always query live from DB)
   const loansList = useMemo(() => DB.get("loans") || [], []);
   const insuranceList = useMemo(() => DB.get("insurance") || [], []);
   const retiralsList = useMemo(() => DB.get("retirals") || [], []);
@@ -54,50 +74,72 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     return snapshotsList.find(s => s.id === selectedSnapshotId) || null;
   }, [selectedSnapshotId, snapshotsList]);
 
-  // 3. Compute Aggregate Financial Indicators (Live or Historical Snapshot)
+  // 3. Compute Aggregate Financial Indicators (Shared calculateFamilyNetWorth engine)
   const portfolioData = useMemo(() => {
-    const savings = (DB.get("savings") || []).reduce((s, a) => s + Number(a.balance || 0), 0);
-    const fd = (DB.get("fd") || []).reduce((s, a) => s + Number(a.principal || 0), 0);
-    const stocks = (DB.get("stocks") || []).reduce((s, a) => s + Number(a.qty || 0) * Number(a.cmp || 0), 0);
-    const mf = (DB.get("mf") || []).reduce((s, a) => s + Number(a.marketValue || 0), 0);
-    const retirals = (DB.get("retirals") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0);
-    const bonds = (DB.get("bonds") || []).reduce((s, a) => s + Number(a.valueAtMarket || a.valueAtCost || 0), 0);
-    const commodities = (DB.get("commodities") || []).reduce((s, a) => s + Number(a.amount || 0), 0);
-    const pms = (DB.get("pms") || []).reduce((s, a) => s + Number(a.currentAmount || 0), 0);
-    const property = (DB.get("property") || []).reduce((s, a) => s + Number(a.marketValue || 0), 0);
+    const liveNetWorthObj = calculateFamilyNetWorth(DB.get.bind(DB));
+    
+    // Determine asset class balances (Live or from Selected Historical Snapshot)
+    let savings = liveNetWorthObj.breakdown.savings;
+    let fd = liveNetWorthObj.breakdown.fd;
+    let stocks = liveNetWorthObj.breakdown.stocks;
+    let mf = liveNetWorthObj.breakdown.mf;
+    let retirals = liveNetWorthObj.breakdown.retirals;
+    let bonds = liveNetWorthObj.breakdown.bonds;
+    let commodities = liveNetWorthObj.breakdown.commodities;
+    let pms = liveNetWorthObj.breakdown.pms;
+    let property = liveNetWorthObj.breakdown.property;
     
     // Centralized Dynamic Loans & Liabilities Calculations
-    const totalSanctioned = calculateTotalSanctioned(loansList);
-    const totalActiveDebt = calculateActiveDebt(loansList);
-    const totalMonthlyEMI = calculateTotalActiveEMI(loansList);
-    const principalRepaid = Math.max(0, totalSanctioned - totalActiveDebt);
+    let totalSanctioned = calculateTotalSanctioned(loansList);
+    let totalActiveDebt = calculateActiveDebt(loansList);
+    let totalMonthlyEMI = calculateTotalActiveEMI(loansList);
+    
+    let totalSumAssured = insuranceList.reduce((s, a) => s + Number(a.sumAssured ?? a.sum_assured ?? a.coverage ?? 0), 0);
+    let totalAnnualPremium = insuranceList.reduce((s, a) => s + Number(a.premiumAmount ?? a.premium ?? a.annualPremium ?? 0), 0);
+
+    let totalRetiralsCorpus = retirals;
+    const totalRetiralsSip = retiralsList.reduce((s, a) => s + Number(a.monthly_contribution ?? a.monthlyContribution ?? a.contribution ?? a.sipAmount ?? 0), 0);
+
+    let totalAssets = liveNetWorthObj.totalAssets;
+    let totalLiabilities = liveNetWorthObj.totalLiabilities;
+    let netWorth = liveNetWorthObj.netWorth;
+
+    // Overwrite ALL individual asset classes and KPI totals from Snapshot if selected
+    if (activeSnapshot) {
+      const snapTotals = activeSnapshot.totals || {};
+      
+      savings = Number(activeSnapshot.savings ?? snapTotals.savings ?? savings);
+      fd = Number(activeSnapshot.fd ?? snapTotals.fd ?? fd);
+      stocks = Number(activeSnapshot.stocks ?? snapTotals.stocks ?? stocks);
+      mf = Number(activeSnapshot.mf ?? snapTotals.mf ?? mf);
+      bonds = Number(activeSnapshot.bonds ?? snapTotals.bonds ?? bonds);
+      commodities = Number(activeSnapshot.commodities ?? snapTotals.commodities ?? commodities);
+      pms = Number(activeSnapshot.pms ?? snapTotals.pms ?? pms);
+      property = Number(activeSnapshot.property ?? snapTotals.property ?? property);
+      
+      totalRetiralsCorpus = Number(activeSnapshot.retirals ?? activeSnapshot.totalRetirals ?? snapTotals.retirals ?? retirals);
+      totalLiabilities = Number(activeSnapshot.totalLiabilities ?? activeSnapshot.loans ?? activeSnapshot.totalLoans ?? snapTotals.loans ?? snapTotals.totalLiabilities ?? totalLiabilities);
+      
+      const computedSnapAssets = savings + fd + stocks + mf + totalRetiralsCorpus + bonds + commodities + pms + property;
+      totalAssets = Number(activeSnapshot.totalAssets ?? snapTotals.totalAssets ?? computedSnapAssets);
+      netWorth = Number(activeSnapshot.netWorth ?? snapTotals.netWorth ?? (totalAssets - totalLiabilities));
+      
+      if (snapTotals.totalSumAssured !== undefined) totalSumAssured = Number(snapTotals.totalSumAssured);
+      else if (activeSnapshot.insurance !== undefined) totalSumAssured = Number(activeSnapshot.insurance);
+
+      if (snapTotals.totalAnnualPremium !== undefined) totalAnnualPremium = Number(snapTotals.totalAnnualPremium);
+    }
+
+    const principalRepaid = Math.max(0, totalSanctioned - totalLiabilities);
     const principalRepaidPct = totalSanctioned > 0 ? ((principalRepaid / totalSanctioned) * 100).toFixed(1) : "0.0";
     
     const activeLoans = loansList.filter(isLoanActive);
     const activeLoansCount = activeLoans.length;
     const closedLoansCount = loansList.length - activeLoansCount;
 
-    // Portfolio Amortization Engine
+    // Portfolio Amortization Engine (Exact multi-year forecast)
     const portfolioAmort = calculatePortfolioAmortization(loansList);
     const totalEstInterest = portfolioAmort.totalRemainingInterest;
-
-    const totalSumAssured = insuranceList.reduce((s, a) => s + Number(a.sumAssured || a.coverage || 0), 0);
-    const totalAnnualPremium = insuranceList.reduce((s, a) => s + Number(a.premium || a.annualPremium || 0), 0);
-
-    let totalRetiralsCorpus = retirals;
-    const totalRetiralsSip = retiralsList.reduce((s, a) => s + Number(a.monthlyContribution || 0), 0);
-
-    let totalAssets = savings + fd + stocks + mf + retirals + bonds + commodities + pms + property;
-    let totalLiabilities = totalActiveDebt;
-    let netWorth = totalAssets - totalLiabilities;
-
-    // Overwrite with Historical Snapshot Data if selected
-    if (activeSnapshot) {
-      if (activeSnapshot.netWorth !== undefined) netWorth = Number(activeSnapshot.netWorth) || 0;
-      if (activeSnapshot.totalAssets !== undefined) totalAssets = Number(activeSnapshot.totalAssets) || netWorth;
-      if (activeSnapshot.totalLoans !== undefined) totalLiabilities = Number(activeSnapshot.totalLoans) || 0;
-      if (activeSnapshot.totalRetirals !== undefined) totalRetiralsCorpus = Number(activeSnapshot.totalRetirals) || retirals;
-    }
 
     const debtToAssetRatio = calculateDebtToAssetRatio(totalLiabilities, totalAssets);
     const monthlyIncome = getFamilyIncome(DB.get.bind(DB), 250000);
@@ -112,6 +154,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       totalEstInterest
     });
 
+    // Modules Directory: ONLY balance-sheet Assets and Liabilities populated with current or snapshot values
     const modules = [
       { id: 'savings', name: 'Savings & Bank Accounts', category: 'Cash & Bank', amount: savings, type: 'asset', icon: 'account_balance', count: (DB.get("savings") || []).length },
       { id: 'fd', name: 'Fixed Deposits (FD)', category: 'Debt & Fixed Income', amount: fd, type: 'asset', icon: 'lock_clock', count: (DB.get("fd") || []).length },
@@ -122,9 +165,32 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       { id: 'commodities', name: 'Commodities (Gold/Silver)', category: 'Alternatives', amount: commodities, type: 'asset', icon: 'diamond', count: (DB.get("commodities") || []).length },
       { id: 'pms', name: 'PMS & AIF Portfolios', category: 'Alternatives', amount: pms, type: 'asset', icon: 'query_stats', count: (DB.get("pms") || []).length },
       { id: 'property', name: 'Property & Real Estate', category: 'Real Estate', amount: property, type: 'asset', icon: 'home', count: (DB.get("property") || []).length },
-      { id: 'insurance', name: 'Insurance Sum Assured', category: 'Risk Cover', amount: totalSumAssured, type: 'cover', icon: 'shield', count: insuranceList.length },
       { id: 'loans', name: 'Loans & Liabilities', category: 'Liabilities', amount: totalLiabilities, type: 'liability', icon: 'credit_card', count: loansList.length, sanctioned: totalSanctioned, emi: totalMonthlyEMI },
     ];
+
+    // Include dynamic custom asset classes in modules directory
+    const customTypes = DB.get("custom_asset_types") || [];
+    const customHoldings = DB.get("custom_asset_holdings") || [];
+
+    customTypes.forEach(ct => {
+      const typeHoldings = customHoldings.filter(h => String(h.asset_type_id) === String(ct.id));
+      const typeSum = typeHoldings.reduce((sum, h) => {
+        const vals = typeof h.fieldValues === 'object' && h.fieldValues !== null 
+          ? h.fieldValues 
+          : (typeof h.field_values === 'string' ? JSON.parse(h.field_values || '{}') : (h.field_values || {}));
+        return sum + (Number(vals.currentValue || vals.current_value || vals.amount || 0) || 0);
+      }, 0);
+
+      modules.push({
+        id: `custom_asset_${ct.id}`,
+        name: ct.type_name || ct.typeName,
+        category: (ct.liquidity_class || ct.liquidityClass) === 'Liquid' ? 'Liquid Assets' : 'Real Assets',
+        amount: typeSum,
+        type: 'asset',
+        icon: ct.icon || 'category',
+        count: typeHoldings.length
+      });
+    });
 
     const activeCount = modules.filter(m => m.amount > 0).length;
 
@@ -153,11 +219,45 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     };
   }, [loansList, insuranceList, retiralsList, activeSnapshot]);
 
-  // 4. Compute Family Member Wealth & Coverage Breakdown with Precise Loan Integration
+  // 4. Compute Family Member Wealth & Coverage Breakdown using Shared calculateCoverageByOwner
   const ownerBreakdown = useMemo(() => {
+    // If historical snapshot has recorded byOwner breakdown, use it directly
+    if (activeSnapshot) {
+      let snapByOwner = activeSnapshot.byOwner;
+      if (typeof snapByOwner === 'string') {
+        try { snapByOwner = JSON.parse(snapByOwner); } catch {}
+      }
+      if (!snapByOwner && activeSnapshot.by_owner_json) {
+        try { snapByOwner = JSON.parse(activeSnapshot.by_owner_json); } catch {}
+      }
+
+      if (snapByOwner && typeof snapByOwner === 'object' && Object.keys(snapByOwner).length > 0) {
+        const totalNW = portfolioData.netWorth || 1;
+        return owners.map(o => {
+          const oData = snapByOwner[o.id] || snapByOwner[o.name] || {};
+          const nw = Number(oData.netWorth ?? oData.totalAssets ?? 0);
+          const assets = Number(oData.assets ?? oData.totalAssets ?? nw);
+          const liabilities = Number(oData.liabilities ?? oData.totalLiabilities ?? 0);
+          const sanctioned = Number(oData.sanctioned ?? liabilities);
+          const emi = Number(oData.emi ?? 0);
+          const cover = Number(oData.insuranceCover ?? oData.coverage ?? 0);
+          const pct = Math.max(0, ((nw / totalNW) * 100));
+          return {
+            owner: o,
+            assets,
+            liabilities,
+            sanctioned,
+            emi,
+            insuranceCover: cover,
+            netWorth: nw,
+            pct: pct.toFixed(1)
+          };
+        }).sort((a, b) => b.netWorth - a.netWorth);
+      }
+    }
+
     const assetTotals = {};
     const liabilityTotals = {};
-    const insuranceTotals = {};
     const sancTotals = {};
     const emiTotals = {};
 
@@ -167,8 +267,6 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
         assetTotals[oid] = (assetTotals[oid] || 0) + val;
       } else if (type === 'liability') {
         liabilityTotals[oid] = (liabilityTotals[oid] || 0) + val;
-      } else if (type === 'insurance') {
-        insuranceTotals[oid] = (insuranceTotals[oid] || 0) + val;
       } else if (type === 'sanctioned') {
         sancTotals[oid] = (sancTotals[oid] || 0) + val;
       } else if (type === 'emi') {
@@ -176,15 +274,15 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       }
     };
 
-    (DB.get("savings") || []).forEach(a => addVal(a.owner_id, Number(a.balance || 0), 'asset'));
-    (DB.get("fd") || []).forEach(a => addVal(a.owner_id, Number(a.principal || 0), 'asset'));
-    (DB.get("stocks") || []).forEach(a => addVal(a.owner_id, Number(a.qty || 0) * Number(a.cmp || 0), 'asset'));
-    (DB.get("mf") || []).forEach(a => addVal(a.owner_id, Number(a.marketValue || 0), 'asset'));
-    (DB.get("retirals") || []).forEach(a => addVal(a.owner_id, Number(a.currentAmount || 0), 'asset'));
-    (DB.get("bonds") || []).forEach(a => addVal(a.owner_id, Number(a.valueAtMarket || a.valueAtCost || 0), 'asset'));
-    (DB.get("commodities") || []).forEach(a => addVal(a.owner_id, Number(a.amount || 0), 'asset'));
-    (DB.get("pms") || []).forEach(a => addVal(a.owner_id, Number(a.currentAmount || 0), 'asset'));
-    (DB.get("property") || []).forEach(a => addVal(a.owner_id, Number(a.marketValue || 0), 'asset'));
+    (DB.get("savings") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.balance || 0), 'asset'));
+    (DB.get("fd") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.principal || 0), 'asset'));
+    (DB.get("stocks") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.qty || 0) * Number(a.cmp || 0), 'asset'));
+    (DB.get("mf") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.marketValue || (Number(a.unitBalance || 0) * Number(a.nav || 0)) || 0), 'asset'));
+    (DB.get("retirals") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.currentAmount || 0), 'asset'));
+    (DB.get("bonds") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.valueAtMarket || a.valueAtCost || 0), 'asset'));
+    (DB.get("commodities") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.amount || 0), 'asset'));
+    (DB.get("pms") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.currentAmount || 0), 'asset'));
+    (DB.get("property") || []).forEach(a => addVal(a.owner_id || a.owner, Number(a.marketValue || 0), 'asset'));
 
     // Dynamic loans integration for owner distribution
     loansList.forEach(l => {
@@ -199,7 +297,12 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       }
     });
 
-    insuranceList.forEach(a => addVal(a.owner_id, Number(a.sumAssured || a.coverage || 0), 'insurance'));
+    // Unify Insurance Coverage Calculation across Insurance Page and Reports
+    const coverageDistribution = calculateCoverageByOwner(insuranceList, owners);
+    const insuranceCoverageMap = {};
+    coverageDistribution.forEach(c => {
+      insuranceCoverageMap[c.owner.id] = c.totalCoverage;
+    });
 
     const totalNW = portfolioData.netWorth || 1;
 
@@ -208,7 +311,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       const liabilities = liabilityTotals[o.id] || 0;
       const sanctioned = sancTotals[o.id] || 0;
       const emi = emiTotals[o.id] || 0;
-      const cover = insuranceTotals[o.id] || 0;
+      const cover = insuranceCoverageMap[o.id] ?? 0;
       const nw = assets - liabilities;
       const pct = Math.max(0, ((nw / totalNW) * 100));
       return {
@@ -222,7 +325,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
         pct: pct.toFixed(1)
       };
     }).sort((a, b) => b.netWorth - a.netWorth);
-  }, [owners, portfolioData.netWorth, loansList, insuranceList]);
+  }, [owners, portfolioData.netWorth, loansList, insuranceList, activeSnapshot]);
 
   // Filtered modules
   const filteredModules = useMemo(() => {
@@ -232,6 +335,107 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
       return matchSearch && matchType;
     });
   }, [portfolioData.modules, searchQuery, filterType]);
+
+  // Asset Workspace Breakdown (Liquid, Non-Liquid & Risk Allocation synced to Snapshot or Live)
+  const assetSectionBreakdown = useMemo(() => {
+    const m = portfolioData.modules || [];
+    const getModAmount = (id) => {
+      const found = m.find(item => item.id === id);
+      return found ? Number(found.amount || 0) : 0;
+    };
+
+    const savingsVal = getModAmount('savings');
+    const fdVal = getModAmount('fd');
+    const stocksVal = getModAmount('stocks');
+    const mfVal = getModAmount('mf');
+    const retiralsVal = getModAmount('retirals');
+    const bondsVal = getModAmount('bonds');
+    const commoditiesVal = getModAmount('commodities');
+    const pmsVal = getModAmount('pms');
+    const propertyVal = getModAmount('property');
+
+    // Custom asset modules
+    const customLiquidModules = m.filter(item => item.id.startsWith('custom_asset_') && item.category === 'Liquid Assets');
+    const customNonLiquidModules = m.filter(item => item.id.startsWith('custom_asset_') && item.category === 'Real Assets');
+
+    const customLiquidSum = customLiquidModules.reduce((s, c) => s + Number(c.amount || 0), 0);
+    const customNonLiquidSum = customNonLiquidModules.reduce((s, c) => s + Number(c.amount || 0), 0);
+
+    const liquidTotal = savingsVal + fdVal + stocksVal + mfVal + retiralsVal + bondsVal + commoditiesVal + pmsVal + customLiquidSum;
+    const nonLiquidTotal = propertyVal + customNonLiquidSum;
+
+    // Standard Risk Allocation across all classes
+    const lowVal = savingsVal + fdVal + bondsVal + retiralsVal;
+    const midVal = commoditiesVal + propertyVal + customNonLiquidSum;
+    const highVal = stocksVal + mfVal + pmsVal + customLiquidSum;
+    const totalRiskVal = Math.max(lowVal + midVal + highVal, 1);
+
+    const lowPct = activeSnapshot?.lowRiskPct !== undefined ? Number(activeSnapshot.lowRiskPct) : Math.round((lowVal / totalRiskVal) * 100);
+    const midPct = activeSnapshot?.modRiskPct !== undefined ? Number(activeSnapshot.modRiskPct) : Math.round((midVal / totalRiskVal) * 100);
+    const highPct = activeSnapshot?.highRiskPct !== undefined ? Number(activeSnapshot.highRiskPct) : Math.min(100 - (lowPct + midPct), Math.round((highVal / totalRiskVal) * 100));
+
+    const riskAllocation = [
+      {
+        id: 'low',
+        label: 'Low Risk',
+        subtitle: 'Capital Preservation & Fixed Income',
+        val: lowVal,
+        pct: lowPct,
+        color: '#002d1f',
+        assets: [
+          { name: 'Savings Accounts', val: savingsVal },
+          { name: 'Fixed Deposits', val: fdVal },
+          { name: 'Bonds & Debentures', val: bondsVal },
+          { name: 'Retirals (EPF/PPF/NPS)', val: retiralsVal }
+        ]
+      },
+      {
+        id: 'mid',
+        label: 'Moderate Risk',
+        subtitle: 'Real Assets & Inflation Hedges',
+        val: midVal,
+        pct: midPct,
+        color: '#725c00',
+        assets: [
+          { name: 'Commodities & Gold', val: commoditiesVal },
+          { name: 'Real Estate Holdings', val: propertyVal }
+        ]
+      },
+      {
+        id: 'high',
+        label: 'High Risk',
+        subtitle: 'Equity Growth & PMS Alternatives',
+        val: highVal,
+        pct: highPct,
+        color: '#ba1a1a',
+        assets: [
+          { name: 'Direct Equity Stocks', val: stocksVal },
+          { name: 'Mutual Funds', val: mfVal },
+          { name: 'PMS & Alternatives', val: pmsVal }
+        ]
+      }
+    ];
+
+    const propertiesList = DB.get("property") || [];
+
+    return {
+      savingsVal,
+      fdVal,
+      stocksVal,
+      mfVal,
+      retiralsVal,
+      bondsVal,
+      commoditiesVal,
+      pmsVal,
+      propertyVal,
+      customLiquidModules,
+      customNonLiquidModules,
+      liquidTotal,
+      nonLiquidTotal,
+      riskAllocation,
+      propertiesList
+    };
+  }, [portfolioData.modules, activeSnapshot]);
 
   // Export Complete JSON Backup
   const handleExportJSON = () => {
@@ -312,64 +516,148 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
     setTimeout(() => window.location.reload(), 1000);
   };
 
-  // Comprehensive Export CSV (Includes Asset Modules, Loans, Insurance, Retirals)
+  // Comprehensive Master Export (Includes Asset Modules, Loans, Insurance, Retirals)
   const handleExportComprehensiveCSV = () => {
-    let csvString = '';
+    const headers = [
+      'Portfolio Section / Module',
+      'Asset / Account / Item Name',
+      'Category / Subtype',
+      'Owner / Beneficiary',
+      'Primary Financial Metric (₹)',
+      'Secondary Financial Metric (₹ / %)',
+      'Status / Details'
+    ];
 
-    // 1. EXECUTIVE SUMMARY
-    csvString += `--- PORTFOLIO REPORT (${activeSnapshot ? 'HISTORICAL SNAPSHOT: ' + (activeSnapshot.date_formatted || activeSnapshot.snapshotDate) : 'LIVE REAL-TIME DATA'}) ---\n`;
-    csvString += 'Metric,Value (INR)\n';
-    csvString += `Net Worth,${portfolioData.netWorth}\n`;
-    csvString += `Total Assets,${portfolioData.totalAssets}\n`;
-    csvString += `Total Outstanding Liabilities,${portfolioData.totalLiabilities}\n`;
-    csvString += `Total Sanctioned Principal,${portfolioData.totalSanctioned}\n`;
-    csvString += `Total Principal Repaid,${portfolioData.principalRepaid}\n`;
-    csvString += `Insurance Sum Assured Cover,${portfolioData.totalSumAssured}\n`;
-    csvString += `Total Monthly EMI Obligation,${portfolioData.totalMonthlyEMI}\n`;
-    csvString += `Total Annual Insurance Premium,${portfolioData.totalAnnualPremium}\n`;
-    csvString += `Retirement Savings Corpus,${portfolioData.totalRetiralsCorpus}\n\n`;
+    const rows = [];
 
-    // 2. LOANS & LIABILITIES AUDIT
-    csvString += '--- LOANS & MORTGAGES AUDIT ---\n';
-    csvString += 'Loan Name,Loan Type,Lender,Sanctioned Amount (INR),Current Outstanding (INR),Monthly EMI (INR),Interest Rate %,Due Date,Maturity Date,Status,Owner\n';
+    // 1. Executive Summary Totals
+    rows.push(['EXECUTIVE SUMMARY', 'Net Worth (Assets − Liabilities)', 'Portfolio Total', 'Family Total', portfolioData.netWorth, '—', 'Net Surplus']);
+    rows.push(['EXECUTIVE SUMMARY', 'Total Gross Assets', 'Portfolio Assets', 'Family Total', portfolioData.totalAssets, '—', 'All Holdings']);
+    rows.push(['EXECUTIVE SUMMARY', 'Total Outstanding Debt', 'Liabilities', 'Family Total', portfolioData.totalLiabilities, `EMI: ₹${portfolioData.totalMonthlyEMI}`, 'Active Liabilities']);
+    rows.push(['EXECUTIVE SUMMARY', 'Insurance Life Cover', 'Risk Protection', 'Family Total', portfolioData.totalSumAssured, `Annual Prem: ₹${portfolioData.totalAnnualPremium}`, 'Risk Protection']);
+    rows.push(['EXECUTIVE SUMMARY', 'Retirement Savings Corpus', 'Provident & Pension', 'Family Total', portfolioData.totalRetiralsCorpus, '—', 'Long-term Corpus']);
+
+    // 2. Loans
     loansList.forEach(l => {
       const owner = owners.find(o => o.id === l.owner_id || o.id === l.owner);
-      const sanc = Number(l.sanctionedAmount ?? l.sanctioned_amount ?? l.original_principal ?? l.principal ?? 0);
       const out = isLoanActive(l) ? Number(l.current_outstanding ?? l.outstanding ?? l.outstanding_amount ?? 0) : 0;
       const emi = isLoanActive(l) ? Number(l.EMI ?? l.emi ?? l.monthlyEMI ?? 0) : 0;
       const rate = Number(l.rate ?? l.interest_rate ?? l.interestRate ?? 0);
       const status = calculateLoanStatus(l);
-      csvString += `"${l.name || l.loanName || 'Loan'}","${l.loanType || l.loan_type || 'Home Loan'}","${l.lender || 'Bank'}",${sanc},${out},${emi},${rate}%,${l.dueDate || l.emiDueDate || 5},"${l.endDate || l.maturity_date || ''}","${status}","${owner ? owner.name : 'Primary'}"\n`;
+      rows.push([
+        'LOANS & LIABILITIES',
+        l.name || l.loanName || 'Loan Facility',
+        l.loanType || l.loan_type || 'Home Loan',
+        owner ? owner.name : 'Primary Member',
+        out,
+        `EMI: ₹${emi} | ${rate}%`,
+        status
+      ]);
     });
-    csvString += '\n';
 
-    // 3. INSURANCE POLICIES
-    csvString += '--- INSURANCE & RISK COVERAGE AUDIT ---\n';
-    csvString += 'Policy Name,Type,Provider,Sum Assured (INR),Annual Premium (INR),Frequency,Policyholder\n';
+    // 3. Insurance
     insuranceList.forEach(i => {
-      const owner = owners.find(o => o.id === i.owner_id);
-      csvString += `"${i.policyName || 'Policy'}","${i.type || 'Life'}","${i.provider || 'Insurer'}",${i.sumAssured || i.coverage || 0},${i.premium || i.annualPremium || 0},"${i.frequency || 'Annual'}","${owner ? owner.name : 'Primary'}"\n`;
+      const owner = owners.find(o => o.id === i.owner_id || o.id === i.ownerId);
+      const pName = i.policyName || i.name || i.policy_name || 'Insurance Policy';
+      const pCover = Number(i.sumAssured ?? i.sum_assured ?? i.coverage ?? 0);
+      const pPrem = Number(i.premiumAmount ?? i.premium ?? i.annualPremium ?? 0);
+      rows.push([
+        'INSURANCE & PROTECTION',
+        pName,
+        i.policyType || i.type || 'Term Life',
+        owner ? owner.name : 'Primary Member',
+        pCover,
+        `Prem: ₹${pPrem} (${i.premiumFrequency || 'Annual'})`,
+        i.status || 'Active'
+      ]);
     });
-    csvString += '\n';
 
-    // 4. RETIREMENT & RETIRALS
-    csvString += '--- RETIREMENT & PENSION ASSETS ---\n';
-    csvString += 'Scheme Name,Type,Provider,Current Corpus (INR),Monthly SIP Contribution (INR),Expected Return %,Owner\n';
+    // 4. Retirals
     retiralsList.forEach(r => {
-      const owner = owners.find(o => o.id === r.owner_id);
-      csvString += `"${r.assetName || r.name || 'Retiral'}","${r.type || 'EPF'}","${r.provider || 'Govt'}",${r.currentAmount || 0},${r.monthlyContribution || 0},${r.interestRate || 0}%,"${owner ? owner.name : 'Primary'}"\n`;
+      const owner = owners.find(o => o.id === r.owner_id || o.id === r.owner);
+      const rCorpus = Number(r.currentAmount || r.balance || 0);
+      const rSip = Number(r.monthly_contribution ?? r.monthlyContribution ?? r.contribution ?? r.sipAmount ?? 0);
+      rows.push([
+        'RETIREMENT ASSETS',
+        r.assetName || r.name || 'Retirement Fund',
+        r.type || 'EPF',
+        owner ? owner.name : 'Primary Member',
+        rCorpus,
+        `Monthly SIP: ₹${rSip}`,
+        'Active Accumulation'
+      ]);
     });
 
-    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    const encodedUri = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `MyCFO_Report_${activeSnapshot ? 'Snapshot_' + (activeSnapshot.date_formatted || activeSnapshot.id) : 'Live'}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(encodedUri);
-    if (showToast) showToast("Financial Report CSV exported successfully!", "success");
+    const summaryRow = [
+      'PORTFOLIO NET WORTH',
+      'ALL ASSETS MINUS LIABILITIES',
+      '',
+      '',
+      portfolioData.netWorth,
+      '',
+      'MYCFO MASTER PORTFOLIO'
+    ];
+
+    const snapshotLabel = activeSnapshot ? (activeSnapshot.date_formatted || activeSnapshot.snapshotDate) : 'Live_Data';
+
+    exportStyledReport({
+      filename: `MyCFO_Master_Financial_Report_${snapshotLabel}_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Comprehensive Audit',
+      title: `MyCFO — Master Comprehensive Financial Audit (${activeSnapshot ? 'Snapshot ' + snapshotLabel : 'Live Real-Time'})`,
+      subtitle: `Net Worth: ₹${portfolioData.netWorth.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Assets: ₹${portfolioData.totalAssets.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Debt: ₹${portfolioData.totalLiabilities.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        4: { align: 'right' },
+        5: { align: 'left' },
+        6: { align: 'center', type: 'status' }
+      }
+    });
+
+    if (showToast) showToast("Comprehensive Financial Report exported to Excel successfully!", "success");
+  };
+
+  // Generate Professional Tax Report (PDF)
+  const handleGenerateTaxReport = async (overrideFY) => {
+    const fyToUse = overrideFY || selectedTaxFY;
+    try {
+      setGeneratingTaxPdf(true);
+      const activeOwnerObj = selectedTaxOwner !== 'ALL' ? owners.find(o => String(o.id) === String(selectedTaxOwner)) : null;
+      const userName = activeOwnerObj ? activeOwnerObj.name : (owners[0]?.name ? `${owners[0].name} & Family` : 'Family Portfolio Client');
+
+      const taxData = await aggregateAllTaxData(DB.get.bind(DB), fyToUse, selectedTaxOwner);
+      const pdfBytes = await generateTaxReportPDF(taxData, fyToUse, userName);
+
+      if (typeof window !== 'undefined' && window.api?.isElectron && typeof window.api?.tax?.generateReport === 'function') {
+        let binary = '';
+        const len = pdfBytes.byteLength;
+        for (let i = 0; i < len; i++) {
+          binary += String.fromCharCode(pdfBytes[i]);
+        }
+        const base64 = btoa(binary);
+
+        const res = await window.api.tax.generateReport({
+          financialYear: fyToUse,
+          pdfBase64: base64
+        });
+
+        if (res && res.success) {
+          if (showToast) showToast(`Tax Computation Statement saved to Downloads (${res.fileName || 'PDF'})`, 'success');
+        } else {
+          await downloadTaxReportInBrowser(pdfBytes, fyToUse, userName);
+          if (showToast) showToast(`Tax Report (FY ${fyToUse}) downloaded successfully!`, 'success');
+        }
+      } else {
+        await downloadTaxReportInBrowser(pdfBytes, fyToUse, userName);
+        if (showToast) showToast(`Tax Report (FY ${fyToUse}) downloaded successfully!`, 'success');
+      }
+    } catch (err) {
+      console.error('Tax PDF generation failed:', err);
+      if (showToast) showToast('Failed to generate Tax Report: ' + err.message, 'error');
+    } finally {
+      setGeneratingTaxPdf(false);
+    }
   };
 
   return (
@@ -385,10 +673,10 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
             {/* Snapshot Date Selector Dropdown */}
-            <div className="flex items-center gap-2 bg-[#f8faf6] border border-[#bec9c2] px-3 py-2 rounded-xl text-xs font-semibold text-[#191c1a]">
-              <span className="material-symbols-outlined text-[#004532] text-lg">history</span>
+            <div className="inline-flex items-center gap-2 bg-[#f8faf6] border border-[#bec9c2] px-3.5 py-2 rounded-xl text-xs font-semibold text-[#191c1a] shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[#004532] text-[17px]">history</span>
               <span className="text-[11px] font-bold text-[#404944] uppercase tracking-wider">Report Version:</span>
               <select
                 value={selectedSnapshotId}
@@ -398,7 +686,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                 <option value="LIVE">Live Real-Time Data (Current)</option>
                 {snapshotsList.map((snap) => (
                   <option key={snap.id} value={snap.id}>
-                    Snapshot: {snap.date_formatted || snap.snapshotDate || new Date(snap.timestamp).toLocaleDateString('en-IN')} — {snap.owner_name} ({fmtCurr(snap.netWorth || snap.totalAssets, true)})
+                    Snapshot: {fmtSnapshotDateTime(snap)} — {snap.owner_name || 'Family'} ({fmtCurr(snap.netWorth || snap.totalAssets, true)})
                   </option>
                 ))}
               </select>
@@ -407,10 +695,24 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
             <button
               type="button"
               onClick={handleExportComprehensiveCSV}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export Report (CSV)
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report (Excel)</span>
+            </button>
+
+            {/* Professional Tax Report PDF Button */}
+            <button
+              type="button"
+              onClick={() => handleGenerateTaxReport(selectedTaxFY)}
+              disabled={generatingTaxPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#004532] bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs shadow-xs hover:shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 disabled:opacity-50"
+              title="Generate comprehensive CA-grade Tax Report (PDF) with full schedules"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#b3efd4]">
+                {generatingTaxPdf ? 'hourglass_top' : 'picture_as_pdf'}
+              </span>
+              <span>{generatingTaxPdf ? 'Generating PDF...' : 'Tax Report (PDF)'}</span>
             </button>
           </div>
         </header>
@@ -422,10 +724,10 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
               <span className="material-symbols-outlined text-2xl">history_toggle_off</span>
               <div>
                 <h4 className="font-extrabold text-xs uppercase tracking-wider m-0">
-                  Historical Portfolio Snapshot Report — {activeSnapshot.date_formatted || activeSnapshot.snapshotDate}
+                  Historical Portfolio Snapshot Report — {fmtSnapshotDateTime(activeSnapshot)}
                 </h4>
                 <p className="text-[11px] opacity-90 m-0 mt-0.5">
-                  Captured for <strong>{activeSnapshot.owner_name}</strong> • Historical Net Worth: <strong>{fmtCurr(activeSnapshot.netWorth || activeSnapshot.totalAssets, true)}</strong> • Risk Tier: Low {activeSnapshot.lowRiskPct || 0}% | Mod {activeSnapshot.modRiskPct || 0}% | High {activeSnapshot.highRiskPct || 0}%
+                  Captured for <strong>{activeSnapshot.owner_name || 'All Family Members'}</strong> • Historical Net Worth: <strong>{fmtCurr(activeSnapshot.netWorth || activeSnapshot.totalAssets, true)}</strong> • Risk Tier: Low {activeSnapshot.lowRiskPct || 0}% | Mod {activeSnapshot.modRiskPct || 0}% | High {activeSnapshot.highRiskPct || 0}%
                 </p>
               </div>
             </div>
@@ -541,6 +843,452 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
 
         </div>
 
+        {/* Professional Tax Report Generator Hub */}
+        <div className="bg-gradient-to-br from-[#f8faf6] via-white to-[#f0fdf4] border border-[#004532]/25 rounded-2xl p-6 shadow-sm mb-8 relative overflow-hidden">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5 pb-5 border-b border-[#e1e3e0]">
+            
+            {/* Left Title & Description */}
+            <div className="flex items-start sm:items-center gap-4 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-[#002d1f] flex items-center justify-center text-[#b3efd4] shadow-sm shrink-0 ring-4 ring-[#002d1f]/5">
+                <span className="material-symbols-outlined text-2xl">account_balance</span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h3 className="font-black text-[#002d1f] text-base sm:text-lg tracking-tight m-0 leading-tight">
+                    CA-Grade Tax Computation Statement &amp; Schedules
+                  </h3>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black bg-[#002d1f] text-[#b3efd4] uppercase tracking-wider shadow-2xs shrink-0 border border-[#b3efd4]/20">
+                    <span className="w-2 h-2 rounded-full bg-[#b3efd4] animate-pulse"></span>
+                    FY {selectedTaxFY} • AY {parseInt(selectedTaxFY.split('-')[0]) + 1}-{String(parseInt(selectedTaxFY.split('-')[0]) + 2).slice(-2)}
+                  </span>
+                </div>
+                <p className="text-xs text-[#404944] m-0 mt-1.5 font-medium leading-relaxed max-w-xl">
+                  Aggregates capital gains, interest, rental income, and Chapter VI-A deductions per post-July 2024 Budget rules.
+                </p>
+              </div>
+            </div>
+
+            {/* Right Controls Toolbar */}
+            <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap shrink-0">
+              
+              {/* Financial Year Selector */}
+              <div className="inline-flex items-center gap-2.5 bg-white border border-[#bec9c2] hover:border-[#002d1f]/50 h-11 px-3.5 rounded-xl text-xs shadow-2xs transition-all">
+                <span className="material-symbols-outlined text-[18px] text-[#004532] shrink-0">calendar_today</span>
+                <div className="flex flex-col text-left">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#5c6460] leading-none">Financial Year</span>
+                  <select
+                    value={selectedTaxFY}
+                    onChange={(e) => setSelectedTaxFY(e.target.value)}
+                    className="bg-transparent border-none outline-none font-black text-xs text-[#002d1f] cursor-pointer pr-1 leading-normal mt-0.5"
+                  >
+                    {getLastFiveFinancialYears().map(fy => (
+                      <option key={fy} value={fy}>FY {fy} (AY {parseInt(fy.split('-')[0]) + 1}-{String(parseInt(fy.split('-')[0]) + 2).slice(-2)})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Taxpayer Filter */}
+              <div className="inline-flex items-center gap-2.5 bg-white border border-[#bec9c2] hover:border-[#002d1f]/50 h-11 px-3.5 rounded-xl text-xs shadow-2xs transition-all">
+                <span className="material-symbols-outlined text-[18px] text-[#004532] shrink-0">person</span>
+                <div className="flex flex-col text-left">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#5c6460] leading-none">Taxpayer</span>
+                  <select
+                    value={selectedTaxOwner}
+                    onChange={(e) => setSelectedTaxOwner(e.target.value)}
+                    className="bg-transparent border-none outline-none font-black text-xs text-[#002d1f] cursor-pointer pr-1 leading-normal mt-0.5 max-w-[170px] truncate"
+                  >
+                    <option value="ALL">All Members (Family)</option>
+                    {owners.map(o => (
+                      <option key={o.id} value={o.id}>{o.name} ({o.relationship || 'Self'})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Download Tax Report Button */}
+              <button
+                type="button"
+                onClick={() => handleGenerateTaxReport(selectedTaxFY)}
+                disabled={generatingTaxPdf}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 bg-[#002d1f] hover:bg-[#003d2b] active:scale-98 text-white rounded-xl font-bold text-xs shadow-sm hover:shadow-md transition-all cursor-pointer border-none shrink-0 disabled:opacity-50 disabled:cursor-not-allowed group"
+                title="Download 14-page CA-grade Tax Report (PDF) with full schedules"
+              >
+                <span className="material-symbols-outlined text-[19px] text-[#b3efd4] group-hover:scale-110 transition-transform">
+                  {generatingTaxPdf ? 'hourglass_top' : 'picture_as_pdf'}
+                </span>
+                <span className="whitespace-nowrap font-bold text-xs text-white">
+                  {generatingTaxPdf ? 'Generating PDF...' : 'Download Tax Report (PDF)'}
+                </span>
+              </button>
+
+            </div>
+          </div>
+
+          {/* Quick Metrics Strip */}
+          {taxPreview && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5">
+              <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
+                <div>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Equity STCG (@20%)</p>
+                  <h4 className="text-base font-black text-[#191c1a] m-0 mt-1 tracking-tight">
+                    {formatINR(taxPreview.summaryTotals?.stcgEquity || 0)}
+                  </h4>
+                </div>
+                <span className="text-[9px] text-[#404944] font-semibold mt-1">Section 111A</span>
+              </div>
+
+              <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
+                <div>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Equity LTCG (@12.5%)</p>
+                  <h4 className="text-base font-black text-[#191c1a] m-0 mt-1 tracking-tight">
+                    {formatINR(taxPreview.summaryTotals?.ltcgEquity || 0)}
+                  </h4>
+                </div>
+                <span className="text-[9px] text-[#004532] font-semibold mt-1">Exempt up to ₹1.25L</span>
+              </div>
+
+              <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
+                <div>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Debt Fund Gains</p>
+                  <h4 className="text-base font-black text-[#725c00] m-0 mt-1 tracking-tight">
+                    {formatINR(taxPreview.summaryTotals?.debtGainsTotal || 0)}
+                  </h4>
+                </div>
+                <span className="text-[9px] text-[#725c00] font-semibold mt-1">Taxed at Slab Rate</span>
+              </div>
+
+              <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
+                <div>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Interest Income</p>
+                  <h4 className="text-base font-black text-[#191c1a] m-0 mt-1 tracking-tight">
+                    {formatINR(taxPreview.summaryTotals?.interestTotal || 0)}
+                  </h4>
+                </div>
+                <span className="text-[9px] text-[#404944] font-semibold mt-1">FD, Savings, Bonds</span>
+              </div>
+
+              <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
+                <div>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Eligible Deductions</p>
+                  <h4 className="text-base font-black text-[#004532] m-0 mt-1 tracking-tight">
+                    {formatINR(taxPreview.summaryTotals?.totalDeductions || 0)}
+                  </h4>
+                </div>
+                <span className="text-[9px] text-[#404944] font-semibold mt-1">80C, 80D, 80E, 24b</span>
+              </div>
+
+              <div className="bg-rose-50/90 border border-rose-200 hover:border-rose-300 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
+                <div>
+                  <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider m-0">Est. Tax Liability</p>
+                  <h4 className="text-base font-black text-rose-700 m-0 mt-1 tracking-tight">
+                    {formatINR(taxPreview.summaryTotals?.totalTaxLiability || 0)}
+                  </h4>
+                </div>
+                <span className="text-[9px] text-rose-600 font-semibold mt-1">Incl. 4% Cess</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Assets Section Breakdown (Liquid & Non-Liquid Assets side-by-side, dynamically synchronized with Report Version Snapshot) */}
+        <div className="space-y-4 mb-8">
+          
+          {/* Section Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#e1e3e0]">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-[#002d1f] text-2xl">account_balance_wallet</span>
+              <div>
+                <h2 className="text-lg font-black text-[#002d1f] tracking-tight m-0">
+                  Asset Holdings Breakdown
+                </h2>
+                <p className="text-xs text-[#404944] m-0">
+                  {selectedSnapshotId === 'LIVE' 
+                    ? 'Real-time balance breakdown across Liquid and Non-Liquid asset categories.' 
+                    : `Historical snapshot breakdown as of ${fmtSnapshotDateTime(activeSnapshot)}.`}
+                </p>
+              </div>
+            </div>
+            {selectedSnapshotId !== 'LIVE' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#fefce8] border border-[#fef08a] text-[#854d0e] rounded-full text-xs font-bold shadow-2xs">
+                <span className="material-symbols-outlined text-sm">history</span>
+                Showing Snapshot Data ({fmtCurr(portfolioData.totalAssets, true)} Total)
+              </span>
+            )}
+          </div>
+
+          {/* Side-by-Side 2-Column Grid: Liquid Assets (Left) | Non-Liquid Assets (Right with Vertical Scroll) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            
+            {/* 1. Liquid Assets Column (Left) */}
+            <section className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#e1e3e0]">
+                <h3 className="text-sm font-extrabold text-[#191c1a] flex items-center gap-2 m-0">
+                  <span className="material-symbols-outlined text-[#002d1f] text-lg">water_drop</span>
+                  Liquid Assets
+                </h3>
+                <span className="text-[#002d1f] font-black text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full border border-[#002d1f]/10 font-numeric-data">
+                  Total: {fmtCurr(assetSectionBreakdown.liquidTotal, true)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[480px] overflow-y-auto pr-1 custom-scrollbar">
+                {/* Savings */}
+                <div
+                  onClick={() => onNavigateToSection?.('savings')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    account_balance
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Savings</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.savingsVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Fixed Deposits */}
+                <div
+                  onClick={() => onNavigateToSection?.('fd')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    timer
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Fixed Deposits</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.fdVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Stocks */}
+                <div
+                  onClick={() => onNavigateToSection?.('stocks')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    show_chart
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Stocks</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.stocksVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Mutual Funds */}
+                <div
+                  onClick={() => onNavigateToSection?.('mf')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    pie_chart
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Mutual Funds</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.mfVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Retirals */}
+                <div
+                  onClick={() => onNavigateToSection?.('retirals')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    elderly
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Retirals</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.retiralsVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bonds */}
+                <div
+                  onClick={() => onNavigateToSection?.('bonds')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    confirmation_number
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Bonds</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.bondsVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Commodities */}
+                <div
+                  onClick={() => onNavigateToSection?.('commodities')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    table_bar
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">Commodities</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.commoditiesVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* PMS / Others */}
+                <div
+                  onClick={() => onNavigateToSection?.('pms')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                    more_horiz
+                  </span>
+                  <div>
+                    <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors m-0">PMS / Others</h4>
+                    <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                      {fmtCurr(assetSectionBreakdown.pmsVal, true)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Custom Liquid Asset Boxes */}
+                {assetSectionBreakdown.customLiquidModules.map(cMod => (
+                  <div
+                    key={cMod.id}
+                    onClick={() => onNavigateToSection?.(cMod.id)}
+                    className="bg-[#f8faf6] hover:bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/50 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                        {cMod.icon || 'category'}
+                      </span>
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                        Custom
+                      </span>
+                    </div>
+                    <div>
+                      <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate m-0">
+                        {cMod.name}
+                      </h4>
+                      <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                        {fmtCurr(cMod.amount, true)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 2. Non-Liquid Assets Column (Right, with Vertical Scroll) */}
+            <section className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#e1e3e0]">
+                <h3 className="text-sm font-extrabold text-[#191c1a] flex items-center gap-2 m-0">
+                  <span className="material-symbols-outlined text-[#002d1f] text-lg">location_city</span>
+                  Non-Liquid Assets
+                </h3>
+                <span className="text-[#002d1f] font-black text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full border border-[#002d1f]/10 font-numeric-data">
+                  Total: {fmtCurr(assetSectionBreakdown.nonLiquidTotal, true)}
+                </span>
+              </div>
+
+              {/* Vertical Scrolling Container for Non-Liquid Assets */}
+              <div className="space-y-4 max-h-[480px] overflow-y-auto pr-1.5 custom-scrollbar">
+                
+                {/* Property Assets Card */}
+                <div
+                  onClick={() => onNavigateToSection?.('property')}
+                  className="bg-[#f8faf6] hover:bg-white border border-[#e1e3e0] rounded-xl p-4 shadow-2xs hover:border-[#002d1f] hover:shadow-xs cursor-pointer transition-all duration-300 group"
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                        home
+                      </span>
+                      <div>
+                        <h4 className="font-extrabold text-xs text-[#191c1a] group-hover:text-[#002d1f] transition-colors m-0">
+                          Property Assets ({fmtCurr(assetSectionBreakdown.propertyVal, true)})
+                        </h4>
+                        <p className="text-[10px] text-[#404944] m-0 mt-0.5">
+                          Residential real estate, commercial buildings &amp; land plots.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="material-symbols-outlined text-[#002d1f] opacity-0 group-hover:opacity-100 transition-opacity text-base">
+                      arrow_forward
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {assetSectionBreakdown.propertiesList.map(prop => (
+                      <div
+                        key={prop.id}
+                        className="flex items-center justify-between p-2 bg-white/70 hover:bg-[#eef8f2] border border-[#e1e3e0]/60 rounded-lg transition-colors text-xs"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="material-symbols-outlined text-[#404944] text-sm">
+                            {prop.propertyName?.includes('Cabin') || prop.propertyType?.includes('Villa') ? 'bungalow' : 'apartment'}
+                          </span>
+                          <span className="text-[#191c1a] font-semibold truncate max-w-[180px]">{prop.propertyName}</span>
+                        </div>
+                        <span className="font-black text-[#191c1a] font-numeric-data">
+                          {fmtCurr(prop.marketValue || 0, true)}
+                        </span>
+                      </div>
+                    ))}
+
+                    {assetSectionBreakdown.propertiesList.length === 0 && (
+                      <div className="text-center py-3 text-xs text-[#404944] italic">
+                        No property holdings recorded.
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Custom Non-Liquid Asset Boxes */}
+                {assetSectionBreakdown.customNonLiquidModules.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {assetSectionBreakdown.customNonLiquidModules.map(cMod => (
+                      <div
+                        key={cMod.id}
+                        onClick={() => onNavigateToSection?.(cMod.id)}
+                        className="bg-[#f8faf6] hover:bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all text-left flex flex-col justify-between h-28 cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-1.5 rounded-lg group-hover:bg-[#b3efd4]/50 transition-colors w-8 h-8 flex items-center justify-center text-lg">
+                            {cMod.icon || 'domain'}
+                          </span>
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                            Real Asset
+                          </span>
+                        </div>
+                        <div>
+                          <h4 className="text-[11px] font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate m-0">
+                            {cMod.name}
+                          </h4>
+                          <p className="text-sm font-black text-[#191c1a] m-0 mt-0.5 tracking-tight font-numeric-data">
+                            {fmtCurr(cMod.amount, true)}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
+          </div>
+        </div>
+
         {/* AI Financial Audit Intelligence Hub */}
         <div className="bg-[#002d1f] text-white rounded-xl p-6 shadow-md mb-8 border border-[#004532]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-[#b3efd4]/20 pb-3">
@@ -636,7 +1384,6 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                     {filteredModules.map(item => {
                       const pctOfNW = portfolioData.netWorth > 0 ? (item.amount / portfolioData.netWorth) * 100 : 0;
                       const isAsset = item.type === 'asset';
-                      const isCover = item.type === 'cover';
 
                       return (
                         <tr key={item.id} className="hover:bg-[#f8faf6] transition-colors">
@@ -649,16 +1396,16 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
 
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
-                              isAsset ? 'bg-[#e1f0da] text-[#1b6b51]' : isCover ? 'bg-[#b3efd4]/30 text-[#004532]' : 'bg-red-100 text-red-800'
+                              isAsset ? 'bg-[#e1f0da] text-[#1b6b51]' : 'bg-red-100 text-red-800'
                             }`}>
-                              {isAsset ? 'Asset' : isCover ? 'Risk Cover' : 'Liability'}
+                              {isAsset ? 'Asset' : 'Liability'}
                             </span>
                           </td>
 
                           <td className="p-3 font-semibold text-[#404944]">{item.category}</td>
                           <td className="p-3 text-right font-bold text-[#191c1a]">{item.count} items</td>
 
-                          <td className={`p-3 text-right font-black text-xs ${isAsset ? 'text-[#002d1f]' : isCover ? 'text-[#004532]' : 'text-[#ba1a1a]'}`}>
+                          <td className={`p-3 text-right font-black text-xs ${isAsset ? 'text-[#002d1f]' : 'text-[#ba1a1a]'}`}>
                             {fmtCurr(item.amount, true)}
                           </td>
 
@@ -670,6 +1417,41 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Fix 7: Visually and Structurally Separated Insurance Risk Cover Section */}
+              <div className="bg-[#f0fdf4] border border-[#b3efd4] rounded-xl p-4 mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[#004532] text-[#b3efd4] flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-xl">shield</span>
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-extrabold text-[#002d1f] text-xs uppercase tracking-wider m-0">Risk Cover &amp; Protection Directory</h4>
+                      <span className="bg-[#004532]/10 text-[#004532] text-[9px] font-black uppercase px-2 py-0.5 rounded-full">
+                        Not Included in Net Worth
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#404944] m-0 mt-0.5">
+                      Contingent death &amp; health risk-cover payout. Excluded from liquid balance-sheet assets.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 text-right">
+                  <div>
+                    <span className="text-[10px] text-[#5c6460] font-semibold block">Total Sum Assured</span>
+                    <span className="font-black text-[#004532] text-sm">{fmtCurr(portfolioData.totalSumAssured, true)}</span>
+                  </div>
+                  <div className="border-l border-[#b3efd4]/60 pl-3">
+                    <span className="text-[10px] text-[#5c6460] font-semibold block">Annual Premium</span>
+                    <span className="font-extrabold text-[#725c00] text-xs">{fmtCurr(portfolioData.totalAnnualPremium, true)}/yr</span>
+                  </div>
+                  <div className="border-l border-[#b3efd4]/60 pl-3">
+                    <span className="text-[10px] text-[#5c6460] font-semibold block">Active Policies</span>
+                    <span className="font-extrabold text-[#002d1f] text-xs">{insuranceList.length} Policies</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -719,6 +1501,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                       const rate = Number(loan.rate ?? loan.interest_rate ?? loan.interestRate ?? 0);
                       const loanType = loan.loanType || loan.loan_type || loan.type || 'Home Loan';
                       const badgeClass = LOAN_TYPE_BADGES[loanType] || 'bg-gray-100 text-gray-800 border-gray-300';
+                      const dueSuffix = getOrdinalSuffix(loan.dueDate || loan.emiDueDate || 5);
 
                       return (
                         <tr key={loan.id || loan.name} className="hover:bg-[#f8faf6] transition-colors">
@@ -748,7 +1531,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                           </td>
                           <td className="p-3 text-right font-extrabold text-[#725c00]">{rate.toFixed(2)}%</td>
                           <td className="p-3 text-[#5c6460] font-medium text-[11px]">
-                            <div>Due: {loan.dueDate || loan.emiDueDate || 5}th</div>
+                            <div>Due: {dueSuffix}</div>
                             <div className="text-[10px]">{loan.endDate || loan.maturity_date || 'N/A'}</div>
                           </td>
                           <td className="p-3">
@@ -781,7 +1564,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
               </div>
             </div>
 
-            {/* 3. Detailed Insurance Coverage Report Table */}
+            {/* 3. Detailed Insurance Coverage Report Table (Fix 2: Distinct Policy Name and Insurer per row) */}
             <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-[#e1e3e0] pb-3">
                 <div>
@@ -811,20 +1594,24 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                   </thead>
                   <tbody className="divide-y divide-[#e1e3e0]/60">
                     {insuranceList.map(ins => {
-                      const owner = owners.find(o => o.id === ins.owner_id);
-                      const cover = Number(ins.sumAssured || ins.coverage || 0);
-                      const prem = Number(ins.premium || ins.annualPremium || 0);
+                      const owner = owners.find(o => o.id === ins.owner_id || o.id === ins.ownerId);
+                      const pName = ins.policyName || ins.name || ins.policy_name || 'Insurance Policy';
+                      const pType = ins.policyType || ins.type || 'Term Life';
+                      const pInsurer = ins.insurer || ins.provider || ins.company || ins.insurance_company || 'Insurer';
+                      const cover = Number(ins.sumAssured ?? ins.sum_assured ?? ins.coverage ?? 0);
+                      const prem = Number(ins.premiumAmount ?? ins.premium ?? ins.annualPremium ?? 0);
+                      const freq = ins.premiumFrequency || ins.frequency || 'Annual';
 
                       return (
-                        <tr key={ins.id || ins.policyName} className="hover:bg-[#f8faf6] transition-colors">
-                          <td className="p-3 font-extrabold text-[#191c1a]">{ins.policyName || 'Term Plan'}</td>
-                          <td className="p-3 font-semibold text-[#404944]">{ins.type || 'Term Life'}</td>
-                          <td className="p-3 text-[#404944] font-medium">{ins.provider || 'HDFC Life'}</td>
+                        <tr key={ins.id || pName} className="hover:bg-[#f8faf6] transition-colors">
+                          <td className="p-3 font-extrabold text-[#191c1a]">{pName}</td>
+                          <td className="p-3 font-semibold text-[#404944]">{pType}</td>
+                          <td className="p-3 text-[#404944] font-medium">{pInsurer}</td>
                           <td className="p-3 text-right font-black text-[#004532]">{fmtCurr(cover, true)}</td>
                           <td className="p-3 text-right font-bold text-[#725c00]">{fmtCurr(prem)}/yr</td>
-                          <td className="p-3 font-semibold text-[#404944]">{ins.frequency || 'Annual'}</td>
+                          <td className="p-3 font-semibold text-[#404944]">{freq}</td>
                           <td className="p-3">
-                            <span className="font-semibold text-[#191c1a]">{owner ? owner.name : 'Primary'}</span>
+                            <span className="font-semibold text-[#191c1a]">{owner ? owner.name : (ins.ownerName || 'Primary')}</span>
                           </td>
                         </tr>
                       );
@@ -839,71 +1626,9 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
               </div>
             </div>
 
-            {/* 4. Detailed Retirement & Retirals Portfolio Audit */}
-            <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-[#e1e3e0] pb-3">
-                <div>
-                  <h3 className="font-extrabold text-[#002d1f] text-base m-0 flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[#725c00] text-lg">savings</span>
-                    Retirement (EPF / PPF / NPS / Gratuity) Audit Report
-                  </h3>
-                  <p className="text-xs text-[#404944] m-0 mt-0.5">Itemized pension balances, monthly contributions, and 15-year projections.</p>
-                </div>
-                <span className="text-xs font-black text-[#725c00] bg-[#fefce8] px-3 py-1 rounded-full border border-[#fef08a]">
-                  Corpus: {fmtCurr(portfolioData.totalRetiralsCorpus, true)}
-                </span>
-              </div>
-
-              <div className="overflow-x-auto max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold uppercase text-[10px] tracking-wider">
-                      <th className="p-3">Retiral Scheme Name</th>
-                      <th className="p-3">Asset Type</th>
-                      <th className="p-3">Provider</th>
-                      <th className="p-3 text-right">Current Corpus</th>
-                      <th className="p-3 text-right">Monthly SIP</th>
-                      <th className="p-3 text-right">Interest Rate</th>
-                      <th className="p-3 text-right">15-Yr Projected</th>
-                      <th className="p-3">Member</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#e1e3e0]/60">
-                    {retiralsList.map(ret => {
-                      const owner = owners.find(o => o.id === ret.owner_id);
-                      const corpus = Number(ret.currentAmount || ret.balance || 0);
-                      const sip = Number(ret.monthlyContribution || 0);
-                      const rate = Number(ret.interestRate || 8.1);
-                      const proj15 = Math.round(corpus * Math.pow(1 + rate/100, 15));
-
-                      return (
-                        <tr key={ret.id || ret.assetName} className="hover:bg-[#f8faf6] transition-colors">
-                          <td className="p-3 font-extrabold text-[#191c1a]">{ret.assetName || ret.name || 'EPF Balance'}</td>
-                          <td className="p-3 font-semibold text-[#404944]">{ret.type || 'EPF'}</td>
-                          <td className="p-3 text-[#404944] font-medium">{ret.provider || 'EPFO'}</td>
-                          <td className="p-3 text-right font-black text-[#002d1f]">{fmtCurr(corpus, true)}</td>
-                          <td className="p-3 text-right font-bold text-[#1b6b51]">{sip > 0 ? `${fmtCurr(sip)}/mo` : '—'}</td>
-                          <td className="p-3 text-right font-extrabold text-[#725c00]">{rate}%</td>
-                          <td className="p-3 text-right font-extrabold text-[#004532]">{fmtCurr(proj15, true)}</td>
-                          <td className="p-3">
-                            <span className="font-semibold text-[#191c1a]">{owner ? owner.name : 'Primary'}</span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {retiralsList.length === 0 && (
-                      <tr>
-                        <td colSpan="8" className="p-6 text-center text-xs text-gray-400 italic">No retiral records found in database.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
           </div>
 
-          {/* Right Column: Category Breakdown & Quick Actions Panel */}
+          {/* Right Column: Category Breakdown, Outflows, Family Members, Data Security & Retirement Audit */}
           <div className="space-y-6">
             
             {/* Category Allocation Distribution */}
@@ -1051,6 +1776,69 @@ export default function ReportsSection({ owners = [], setOwners, showToast }) {
                   <span className="material-symbols-outlined text-sm">delete_forever</span>
                   Clear All Data
                 </button>
+              </div>
+            </div>
+
+            {/* Retirement & Retirals Portfolio Audit Report (Placed directly below Data Security & Backup) */}
+            <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 shadow-sm space-y-4">
+              <div className="flex items-center justify-between border-b border-[#e1e3e0] pb-3">
+                <div>
+                  <h3 className="font-extrabold text-[#002d1f] text-sm m-0 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[#725c00] text-base">savings</span>
+                    Retirement (EPF/PPF/NPS) Audit
+                  </h3>
+                  <p className="text-[11px] text-[#404944] m-0 mt-0.5">Itemized pension balances, SIP contributions &amp; 15-yr projections.</p>
+                </div>
+                <span className="text-[11px] font-black text-[#725c00] bg-[#fefce8] px-2.5 py-1 rounded-full border border-[#fef08a] shrink-0 font-numeric-data">
+                  Corpus: {fmtCurr(portfolioData.totalRetiralsCorpus, true)}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold uppercase text-[10px] tracking-wider">
+                      <th className="p-2.5">Scheme Name</th>
+                      <th className="p-2.5">Type</th>
+                      <th className="p-2.5 text-right">Corpus</th>
+                      <th className="p-2.5 text-right">Monthly SIP</th>
+                      <th className="p-2.5 text-right">Rate</th>
+                      <th className="p-2.5 text-right">15-Yr Proj.</th>
+                      <th className="p-2.5">Member</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e1e3e0]/60">
+                    {retiralsList.map(ret => {
+                      const owner = owners.find(o => o.id === ret.owner_id || o.id === ret.owner);
+                      const corpus = Number(ret.currentAmount || ret.balance || 0);
+                      const sip = Number(ret.monthly_contribution ?? ret.monthlyContribution ?? ret.contribution ?? ret.sipAmount ?? 0);
+                      const rate = Number(ret.interestRate || 8.1);
+                      const proj15 = Math.round(corpus * Math.pow(1 + rate/100, 15));
+
+                      return (
+                        <tr key={ret.id || ret.assetName} className="hover:bg-[#f8faf6] transition-colors">
+                          <td className="p-2.5 font-extrabold text-[#191c1a]">
+                            <div>{ret.assetName || ret.name || 'EPF Balance'}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium">{ret.provider || 'EPFO'}</div>
+                          </td>
+                          <td className="p-2.5 font-semibold text-[#404944]">{ret.type || 'EPF'}</td>
+                          <td className="p-2.5 text-right font-black text-[#002d1f] font-numeric-data">{fmtCurr(corpus, true)}</td>
+                          <td className="p-2.5 text-right font-bold text-[#1b6b51] font-numeric-data">{sip > 0 ? `${fmtCurr(sip)}/mo` : '—'}</td>
+                          <td className="p-2.5 text-right font-extrabold text-[#725c00] font-numeric-data">{rate}%</td>
+                          <td className="p-2.5 text-right font-extrabold text-[#004532] font-numeric-data">{fmtCurr(proj15, true)}</td>
+                          <td className="p-2.5">
+                            <span className="font-semibold text-[#191c1a]">{owner ? owner.name : 'Primary'}</span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {retiralsList.length === 0 && (
+                      <tr>
+                        <td colSpan="7" className="p-6 text-center text-xs text-gray-400 italic">No retiral records found in database.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 

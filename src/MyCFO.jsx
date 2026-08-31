@@ -8,7 +8,8 @@ import * as XLSX from 'xlsx';
 import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from './utils/formatters';
 import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
-import { validateImportFile, detectBrokerFormat, remapBrokerRows, checkStockMergeOrInsert, BROKER_COLUMN_MAPS, extractSheetRows, getImportRowVal, parseExcelDate } from './utils/importSchemas';
+import { validateImportFile, detectBrokerFormat, remapBrokerRows, checkStockMergeOrInsert, BROKER_COLUMN_MAPS, extractSheetRows, getImportRowVal, parseExcelDate, downloadImportTemplate } from './utils/importSchemas';
+import { exportStyledReport } from './utils/excelStyler';
 import { ImportConfirmModal } from './components/ImportConfirmModal';
 import { StockMergeModal } from './components/StockMergeModal';
 import { categorizeScheme } from './utils/casparser';
@@ -228,7 +229,7 @@ export const OwnersSection = ({
                             ...o,
                             name: _e
                         }),
-                        placeholder: "e.g., John Doe"
+                        placeholder: "e.g., Rajesh Sharma"
                     })
                 }), jsxRuntimeExports.jsx(Field, {
                     label: "Relationship",
@@ -2401,7 +2402,7 @@ export const StocksSection = ({
         purchaseDate: today(),
         category: "Large Cap",
         ...It
-    }))), [pendingImport, setPendingImport] = useState(null), [stockMergeData, setStockMergeData] = useState(null), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
+    }))), [confirmClearAll, setConfirmClearAll] = useState(!1), [pendingImport, setPendingImport] = useState(null), [stockMergeData, setStockMergeData] = useState(null), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), j = {
         owner_id: ((wt = e[0]) == null ? void 0 : wt.id) || "",
         symbol: "",
         companyName: "",
@@ -2606,31 +2607,114 @@ export const StocksSection = ({
         handleExport = () => {
             if (i.length === 0) {
                 s("No stock positions to export", "info");
-                return
+                return;
             }
-            const headers = ["Symbol", "Company Name", "ISIN", "Quantity", "Average Cost", "CMP", "Exchange", "Purchase Date", "Category", "Owner ID"];
-            const csvContent = "data:text/csv;charset=utf-8," 
-                + headers.join(",") + "\n"
-                + i.map(item => [
-                    `"${item.symbol}"`,
-                    `"${item.companyName || ""}"`,
-                    `"${item.isin || ""}"`,
-                    item.qty,
-                    item.avgCost,
-                    item.cmp || 0,
-                    `"${item.exchange || "NASDAQ"}"`,
-                    `"${item.purchaseDate || ""}"`,
-                    `"${item.category || ""}"`,
-                    `"${item.owner_id}"`
-                ].join(",")).join("\n");
-            const encodedUri = encodeURI(csvContent);
-            const link = document.createElement("a");
-            link.setAttribute("href", encodedUri);
-            link.setAttribute("download", "MyCFO_Stocks.csv");
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            s("Stock positions exported successfully!", "success")
+            const headers = [
+                "Symbol / Ticker",
+                "Company Name",
+                "Sector",
+                "Category",
+                "Exchange",
+                "Owner",
+                "Purchase Date",
+                "Holding Period",
+                "Quantity",
+                "Avg Cost (₹)",
+                "CMP (₹)",
+                "Invested Value (₹)",
+                "Current Value (₹)",
+                "Unrealized P&L (₹)",
+                "Return (%)",
+                "Annualized CAGR (%)",
+                "Performance Status"
+            ];
+
+            let totalInvested = 0;
+            let totalCurrent = 0;
+
+            const rows = i.map(item => {
+                const qty = Number(item.qty) || 0;
+                const avgCost = Number(item.avgCost) || 0;
+                const cmp = Number(item.cmp) || avgCost;
+                const invested = qty * avgCost;
+                const current = qty * cmp;
+                const pnl = current - invested;
+                const pnlPct = invested > 0 ? (pnl / invested) * 100 : 0;
+                const cagrRes = calculateStockCAGR(avgCost, cmp, item.purchaseDate);
+                const yearsHeld = calculateYearsHeld(item.purchaseDate);
+                const perf = classifyStockPerformance(cagrRes?.value ?? pnlPct, cagrRes?.isApplicable ?? false);
+                const ownerObj = e.find(o => o.id === item.owner_id);
+                const sector = getSector(item.symbol, item.companyName);
+
+                totalInvested += invested;
+                totalCurrent += current;
+
+                return [
+                    item.symbol,
+                    item.companyName || item.symbol,
+                    sector,
+                    item.category || "Large Cap",
+                    item.exchange || "NSE",
+                    ownerObj?.name || "Primary Member",
+                    item.purchaseDate || "—",
+                    yearsHeld.text,
+                    qty,
+                    avgCost,
+                    cmp,
+                    invested,
+                    current,
+                    pnl,
+                    `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%`,
+                    cagrRes?.value !== null && cagrRes?.value !== undefined ? formatCAGRDisplay(cagrRes.value, true) : `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}% (Simple)`,
+                    perf.text
+                ];
+            });
+
+            const totalPnl = totalCurrent - totalInvested;
+            const totalPnlPct = totalInvested > 0 ? (totalPnl / totalInvested) * 100 : 0;
+
+            const summaryRow = [
+                "TOTAL / PORTFOLIO",
+                `${i.length} Holdings`,
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                totalInvested,
+                totalCurrent,
+                totalPnl,
+                `${totalPnlPct >= 0 ? '+' : ''}${totalPnlPct.toFixed(2)}%`,
+                "",
+                totalPnl >= 0 ? "PORTFOLIO PROFIT" : "PORTFOLIO LOSS"
+            ];
+
+            exportStyledReport({
+                filename: `MyCFO_Stocks_Portfolio_${today()}.xlsx`,
+                sheetName: "Stocks Portfolio",
+                title: "MyCFO — Equity & Stock Holdings Report",
+                subtitle: `Portfolio Summary: ${i.length} positions | Total Value: ₹${totalCurrent.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+                headers,
+                rows,
+                summaryRow,
+                columnMeta: {
+                    8: { align: 'right' },
+                    9: { align: 'right' },
+                    10: { align: 'right' },
+                    11: { align: 'right' },
+                    12: { align: 'right' },
+                    13: { align: 'right', type: 'gainLoss' },
+                    14: { align: 'right', type: 'gainLoss' },
+                    15: { align: 'right' },
+                    16: { align: 'center', type: 'status' }
+                }
+            });
+
+            s("Stock portfolio exported to Excel successfully!", "success");
         },
         handleImport = (event) => {
             const file = event.target.files[0];
@@ -2811,6 +2895,12 @@ export const StocksSection = ({
             a(importedItems);
             s(`Replaced existing entries and imported ${importedItems.length} stocks!`, "success");
             setPendingImport(null);
+        },
+        handleClearAll = async () => {
+            await DB.set("stocks", []);
+            a([]);
+            setConfirmClearAll(!1);
+            s("All stock positions deleted successfully", "success");
         };
     return jsxRuntimeExports.jsxs("div", {
         className: "w-full py-2",
@@ -2840,23 +2930,49 @@ export const StocksSection = ({
                     children: "Stock portfolio analytics and tactical insights"
                 })]
             }), jsxRuntimeExports.jsxs("div", {
-                className: "flex flex-wrap items-center gap-3",
+                className: "flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full",
                 children: [
+                    i.length > 0 && jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: () => setConfirmClearAll(!0),
+                        className: "inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0",
+                        title: "Delete all stock positions",
+                        children: [
+                            jsxRuntimeExports.jsx("span", {
+                                className: "material-symbols-outlined text-[17px]",
+                                children: "delete_sweep"
+                            }),
+                            jsxRuntimeExports.jsx("span", { children: "Delete All" })
+                        ]
+                    }),
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: () => downloadImportTemplate('stocks'),
+                        className: "inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
+                        title: "Download spreadsheet template for Stocks",
+                        children: [
+                            jsxRuntimeExports.jsx("span", {
+                                className: "material-symbols-outlined text-[17px] text-[#004532]",
+                                children: "description"
+                            }),
+                            jsxRuntimeExports.jsx("span", { children: "Download Template" })
+                        ]
+                    }),
                     jsxRuntimeExports.jsxs("button", {
                         type: "button",
                         onClick: handleExport,
-                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        className: "inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
                         children: [jsxRuntimeExports.jsx("span", {
-                            className: "material-symbols-outlined text-[18px]",
+                            className: "material-symbols-outlined text-[17px] text-[#004532]",
                             children: "download"
-                        }), "Export"]
+                        }), jsxRuntimeExports.jsx("span", { children: "Export Report" })]
                     }),
                     jsxRuntimeExports.jsxs("label", {
-                        className: "flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer",
+                        className: "inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
                         children: [jsxRuntimeExports.jsx("span", {
-                            className: "material-symbols-outlined text-[18px]",
+                            className: "material-symbols-outlined text-[17px] text-[#004532]",
                             children: "upload_file"
-                        }), "Import", jsxRuntimeExports.jsx("input", {
+                        }), jsxRuntimeExports.jsx("span", { children: "Import Holdings" }), jsxRuntimeExports.jsx("input", {
                             type: "file",
                             accept: ".xlsx,.xls,.csv",
                             onChange: handleImport,
@@ -2865,12 +2981,12 @@ export const StocksSection = ({
                     }),
                     jsxRuntimeExports.jsxs("button", {
                         type: "button",
-                        className: "flex items-center gap-2 bg-primary text-on-primary px-6 py-3 rounded-lg font-bold hover:bg-primary-container transition-all shadow-sm active:scale-95 border-none cursor-pointer",
+                        className: "inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0",
                         onClick: yr,
                         children: [jsxRuntimeExports.jsx("span", {
-                            className: "material-symbols-outlined text-lg",
+                            className: "material-symbols-outlined text-[18px]",
                             children: "add"
-                        }), "Add Stock Position"]
+                        }), jsxRuntimeExports.jsx("span", { children: "Add Stock Position" })]
                     })
                 ]
             })]
@@ -3288,101 +3404,136 @@ export const StocksSection = ({
                                 ]
                             });
                         })()
+                    ],
+                }),
+                /* INTELLIGENCE HUB (Moved below Invested vs Current Value) */
+                jsxRuntimeExports.jsxs("section", {
+                    className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 p-6 space-y-6",
+                    children: [
+                        jsxRuntimeExports.jsx("h2", {
+                            className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
+                            children: "INTELLIGENCE HUB"
+                        }),
+                        jsxRuntimeExports.jsxs("div", {
+                            className: "grid grid-cols-1 md:grid-cols-2 gap-6 items-start",
+                            children: [
+                                // Market Heatmap
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "space-y-3",
+                                    children: [
+                                        jsxRuntimeExports.jsxs("div", {
+                                            className: "flex justify-between items-center",
+                                            children: [
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
+                                                    children: "MARKET HEATMAP"
+                                                }),
+                                                jsxRuntimeExports.jsx("span", {
+                                                    className: "text-growth-indicator text-label-sm font-label-sm font-bold uppercase",
+                                                    children: "BULLISH SENTIMENT"
+                                                })
+                                            ]
+                                        }),
+                                        jsxRuntimeExports.jsx("div", {
+                                            className: "flex flex-wrap gap-1.5 mt-1",
+                                            children: i.length === 0 
+                                                ? jsxRuntimeExports.jsx("div", {
+                                                    className: "text-[10px] text-on-surface-variant/70 italic py-2",
+                                                    children: "No stock positions added yet."
+                                                })
+                                                : i.map(vt => {
+                                                    const Jt = Ct(vt);
+                                                    const pct = Jt.unrealizedPLPct;
+                                                    
+                                                    let bgClass = "bg-outline/20";
+                                                    if (pct >= 50) bgClass = "bg-[#003d27]";
+                                                    else if (pct >= 20) bgClass = "bg-[#0b543c]";
+                                                    else if (pct >= 10) bgClass = "bg-[#1b6b51]";
+                                                    else if (pct > 0) bgClass = "bg-growth-indicator/75";
+                                                    else if (pct > -10) bgClass = "bg-loss-indicator/60";
+                                                    else if (pct > -20) bgClass = "bg-[#ba1a1a]";
+                                                    else if (pct <= -20) bgClass = "bg-[#800c0c]";
+                                                    
+                                                    return jsxRuntimeExports.jsx("div", {
+                                                        className: `w-7 h-7 rounded ${bgClass} text-[9px] font-black font-mono text-white flex items-center justify-center cursor-help hover:scale-110 transition-transform relative group`,
+                                                        title: `${vt.symbol}: ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% (${formatPL(Jt.unrealizedPL)} P&L)`,
+                                                        children: vt.symbol.slice(0, 3).toUpperCase()
+                                                    }, vt.id);
+                                                })
+                                        })
+                                    ]
+                                }),
+                                // Sector Allocation
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "space-y-3",
+                                    children: [
+                                        jsxRuntimeExports.jsx("span", {
+                                            className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline block",
+                                            children: "SECTOR ALLOCATION"
+                                        }),
+                                        jsxRuntimeExports.jsx("div", {
+                                            className: `space-y-3 ${Ht.length>3?"max-h-[220px] overflow-y-auto pr-1 custom-scrollbar":""}`,
+                                            children: Ht.map((vt, It) => {
+                                                const Jt = ["bg-primary", "bg-secondary-container", "bg-tertiary-container", "bg-outline"];
+                                                return jsxRuntimeExports.jsxs("div", {
+                                                    className: "flex flex-col gap-1",
+                                                    children: [
+                                                        jsxRuntimeExports.jsxs("div", {
+                                                            className: "flex justify-between font-label-sm text-label-sm",
+                                                            children: [
+                                                                jsxRuntimeExports.jsx("span", {
+                                                                    className: "text-on-surface font-medium",
+                                                                    children: vt.name
+                                                                }),
+                                                                jsxRuntimeExports.jsxs("span", {
+                                                                    className: "font-bold text-primary",
+                                                                    children: [vt.pct.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), "%"]
+                                                                })
+                                                            ]
+                                                        }),
+                                                        jsxRuntimeExports.jsx("div", {
+                                                            className: "h-1.5 w-full bg-surface-container rounded-full overflow-hidden",
+                                                            children: jsxRuntimeExports.jsx("div", {
+                                                                className: `h-full rounded-full ${Jt[It%Jt.length]}`,
+                                                                style: {
+                                                                    width: `${vt.pct}%`
+                                                                }
+                                                            })
+                                                        })
+                                                    ]
+                                                }, vt.name);
+                                            })
+                                        })
+                                    ]
+                                })
+                            ]
+                        }),
+                        gr && jsxRuntimeExports.jsxs("div", {
+                            className: "p-4 bg-error-container/20 rounded-lg border border-solid border-error/10 flex items-start gap-3",
+                            children: [
+                                jsxRuntimeExports.jsx("span", {
+                                    className: "material-symbols-outlined text-error",
+                                    children: "warning"
+                                }),
+                                jsxRuntimeExports.jsxs("div", {
+                                    children: [
+                                        jsxRuntimeExports.jsx("span", {
+                                            className: "font-label-md text-label-md text-on-error-container block uppercase tracking-wider font-bold",
+                                            children: "HIGH CONCENTRATION ALERT"
+                                        }),
+                                        jsxRuntimeExports.jsx("p", {
+                                            className: "text-caption-xs text-outline leading-relaxed mt-1 m-0",
+                                            children: concentrationAlertText
+                                        })
+                                    ]
+                                })
+                            ]
+                        })
                     ]
                 })]
             }), jsxRuntimeExports.jsxs("aside", {
                 className: "col-span-12 lg:col-span-4 space-y-8",
                 children: [jsxRuntimeExports.jsxs("section", {
-                    className: "bg-surface-container-lowest rounded-xl shadow-sm border border-solid border-outline-variant/30 p-6 space-y-6",
-                    children: [jsxRuntimeExports.jsx("h2", {
-                        className: "font-headline-md text-headline-md text-primary m-0 uppercase tracking-tight",
-                        children: "INTELLIGENCE HUB"
-                    }), jsxRuntimeExports.jsxs("div", {
-                        children: [jsxRuntimeExports.jsxs("div", {
-                            className: "flex justify-between items-center mb-3",
-                            children: [jsxRuntimeExports.jsx("span", {
-                                className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
-                                children: "MARKET HEATMAP"
-                            }), jsxRuntimeExports.jsx("span", {
-                                className: "text-growth-indicator text-label-sm font-label-sm font-bold uppercase",
-                                children: "BULLISH SENTIMENT"
-                            })]
-                        }), jsxRuntimeExports.jsx("div", {
-                            className: "flex flex-wrap gap-1 mt-1 mb-4",
-                            children: i.length === 0 
-                                ? jsxRuntimeExports.jsx("div", {
-                                    className: "text-[10px] text-on-surface-variant/70 italic py-2",
-                                    children: "No stock positions added yet."
-                                })
-                                : i.map(vt => {
-                                    const Jt = Ct(vt);
-                                    const sr = Jt.unrealizedPLPct >= 0;
-                                    const pct = Jt.unrealizedPLPct;
-                                    
-                                    // Determine green/red intensity classes
-                                    let bgClass = "bg-outline/20";
-                                    if (pct >= 50) bgClass = "bg-[#003d27]"; // extremely positive (e.g. ITC 100%)
-                                    else if (pct >= 20) bgClass = "bg-[#0b543c]";
-                                    else if (pct >= 10) bgClass = "bg-[#1b6b51]";
-                                    else if (pct > 0) bgClass = "bg-growth-indicator/75";
-                                    else if (pct > -10) bgClass = "bg-loss-indicator/60";
-                                    else if (pct > -20) bgClass = "bg-[#ba1a1a]";
-                                    else if (pct <= -20) bgClass = "bg-[#800c0c]";
-                                    
-                                    return jsxRuntimeExports.jsx("div", {
-                                        className: `w-6 h-6 rounded ${bgClass} text-[8px] font-black font-mono text-white flex items-center justify-center cursor-help hover:scale-110 transition-transform relative group`,
-                                        title: `${vt.symbol}: ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% (${formatPL(Jt.unrealizedPL)} P&L)`,
-                                        children: vt.symbol.slice(0, 3).toUpperCase()
-                                    }, vt.id);
-                                })
-                        })]
-                    }), jsxRuntimeExports.jsxs("div", {
-                        children: [jsxRuntimeExports.jsx("span", {
-                            className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline mb-4 block",
-                            children: "SECTOR ALLOCATION"
-                        }), jsxRuntimeExports.jsx("div", {
-                            className: `space-y-3 ${Ht.length>3?"max-h-[200px] overflow-y-auto pr-1 custom-scrollbar":""}`,
-                            children: Ht.map((vt, It) => {
-                                const Jt = ["bg-primary", "bg-secondary-container", "bg-tertiary-container", "bg-outline"];
-                                return jsxRuntimeExports.jsxs("div", {
-                                    className: "flex flex-col gap-1",
-                                    children: [jsxRuntimeExports.jsxs("div", {
-                                        className: "flex justify-between font-label-sm text-label-sm",
-                                        children: [jsxRuntimeExports.jsx("span", {
-                                            className: "text-on-surface font-medium",
-                                            children: vt.name
-                                        }), jsxRuntimeExports.jsxs("span", {
-                                            className: "font-bold text-primary",
-                                            children: [vt.pct.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), "%"]
-                                        })]
-                                    }), jsxRuntimeExports.jsx("div", {
-                                        className: "h-1.5 w-full bg-surface-container rounded-full overflow-hidden",
-                                        children: jsxRuntimeExports.jsx("div", {
-                                            className: `h-full rounded-full ${Jt[It%Jt.length]}`,
-                                            style: {
-                                                width: `${vt.pct}%`
-                                            }
-                                        })
-                                    })]
-                                }, vt.name)
-                            })
-                        })]
-                    }), gr && jsxRuntimeExports.jsxs("div", {
-                        className: "p-4 bg-error-container/20 rounded-lg border border-solid border-error/10 flex items-start gap-3",
-                        children: [jsxRuntimeExports.jsx("span", {
-                            className: "material-symbols-outlined text-error",
-                            children: "warning"
-                        }), jsxRuntimeExports.jsxs("div", {
-                            children: [jsxRuntimeExports.jsx("span", {
-                                className: "font-label-md text-label-md text-on-error-container block uppercase tracking-wider font-bold",
-                                children: "HIGH CONCENTRATION ALERT"
-                            }), jsxRuntimeExports.jsx("p", {
-                                className: "text-caption-xs text-outline leading-relaxed mt-1 m-0",
-                                children: concentrationAlertText
-                            })]
-                        })]
-                    })]
-                }), jsxRuntimeExports.jsxs("section", {
                     className: "bg-primary text-on-primary rounded-xl shadow-lg p-6 relative overflow-hidden",
                     children: [jsxRuntimeExports.jsx("div", {
                         className: "absolute -right-4 -bottom-4 w-32 h-32 bg-primary-container/20 rounded-full blur-3xl"
@@ -3582,84 +3733,84 @@ export const StocksSection = ({
                                                 })
                                             ),
 
-                                            /* RULE 4: Four Live Summary Metric Cards */
+                                            /* 4 Live Summary Metric Cards - 2x2 Grid with Perfect Alignment */
                                             jsxRuntimeExports.jsxs("div", {
-                                                className: "grid grid-cols-2 sm:grid-cols-4 gap-3",
+                                                className: "grid grid-cols-2 gap-3",
                                                 children: [
                                                     jsxRuntimeExports.jsxs("div", {
-                                                        className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                                        className: "p-3.5 rounded-xl bg-surface-container-low/70 border border-solid border-outline-variant/20 flex flex-col justify-between min-h-[88px] shadow-2xs",
                                                         children: [
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-caption-xs uppercase tracking-widest text-outline",
+                                                                className: "text-[10px] font-bold uppercase tracking-wider text-outline block truncate",
                                                                 children: "LOSS HOLDINGS"
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: `text-title-md font-bold font-numeric-data ${lossHoldingsSummary.lossHoldingsCount > 0 ? "text-loss-indicator" : "text-growth-indicator"}`,
+                                                                className: `text-xl font-bold font-numeric-data tabular-nums tracking-tight my-0.5 block truncate ${lossHoldingsSummary.lossHoldingsCount > 0 ? "text-loss-indicator" : "text-growth-indicator"}`,
                                                                 children: lossHoldingsSummary.lossHoldingsCount
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-[11px] text-on-surface-variant",
+                                                                className: "text-[11px] text-on-surface-variant/80 truncate font-medium block",
                                                                 children: lossHoldingsSummary.lossHoldingsCount === 0
                                                                     ? "No holdings in loss"
-                                                                    : `${lossHoldingsSummary.lossHoldingsCount} position${lossHoldingsSummary.lossHoldingsCount > 1 ? "s" : ""} underwater`
+                                                                    : `${lossHoldingsSummary.lossHoldingsCount} underwater`
                                                             })
                                                         ]
                                                     }),
                                                     jsxRuntimeExports.jsxs("div", {
-                                                        className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                                        className: "p-3.5 rounded-xl bg-surface-container-low/70 border border-solid border-outline-variant/20 flex flex-col justify-between min-h-[88px] shadow-2xs",
                                                         children: [
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-caption-xs uppercase tracking-widest text-outline",
+                                                                className: "text-[10px] font-bold uppercase tracking-wider text-outline block truncate",
                                                                 children: "TOTAL LOSS DRAG"
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: `text-title-md font-bold font-numeric-data ${lossHoldingsSummary.totalLossDrag < 0 ? "text-loss-indicator" : "text-outline"}`,
+                                                                className: `text-base sm:text-lg font-bold font-numeric-data tabular-nums tracking-tight my-0.5 block truncate ${lossHoldingsSummary.totalLossDrag < 0 ? "text-loss-indicator" : "text-outline"}`,
                                                                 children: lossHoldingsSummary.totalLossDrag < 0 ? formatPL(lossHoldingsSummary.totalLossDrag) : "₹0.00"
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-[11px] text-on-surface-variant",
-                                                                children: lossHoldingsSummary.totalLossDrag === 0 ? "No capital loss drag" : "Unrealized loss across portfolio"
+                                                                className: "text-[11px] text-on-surface-variant/80 truncate font-medium block",
+                                                                children: lossHoldingsSummary.totalLossDrag === 0 ? "No capital loss drag" : "Unrealized loss drag"
                                                             })
                                                         ]
                                                     }),
                                                     jsxRuntimeExports.jsxs("div", {
-                                                        className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                                        className: "p-3.5 rounded-xl bg-surface-container-low/70 border border-solid border-outline-variant/20 flex flex-col justify-between min-h-[88px] shadow-2xs",
                                                         children: [
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-caption-xs uppercase tracking-widest text-outline",
+                                                                className: "text-[10px] font-bold uppercase tracking-wider text-outline block truncate",
                                                                 children: "CAPITAL IN LOSS"
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: `text-title-md font-bold font-numeric-data ${lossHoldingsSummary.capitalInLoss > 0 ? "text-loss-indicator" : "text-outline"}`,
+                                                                className: `text-base sm:text-lg font-bold font-numeric-data tabular-nums tracking-tight my-0.5 block truncate ${lossHoldingsSummary.capitalInLoss > 0 ? "text-loss-indicator" : "text-outline"}`,
                                                                 children: fmtCurr(lossHoldingsSummary.capitalInLoss)
                                                             }),
-                                                            jsxRuntimeExports.jsx("span", {
-                                                                className: "text-[11px] text-on-surface-variant",
-                                                                children: `${lossHoldingsSummary.capitalInLossPercent.toFixed(2)}% of equity capital`
+                                                            jsxRuntimeExports.jsxs("span", {
+                                                                className: "text-[11px] text-on-surface-variant/80 truncate font-numeric-data tabular-nums font-medium block",
+                                                                children: [`${lossHoldingsSummary.capitalInLossPercent.toFixed(2)}% of equity`]
                                                             })
                                                         ]
                                                     }),
                                                     jsxRuntimeExports.jsxs("div", {
-                                                        className: "p-4 rounded-xl bg-surface-container-low border border-solid border-outline-variant/20 flex flex-col gap-1",
+                                                        className: "p-3.5 rounded-xl bg-surface-container-low/70 border border-solid border-outline-variant/20 flex flex-col justify-between min-h-[88px] shadow-2xs",
                                                         children: [
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-caption-xs uppercase tracking-widest text-outline",
-                                                                children: "AVG DRAWDOWN / DROP"
+                                                                className: "text-[10px] font-bold uppercase tracking-wider text-outline block truncate",
+                                                                children: "AVG DRAWDOWN"
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: `text-title-md font-bold font-numeric-data ${lossHoldingsSummary.lossHoldingsCount > 0 ? "text-loss-indicator" : "text-growth-indicator"}`,
-                                                                children: lossHoldingsSummary.lossHoldingsCount === 0 ? "0.00%" : `${lossHoldingsSummary.avgDrawdownPercent >= 0 ? '−' : ''}${Math.abs(lossHoldingsSummary.avgDrawdownPercent).toFixed(2)}%`
+                                                                className: `text-xl font-bold font-numeric-data tabular-nums tracking-tight my-0.5 block truncate ${lossHoldingsSummary.lossHoldingsCount > 0 ? "text-loss-indicator" : "text-growth-indicator"}`,
+                                                                children: lossHoldingsSummary.lossHoldingsCount === 0 ? "0.00%" : `${lossHoldingsSummary.avgDrawdownPercent > 0 ? '−' : ''}${Math.abs(lossHoldingsSummary.avgDrawdownPercent).toFixed(2)}%`
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
-                                                                className: "text-[11px] text-on-surface-variant",
-                                                                children: lossHoldingsSummary.lossHoldingsCount === 0 ? "All positions in green" : "Average drop across loss-making holdings"
+                                                                className: "text-[11px] text-on-surface-variant/80 truncate font-medium block",
+                                                                children: lossHoldingsSummary.lossHoldingsCount === 0 ? "All in green" : "Avg drop across losses"
                                                             })
                                                         ]
                                                     })
                                                 ]
                                             }),
 
-                                            /* RULE 5 & 6: Adaptive Watchlist / Positions breakdown */
+                                            /* Adaptive Watchlist / Positions breakdown */
                                             lossHoldingsSummary.lossHoldingsCount > 0 ? (
                                                 jsxRuntimeExports.jsxs("div", {
                                                     className: "space-y-3",
@@ -3669,8 +3820,11 @@ export const StocksSection = ({
                                                             children: "Underperforming Positions & Tactical Recommendations"
                                                         }),
                                                         jsxRuntimeExports.jsx("div", {
-                                                            className: "space-y-3",
-                                                            children: lossHoldingsSummary.lossHoldings.map((item) => {
+                                                            className: "max-h-[380px] overflow-y-auto pr-1.5 custom-scrollbar space-y-3",
+                                                            children: (lossHoldingsSummary.lossHoldings || [])
+                                                                .slice()
+                                                                .sort((a, b) => (a.absoluteGainLoss ?? 0) - (b.absoluteGainLoss ?? 0))
+                                                                .map((item) => {
                                                                 const stock = item.stock;
                                                                 const lossVal = item.absoluteGainLoss;
                                                                 const lossPct = item.invested > 0 ? (item.absoluteGainLoss / item.invested) * 100 : 0;
@@ -3680,6 +3834,8 @@ export const StocksSection = ({
                                                                 const companyName = stock.companyName ?? stock.name ?? symbol;
                                                                 const avgCost = Number(stock.avgCost ?? stock.avgPurchasePrice) || 0;
                                                                 const cmp = Number(stock.cmp ?? stock.currentMarketPrice ?? avgCost) || 0;
+                                                                const totalInvested = item.invested || (avgCost * (Number(stock.qty) || 0));
+                                                                const totalCurrentVal = item.currentValue || (cmp * (Number(stock.qty) || 0));
 
                                                                 // Determine tactical suggestion
                                                                 let suggestion = {
@@ -3712,72 +3868,132 @@ export const StocksSection = ({
                                                                 }
 
                                                                 return jsxRuntimeExports.jsxs("div", {
-                                                                    className: "p-4 rounded-xl bg-surface border border-solid border-loss-indicator/25 hover:border-loss-indicator transition-all space-y-3",
+                                                                    className: "p-4 rounded-xl bg-surface border border-solid border-outline-variant/20 hover:border-loss-indicator/40 hover:shadow-xs transition-all flex flex-col gap-3 shadow-2xs",
                                                                     children: [
+                                                                        // Row 1: Stock Identity + Top Loss Badges
                                                                         jsxRuntimeExports.jsxs("div", {
-                                                                            className: "flex flex-wrap items-center justify-between gap-2",
+                                                                            className: "flex items-center justify-between gap-3",
                                                                             children: [
+                                                                                // Left: Avatar + Ticker + Company & Qty
                                                                                 jsxRuntimeExports.jsxs("div", {
-                                                                                    className: "flex items-center gap-3",
+                                                                                    className: "flex items-center gap-3 min-w-0 flex-1",
                                                                                     children: [
                                                                                         jsxRuntimeExports.jsx("div", {
-                                                                                            className: "w-10 h-10 rounded-lg bg-loss-indicator/15 text-loss-indicator font-bold text-sm flex items-center justify-center",
+                                                                                            className: "w-9 h-9 rounded-lg bg-loss-indicator/10 text-loss-indicator font-bold text-xs flex items-center justify-center shrink-0 border border-loss-indicator/20",
                                                                                             children: symbol.slice(0, 2).toUpperCase()
                                                                                         }),
                                                                                         jsxRuntimeExports.jsxs("div", {
+                                                                                            className: "min-w-0 flex-1",
                                                                                             children: [
-                                                                                                jsxRuntimeExports.jsxs("div", {
-                                                                                                    className: "flex items-center gap-2",
-                                                                                                    children: [
-                                                                                                        jsxRuntimeExports.jsx("span", {
-                                                                                                            className: "font-bold text-label-md text-primary",
-                                                                                                            children: symbol
-                                                                                                        }),
-                                                                                                        jsxRuntimeExports.jsxs("span", {
-                                                                                                            className: "px-2 py-0.5 rounded text-[10px] font-bold bg-loss-indicator text-white",
-                                                                                                            children: [lossPct.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), "%"]
-                                                                                                        })
-                                                                                                    ]
+                                                                                                jsxRuntimeExports.jsx("span", {
+                                                                                                    className: "font-bold text-label-md text-primary block truncate",
+                                                                                                    children: symbol
                                                                                                 }),
-                                                                                                jsxRuntimeExports.jsx("div", {
-                                                                                                    className: "text-caption-xs text-outline uppercase tracking-wider truncate max-w-[180px]",
-                                                                                                    children: companyName
+                                                                                                jsxRuntimeExports.jsxs("span", {
+                                                                                                    className: "text-caption-xs text-outline block truncate",
+                                                                                                    children: [
+                                                                                                        companyName,
+                                                                                                        " • Qty ",
+                                                                                                        Number(stock.qty || 0).toLocaleString('en-IN')
+                                                                                                    ]
                                                                                                 })
                                                                                             ]
                                                                                         })
                                                                                     ]
                                                                                 }),
+                                                                                // Right: Loss badge & Net loss
                                                                                 jsxRuntimeExports.jsxs("div", {
-                                                                                    className: "text-right",
+                                                                                    className: "text-right shrink-0 flex flex-col items-end",
                                                                                     children: [
-                                                                                        jsxRuntimeExports.jsx("div", {
-                                                                                            className: "text-label-md font-bold font-numeric-data text-loss-indicator",
-                                                                                            children: formatPL(lossVal)
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "px-2.5 py-0.5 rounded-full text-caption-xs font-bold font-numeric-data tabular-nums bg-loss-indicator/10 text-loss-indicator border border-loss-indicator/25",
+                                                                                            children: `${lossPct.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
                                                                                         }),
-                                                                                        jsxRuntimeExports.jsxs("div", {
-                                                                                            className: "text-[11px] text-outline font-numeric-data",
-                                                                                            children: ["Cost ", fmtCurr(avgCost), " • CMP ", fmtCurr(cmp)]
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "font-numeric-data tabular-nums font-bold text-xs text-loss-indicator mt-1",
+                                                                                            children: formatPL(lossVal)
                                                                                         })
                                                                                     ]
                                                                                 })
                                                                             ]
                                                                         }),
+                                                                        // Row 2: 3-Column Metrics Grid spanning full width
+                                                                        jsxRuntimeExports.jsxs("div", {
+                                                                            className: "grid grid-cols-3 gap-2 bg-surface-container-low/60 p-2.5 rounded-lg border border-outline-variant/20 items-center",
+                                                                            children: [
+                                                                                // Column 1: AVG COST
+                                                                                jsxRuntimeExports.jsxs("div", {
+                                                                                    className: "flex flex-col min-w-0",
+                                                                                    children: [
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "text-[10px] font-bold uppercase tracking-wider text-outline block truncate",
+                                                                                            children: "AVG COST"
+                                                                                        }),
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "font-numeric-data tabular-nums font-bold text-xs text-on-surface mt-0.5 block truncate",
+                                                                                            children: fmtCurr(avgCost)
+                                                                                        }),
+                                                                                        jsxRuntimeExports.jsxs("span", {
+                                                                                            className: "text-[10px] text-outline font-numeric-data tabular-nums block truncate",
+                                                                                            children: ["Cost ", fmtCurr(totalInvested)]
+                                                                                        })
+                                                                                    ]
+                                                                                }),
+                                                                                // Column 2: CMP
+                                                                                jsxRuntimeExports.jsxs("div", {
+                                                                                    className: "flex flex-col min-w-0 text-center",
+                                                                                    children: [
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "text-[10px] font-bold uppercase tracking-wider text-outline block truncate",
+                                                                                            children: "CMP"
+                                                                                        }),
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "font-numeric-data tabular-nums font-bold text-xs text-on-surface mt-0.5 block truncate",
+                                                                                            children: fmtCurr(cmp)
+                                                                                        }),
+                                                                                        jsxRuntimeExports.jsxs("span", {
+                                                                                            className: "text-[10px] text-outline font-numeric-data tabular-nums block truncate",
+                                                                                            children: ["Val ", fmtCurr(totalCurrentVal)]
+                                                                                        })
+                                                                                    ]
+                                                                                }),
+                                                                                // Column 3: NET LOSS
+                                                                                jsxRuntimeExports.jsxs("div", {
+                                                                                    className: "flex flex-col min-w-0 text-right",
+                                                                                    children: [
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "text-[10px] font-bold uppercase tracking-wider text-loss-indicator block truncate",
+                                                                                            children: "NET LOSS"
+                                                                                        }),
+                                                                                        jsxRuntimeExports.jsx("span", {
+                                                                                            className: "font-numeric-data tabular-nums font-bold text-xs text-loss-indicator mt-0.5 block truncate",
+                                                                                            children: formatPL(lossVal)
+                                                                                        }),
+                                                                                        jsxRuntimeExports.jsxs("span", {
+                                                                                            className: "text-[10px] text-loss-indicator font-numeric-data tabular-nums block truncate font-medium",
+                                                                                            children: [`${lossPct.toFixed(2)}% drop`]
+                                                                                        })
+                                                                                    ]
+                                                                                })
+                                                                            ]
+                                                                        }),
+                                                                        // Row 3: Tactical Recommendation
                                                                         jsxRuntimeExports.jsxs("div", {
                                                                             className: `p-2.5 rounded-lg border border-solid text-xs flex items-start gap-2 ${suggestion.color}`,
                                                                             children: [
                                                                                 jsxRuntimeExports.jsx("span", {
-                                                                                    className: "material-symbols-outlined text-[16px] flex-shrink-0 mt-0.5",
+                                                                                    className: "material-symbols-outlined text-[16px] shrink-0 mt-0.5",
                                                                                     children: suggestion.icon
                                                                                 }),
                                                                                 jsxRuntimeExports.jsxs("div", {
-                                                                                    className: "flex-1",
+                                                                                    className: "flex-1 min-w-0",
                                                                                     children: [
                                                                                         jsxRuntimeExports.jsxs("span", {
-                                                                                            className: "font-bold uppercase tracking-wider text-[10px] block",
+                                                                                            className: "font-bold uppercase tracking-wider text-[10px] block truncate",
                                                                                             children: [suggestion.badge, " (Holding: ", holdingPeriod, ")"]
                                                                                         }),
-                                                                                        jsxRuntimeExports.jsx("span", {
-                                                                                            className: "leading-snug block mt-0.5 text-[11px]",
+                                                                                        jsxRuntimeExports.jsx("p", {
+                                                                                            className: "leading-snug text-[11px] m-0 mt-0.5",
                                                                                             children: suggestion.text
                                                                                         })
                                                                                     ]
@@ -3794,48 +4010,79 @@ export const StocksSection = ({
                                                 /* Fallback Watchlist (when 0 losses exist) */
                                                 lossWatchlist.empty ? (
                                                     jsxRuntimeExports.jsx("div", {
-                                                        className: "p-4 rounded-lg bg-surface border border-solid border-outline-variant/20 text-center",
+                                                        className: "p-4 rounded-xl bg-surface-container-low/40 border border-solid border-outline-variant/20 text-center",
                                                         children: jsxRuntimeExports.jsx("p", {
-                                                            className: "text-caption-xs text-outline m-0",
+                                                            className: "text-caption-xs text-outline m-0 font-medium",
                                                             children: lossWatchlist.reason
                                                         })
                                                     })
                                                 ) : (
                                                     jsxRuntimeExports.jsxs("div", {
-                                                        className: "space-y-2",
+                                                        className: "space-y-3",
                                                         children: [
-                                                            jsxRuntimeExports.jsx("span", {
-                                                                className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline block",
-                                                                children: "Lowest CAGR Holdings (Watchlist)"
+                                                            jsxRuntimeExports.jsxs("div", {
+                                                                className: "flex items-center justify-between px-1",
+                                                                children: [
+                                                                    jsxRuntimeExports.jsx("span", {
+                                                                        className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline font-bold",
+                                                                        children: "Lowest CAGR Holdings (Watchlist)"
+                                                                    }),
+                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                        className: "flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-outline",
+                                                                        children: [
+                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                className: "w-20 text-right",
+                                                                                children: "HOLDING"
+                                                                            }),
+                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                className: "w-24 text-center",
+                                                                                children: "CAGR"
+                                                                            })
+                                                                        ]
+                                                                    })
+                                                                ]
                                                             }),
                                                             jsxRuntimeExports.jsx("div", {
-                                                                className: "space-y-2",
+                                                                className: "max-h-[340px] overflow-y-auto pr-1.5 custom-scrollbar space-y-2",
                                                                 children: lossWatchlist.map((entry) => (
                                                                     jsxRuntimeExports.jsxs("div", {
-                                                                        className: "p-3 rounded-lg bg-surface border border-solid border-outline-variant/20 flex items-center justify-between",
+                                                                        className: "p-3 rounded-xl bg-surface border border-solid border-outline-variant/20 hover:border-outline-variant/50 hover:bg-surface-container-low/40 transition-all flex items-center justify-between gap-3 shadow-2xs",
                                                                         children: [
                                                                             jsxRuntimeExports.jsxs("div", {
-                                                                                className: "flex items-center gap-2.5",
+                                                                                className: "flex items-center gap-3 min-w-0 flex-1",
                                                                                 children: [
-                                                                                    jsxRuntimeExports.jsx("span", {
-                                                                                        className: "font-bold text-label-sm text-primary",
-                                                                                        children: entry.symbol
+                                                                                    jsxRuntimeExports.jsx("div", {
+                                                                                        className: "w-9 h-9 rounded-lg bg-surface-container text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-outline-variant/20",
+                                                                                        children: entry.symbol.slice(0, 2).toUpperCase()
                                                                                     }),
-                                                                                    jsxRuntimeExports.jsx("span", {
-                                                                                        className: "text-caption-xs text-outline",
-                                                                                        children: entry.companyName
+                                                                                    jsxRuntimeExports.jsxs("div", {
+                                                                                        className: "min-w-0 flex-1",
+                                                                                        children: [
+                                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                                className: "font-bold text-label-md text-primary block truncate",
+                                                                                                children: entry.symbol
+                                                                                            }),
+                                                                                            jsxRuntimeExports.jsx("span", {
+                                                                                                className: "text-caption-xs text-outline block truncate max-w-[200px]",
+                                                                                                children: entry.companyName
+                                                                                            })
+                                                                                        ]
                                                                                     })
                                                                                 ]
                                                                             }),
                                                                             jsxRuntimeExports.jsxs("div", {
-                                                                                className: "text-right flex items-center gap-3",
+                                                                                className: "flex items-center gap-3 shrink-0",
                                                                                 children: [
-                                                                                    jsxRuntimeExports.jsx("div", {
-                                                                                        className: "text-caption-xs text-outline font-numeric-data",
+                                                                                    jsxRuntimeExports.jsx("span", {
+                                                                                        className: "w-20 text-right text-caption-xs text-outline font-numeric-data tabular-nums font-medium",
                                                                                         children: entry.yearsHeldLabel
                                                                                     }),
-                                                                                    jsxRuntimeExports.jsx("div", {
-                                                                                        className: `px-2 py-0.5 rounded text-caption-xs font-bold font-numeric-data ${!entry.isNegative ? "bg-surface-container text-growth-indicator" : "bg-rose-50 text-loss-indicator"}`,
+                                                                                    jsxRuntimeExports.jsx("span", {
+                                                                                        className: `w-24 text-center py-1 px-2 rounded-full text-caption-xs font-bold font-numeric-data tabular-nums border ${
+                                                                                            !entry.isNegative
+                                                                                                ? "bg-growth-indicator/10 text-growth-indicator border-growth-indicator/25"
+                                                                                                : "bg-loss-indicator/10 text-loss-indicator border-loss-indicator/25"
+                                                                                        }`,
                                                                                         children: entry.metricLabel
                                                                                     })
                                                                                 ]
@@ -4457,6 +4704,54 @@ export const StocksSection = ({
             itemsToInsert: stockMergeData?.itemsToInsert || [],
             brokerFormatLabel: stockMergeData?.brokerFormatLabel || '',
             onConfirm: handleConfirmStockMerge
+        }), confirmClearAll && jsxRuntimeExports.jsx("div", {
+            className: "fixed inset-0 bg-black/60 backdrop-blur-xs z-[110] flex items-center justify-center p-4",
+            children: jsxRuntimeExports.jsxs("div", {
+                className: "bg-surface-container-lowest rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-solid border-outline-variant/30",
+                children: [
+                    jsxRuntimeExports.jsxs("div", {
+                        className: "flex items-center gap-3 text-rose-600",
+                        children: [
+                            jsxRuntimeExports.jsx("span", {
+                                className: "material-symbols-outlined text-3xl",
+                                children: "warning"
+                            }),
+                            jsxRuntimeExports.jsx("h3", {
+                                className: "text-lg font-extrabold text-primary m-0",
+                                children: "Delete All Stock Positions"
+                            })
+                        ]
+                    }),
+                    jsxRuntimeExports.jsxs("p", {
+                        className: "text-xs text-outline leading-relaxed m-0",
+                        children: [
+                            "Are you sure you want to permanently delete all ",
+                            jsxRuntimeExports.jsx("strong", {
+                                className: "text-on-surface font-bold",
+                                children: i.length
+                            }),
+                            " stock positions? This will reset your equity portfolio and recalculate your family net worth. This action cannot be undone."
+                        ]
+                    }),
+                    jsxRuntimeExports.jsxs("div", {
+                        className: "flex justify-end gap-3 pt-2",
+                        children: [
+                            jsxRuntimeExports.jsx("button", {
+                                type: "button",
+                                onClick: () => setConfirmClearAll(!1),
+                                className: "px-4 py-2 border border-solid border-outline-variant rounded-lg text-xs font-bold text-outline hover:bg-surface-container cursor-pointer bg-transparent",
+                                children: "Cancel"
+                            }),
+                            jsxRuntimeExports.jsx("button", {
+                                type: "button",
+                                onClick: handleClearAll,
+                                className: "px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none",
+                                children: "Yes, Delete All"
+                            })
+                        ]
+                    })
+                ]
+            })
         })]
     })
 };
@@ -4668,7 +4963,6 @@ export const MFSection = ({
         }, Sr = ["bg-primary-fixed text-primary", "bg-secondary-fixed text-secondary", "bg-tertiary-fixed text-tertiary"], Wt = wt => {
             if (!wt || wt === "—") return "??";
             const zt = wt.trim().toLowerCase();
-            if (zt.includes("john")) return "JH";
             if (zt.includes("sarah")) return "SR";
             if (zt.includes("bob")) return "BB";
             const vt = wt.split(" ").filter(Boolean);
@@ -6045,26 +6339,68 @@ export const MFSection = ({
     const handleExport = () => {
         if (i.length === 0) {
             s("No retiral assets to export", "info");
-            return
+            return;
         }
-        const headers = ["Category", "Trust / EPFO Name", "Current Amount", "ROI (%)", "Owner ID"];
-        const csvContent = "data:text/csv;charset=utf-8," 
-            + headers.join(",") + "\n"
-            + i.map(item => [
-                `"${item.category}"`,
-                `"${item.trustEpfo || ""}"`,
-                item.currentAmount,
-                item.roi,
-                `"${item.owner_id}"`
-            ].join(",")).join("\n");
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", "MyCFO_Retirals.csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        s("Retirals exported successfully!", "success")
+        const headers = [
+            "Asset / Scheme Name",
+            "Retirement Category",
+            "Owner",
+            "Accumulated Corpus (₹)",
+            "Monthly Contribution (₹)",
+            "Interest Rate / ROI (%)",
+            "Target Goal (₹)"
+        ];
+
+        let totalCorpus = 0;
+        let totalContrib = 0;
+
+        const rows = i.map(item => {
+            const ownerObj = e.find(o => o.id === item.owner_id);
+            const corpus = Number(item.corpus_amount) || Number(item.currentAmount) || 0;
+            const contrib = Number(item.monthly_contribution) || Number(item.monthlyContribution) || 0;
+            const rate = Number(item.interest_rate) || Number(item.roi) || 0;
+
+            totalCorpus += corpus;
+            totalContrib += contrib;
+
+            return [
+                item.trustEpfo || item.name || "EPF/PPF Account",
+                item.category || "EPF",
+                ownerObj ? ownerObj.name : "Primary Member",
+                corpus,
+                contrib,
+                `${rate.toFixed(2)}%`,
+                targetGoal || 10000000
+            ];
+        });
+
+        const summaryRow = [
+            "TOTAL / PORTFOLIO",
+            `${i.length} Accounts`,
+            "",
+            totalCorpus,
+            totalContrib,
+            "",
+            targetGoal
+        ];
+
+        exportStyledReport({
+            filename: `MyCFO_Retirement_Assets_${today()}.xlsx`,
+            sheetName: "Retirement Assets",
+            title: "MyCFO — Retirals & Provident Fund Portfolio Report",
+            subtitle: `Summary: ${i.length} Accounts | Accumulated Corpus: ₹${totalCorpus.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Monthly Savings: ₹${totalContrib.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+            headers,
+            rows,
+            summaryRow,
+            columnMeta: {
+                3: { align: 'right' },
+                4: { align: 'right' },
+                5: { align: 'right' },
+                6: { align: 'right' }
+            }
+        });
+
+        s("Retirement assets exported to Excel successfully!", "success");
     };
     const handleImport = (event) => {
         const file = event.target.files[0];
@@ -6279,23 +6615,36 @@ export const MFSection = ({
                         ]
                     }),
                     jsxRuntimeExports.jsxs("div", {
-                        className: "flex items-center gap-3",
+                        className: "flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full",
                         children: [
                             jsxRuntimeExports.jsxs("button", {
                                 type: "button",
+                                onClick: () => downloadImportTemplate('retirals'),
+                                className: "inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
+                                title: "Download spreadsheet template for Retirement Assets",
+                                children: [
+                                    jsxRuntimeExports.jsx("span", {
+                                        className: "material-symbols-outlined text-[17px] text-[#004532]",
+                                        children: "description"
+                                    }),
+                                    jsxRuntimeExports.jsx("span", { children: "Download Template" })
+                                ]
+                            }),
+                            jsxRuntimeExports.jsxs("button", {
+                                type: "button",
                                 onClick: handleExport,
-                                className: "flex items-center gap-2 px-3.5 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-semibold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer shadow-sm transition-all",
+                                className: "inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
                                 children: [jsxRuntimeExports.jsx("span", {
-                                    className: "material-symbols-outlined text-[16px]",
+                                    className: "material-symbols-outlined text-[17px] text-[#004532]",
                                     children: "download"
-                                }), "Export"]
+                                }), jsxRuntimeExports.jsx("span", { children: "Export Report" })]
                             }),
                             jsxRuntimeExports.jsxs("label", {
-                                className: "flex items-center gap-2 px-3.5 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-semibold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer shadow-sm transition-all",
+                                className: "inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
                                 children: [jsxRuntimeExports.jsx("span", {
-                                    className: "material-symbols-outlined text-[16px]",
+                                    className: "material-symbols-outlined text-[17px] text-[#004532]",
                                     children: "upload_file"
-                                }), "Import", jsxRuntimeExports.jsx("input", {
+                                }), jsxRuntimeExports.jsx("span", { children: "Import Holdings" }), jsxRuntimeExports.jsx("input", {
                                     type: "file",
                                     accept: ".xlsx,.xls,.csv",
                                     onChange: handleImport,
@@ -6303,7 +6652,7 @@ export const MFSection = ({
                                 })]
                             }),
                             jsxRuntimeExports.jsxs("button", {
-                                className: "bg-[#004532] text-on-primary px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-[#003828] transition-all cursor-pointer border-none shadow-sm active:scale-95",
+                                className: "inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0",
                                 id: "add-retirement-btn",
                                 onClick: () => { h(null); et(j); rt([]); c(true); },
                                 children: [
@@ -6311,7 +6660,7 @@ export const MFSection = ({
                                         className: "material-symbols-outlined text-[18px]",
                                         children: "add"
                                     }),
-                                    "Add Retirement Asset"
+                                    jsxRuntimeExports.jsx("span", { children: "Add Retirement Asset" })
                                 ]
                             })
                         ]

@@ -64,4 +64,22 @@ describe('Stocks Excel/CSV Import Merging Logic', () => {
         expect(result[1].symbol).toBe("HDFCBANK");
         expect(result[1].qty).toBe(100);
     });
+
+    test('Stock row correctly extracts and parses Date of Purchase from Excel serial and string dates', async () => {
+        const { getImportRowVal, parseExcelDate } = await import('../importSchemas');
+        const sampleRow = {
+            'Ticker Symbol': 'RELIANCE',
+            'Company Name': 'Reliance Industries',
+            'Quantity': 50,
+            'Avg Purchase Price (₹)': 2200,
+            'Current Market Price (₹)': 2850,
+            'Date of Purchase': 44211, // Excel serial date for 2021-01-15
+            'Portfolio Category': 'Large Cap'
+        };
+
+        const rawDate = getImportRowVal(sampleRow, 'Date of Purchase', 'stocks') || getImportRowVal(sampleRow, 'Purchase Date', 'stocks');
+        const purchaseDate = parseExcelDate(rawDate);
+
+        expect(purchaseDate).toBe('2021-01-15');
+    });
 });

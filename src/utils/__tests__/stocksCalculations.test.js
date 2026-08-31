@@ -267,6 +267,11 @@ describe('CAGR & XIRR Financial Engine & 7 Permanent Rules', () => {
         ];
 
         const summary = calculateLossHoldingsSummary(holdings, asOf);
+        expect(summary.lossHoldings.length).toBe(3);
+        expect(summary.lossHoldings[0].stock.tickerSymbol).toBe('B'); // worst loss (-300) first
+        expect(summary.lossHoldings[1].stock.tickerSymbol).toBe('C'); // middle loss (-150)
+        expect(summary.lossHoldings[2].stock.tickerSymbol).toBe('A'); // smallest loss (-100)
+
         const watchlist = buildWatchlist(summary.classified, summary, asOf);
         expect(Array.isArray(watchlist)).toBe(true);
         expect(watchlist.length).toBe(3);
@@ -332,6 +337,21 @@ describe('CAGR & XIRR Financial Engine & 7 Permanent Rules', () => {
       expect(formatCAGRDisplay(18.756, true)).toBe('+18.76%');
       expect(formatCAGRDisplay({ type: 'simpleReturn', value: 10.5 })).toBe('10.50%');
       expect(formatXIRRDisplay(22.4, true)).toBe('+22.40%');
+    });
+  });
+
+  describe('NSE Market Hours & Live Status Tracker', () => {
+    it('returns valid market status structure with IST timestamps and status codes', async () => {
+      const { isNSEMarketLive } = await import('../priceupdater');
+      const status = isNSEMarketLive();
+      expect(status).toHaveProperty('isLive');
+      expect(status).toHaveProperty('status');
+      expect(status).toHaveProperty('label');
+      expect(status).toHaveProperty('subtext');
+      expect(status).toHaveProperty('istTime');
+      expect(status).toHaveProperty('istDate');
+      expect(typeof status.isLive).toBe('boolean');
+      expect(['LIVE', 'PRE_MARKET', 'POST_MARKET', 'PRE_OPEN', 'CLOSED']).toContain(status.status);
     });
   });
 });

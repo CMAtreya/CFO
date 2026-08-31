@@ -5,6 +5,7 @@ import { today, genId, parseCSVLine } from '../utils/formatters';
 import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
@@ -67,6 +68,7 @@ export default function BondsSection({ owners, showToast }) {
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [errors, setErrors] = useState([]);
   
   const [form, setForm] = useState({
@@ -414,27 +416,82 @@ export default function BondsSection({ owners, showToast }) {
       showToast("No bond assets to export", "info");
       return;
     }
-    const headers = ["Bond Name", "Category", "Issuer", "Owner ID", "Face Value", "Yield (%)", "Coupon (%)", "Maturity Date"];
-    const csvContent = "data:text/csv;charset=utf-8," 
-      + headers.join(",") + "\n"
-      + data.map(b => [
-          `"${b.securityName}"`,
-          `"${b.bondType}"`,
-          `"${b.issuer || ''}"`,
-          `"${b.owner_id}"`,
-          b.valueAtCost,
-          b.yield,
-          b.coupon,
-          b.maturityDate || ''
-        ].join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "MyCFO_Bonds.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast("Bonds exported successfully!", "success");
+    const headers = [
+      "Bond / Instrument Name",
+      "Issuer Entity",
+      "Category",
+      "Owner",
+      "Quantity",
+      "Face Value (₹)",
+      "Purchase / Invested Cost (₹)",
+      "Coupon Rate (%)",
+      "Maturity Date",
+      "Credit Rating",
+      "Payment Frequency"
+    ];
+
+    let totalCost = 0;
+    let totalFace = 0;
+
+    const rows = data.map(b => {
+      const owner = owners.find(o => o.id === b.owner_id);
+      const qty = Number(b.qty) || 1;
+      const faceVal = Number(b.faceValue) || 0;
+      const cost = Number(b.valueAtCost || b.purchaseValue) || (qty * faceVal);
+      const coupon = Number(b.coupon || b.rate) || 0;
+
+      totalCost += cost;
+      totalFace += (qty * faceVal);
+
+      return [
+        b.securityName || b.bondName || "—",
+        b.issuer || "—",
+        b.bondType || b.category || "Corporate Bond",
+        owner ? owner.name : "Primary Member",
+        qty,
+        faceVal,
+        cost,
+        `${coupon.toFixed(2)}%`,
+        b.maturityDate || "—",
+        b.rating || "AAA",
+        b.frequency || "Annual"
+      ];
+    });
+
+    const summaryRow = [
+      "TOTAL / PORTFOLIO",
+      `${data.length} Bonds`,
+      "",
+      "",
+      "",
+      totalFace,
+      totalCost,
+      "",
+      "",
+      "",
+      ""
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Bonds_Debentures_${today()}.xlsx`,
+      sheetName: "Bonds & Debentures",
+      title: "MyCFO — Fixed Income Bonds & Debentures Report",
+      subtitle: `Summary: ${data.length} Bonds | Invested Cost: ₹${totalCost.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        4: { align: 'right' },
+        5: { align: 'right' },
+        6: { align: 'right' },
+        7: { align: 'right' },
+        8: { align: 'center' },
+        9: { align: 'center' },
+        10: { align: 'center' }
+      }
+    });
+
+    showToast("Bonds portfolio exported to Excel successfully!", "success");
   };
 
   const handleImport = (e) => {
@@ -641,7 +698,16 @@ export default function BondsSection({ owners, showToast }) {
     setData(updatedList);
     setConfirmDeleteId(null);
     setShowDrawer(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     showToast("Bond asset deleted successfully", "success");
+  };
+
+  const handleClearAll = async () => {
+    await DB.set("bonds", []);
+    setData([]);
+    setConfirmClearAll(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    showToast("All Bond holdings deleted successfully", "success");
   };
 
   return (
@@ -688,28 +754,50 @@ export default function BondsSection({ owners, showToast }) {
             </p>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all bond holdings"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('bonds')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Bonds"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export Report
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-solid border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import Holdings
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
             <button 
               type="button"
-              className="flex items-center gap-2 px-6 py-2.5 bg-[#004532] text-white rounded-full font-bold hover:bg-[#065f46] hover:-translate-y-0.5 hover:shadow-lg active:scale-95 transition-all shadow-md cursor-pointer border-none group text-sm"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
               onClick={openAddDrawer}
             >
-              <span className="material-symbols-outlined text-[18px] transition-transform group-hover:rotate-90">add</span>
+              <span className="material-symbols-outlined text-[18px]">add</span>
               <span>Add Bond</span>
             </button>
           </div>
@@ -1657,6 +1745,16 @@ export default function BondsSection({ owners, showToast }) {
 
         </div>
       </div>
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <ConfirmDialog
+          title="Delete All Bonds"
+          msg={`Are you sure you want to permanently delete all ${data.length} Bond holdings? This action cannot be undone.`}
+          onConfirm={handleClearAll}
+          onCancel={() => setConfirmClearAll(false)}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

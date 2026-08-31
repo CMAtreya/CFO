@@ -4,6 +4,7 @@ import { DB } from '../utils/db';
 import { genId } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
 const getOwnerAvatar = (ownerNameStr) => {
@@ -48,6 +49,7 @@ export default function SavingsSection({ owners = [], showToast }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [search, setSearch] = useState('');
   const [filterOwner, setFilterOwner] = useState('ALL');
 
@@ -114,7 +116,16 @@ export default function SavingsSection({ owners = [], showToast }) {
     DB.set('savings', updatedList);
     setData(updatedList);
     setConfirmDeleteId(null);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     if (showToast) showToast('Savings account deleted successfully', 'success');
+  };
+
+  const handleClearAll = () => {
+    DB.set('savings', []);
+    setData([]);
+    setConfirmClearAll(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    if (showToast) showToast('All savings accounts deleted successfully', 'success');
   };
 
   // Excel / CSV Importer Parser
@@ -217,34 +228,65 @@ export default function SavingsSection({ owners = [], showToast }) {
     if (showToast) showToast(`Allocated ${allocatedItems.length} Savings accounts (₹${Math.round(totalBal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
-  // Export CSV
+  // Export Excel
   const handleExport = () => {
     if (!data.length) {
       if (showToast) showToast("No savings accounts to export", "info");
       return;
     }
-    const headers = ['Bank Name', 'Branch', 'Account Number', 'Owner', 'Nominee', 'Balance (INR)', 'Interest Rate (%)'];
+    const headers = [
+      'Bank / Institution',
+      'Account Number',
+      'Branch',
+      'Account Owner',
+      'Nominee',
+      'Current Balance (₹)',
+      'Interest Rate (%)'
+    ];
+
+    let totalBal = 0;
+
     const rows = data.map(r => {
       const owner = owners.find(o => o.id === r.owner_id);
+      const bal = Number(r.balance) || 0;
+      totalBal += bal;
+
       return [
-        `"${r.bankName}"`,
-        `"${r.branch || 'Main'}"`,
-        `"${r.accountNo}"`,
-        `"${owner ? owner.name : 'Primary'}"`,
-        `"${r.nominee || 'N/A'}"`,
-        r.balance || 0,
-        getRate(r)
-      ].join(',');
+        r.bankName || '—',
+        r.accountNo || '—',
+        r.branch || 'Main Branch',
+        owner ? owner.name : 'Primary Member',
+        r.nominee || '—',
+        bal,
+        `${Number(getRate(r)).toFixed(2)}%`
+      ];
     });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `MyCFO_Savings_Accounts_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (showToast) showToast("Savings accounts exported successfully!", "success");
+
+    const summaryRow = [
+      'TOTAL / PORTFOLIO',
+      `${data.length} Accounts`,
+      '',
+      '',
+      '',
+      totalBal,
+      ''
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Savings_Accounts_${new Date().toISOString().split('T')[0]}.xlsx`,
+      sheetName: 'Savings Accounts',
+      title: 'MyCFO — Liquid Savings & Bank Accounts Report',
+      subtitle: `Summary: ${data.length} Accounts | Total Balance: ₹${totalBal.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${new Date().toISOString().split('T')[0]}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        5: { align: 'right' },
+        6: { align: 'right' }
+      }
+    });
+
+    if (showToast) showToast("Savings accounts exported to Excel successfully!", "success");
   };
 
   // Standardized Summary Metrics Computation
@@ -369,19 +411,41 @@ export default function SavingsSection({ owners = [], showToast }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all savings accounts"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('savings')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Savings Accounts"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import Excel
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
@@ -392,10 +456,10 @@ export default function SavingsSection({ owners = [], showToast }) {
                 setForm(defaultForm);
                 setShowModal(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Savings Account
+              <span>Add Savings Account</span>
             </button>
           </div>
         </header>
@@ -888,6 +952,37 @@ export default function SavingsSection({ owners = [], showToast }) {
                 className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
               >
                 Delete Account
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
+            <div className="flex items-center gap-3 text-rose-600">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Savings Accounts</h3>
+            </div>
+            <p className="text-xs text-[#404944]">
+              Are you sure you want to permanently delete all <strong>{data.length}</strong> savings accounts? This will reset all savings records and update your total net worth. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearAll}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
+              >
+                Yes, Delete All
               </button>
             </div>
           </div>

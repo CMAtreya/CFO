@@ -5,6 +5,7 @@ import { genId, today } from '../utils/formatters';
 import { formatINR } from '../utils/financeEngines';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import {
   ALL_INSURANCE_CATEGORIES,
@@ -93,6 +94,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
   const [pendingImport, setPendingImport] = useState(null);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Filters & Controls
   const [search, setSearch] = useState('');
@@ -237,7 +239,19 @@ export default function InsuranceSection({ owners = [], showToast }) {
     const updatedList = data.filter(r => r.id !== id);
     saveToDb(updatedList);
     setConfirmDeleteId(null);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
     if (showToast) showToast('Policy record deleted successfully', 'success');
+  };
+
+  const handleClearAll = () => {
+    saveToDb([]);
+    setConfirmClearAll(false);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
+    if (showToast) showToast('All insurance policies deleted successfully', 'success');
   };
 
   // Excel / CSV Importer Parser
@@ -344,39 +358,101 @@ export default function InsuranceSection({ owners = [], showToast }) {
     if (showToast) showToast(`Allocated ${allocatedItems.length} Insurance Policies (${formatINR(totalCover, true)}) to ${targetOwnerName}!`, 'success');
   };
 
-  // Export CSV
+  // Export Excel
   const handleExport = () => {
     if (!data.length) {
       if (showToast) showToast("No insurance policies to export", "info");
       return;
     }
-    const headers = ['Policy Name', 'Insurer', 'Type', 'Owner', 'Sum Assured (INR)', 'Annual Premium (INR)', 'Frequency', 'Next Due Date', 'Maturity Date', 'Maturity Value (INR)', 'Nominee', 'Status'];
+    const headers = [
+      'Policy Name',
+      'Insurance Provider',
+      'Policy Type',
+      'Policy Holder / Owner',
+      'Sum Assured / Life Cover (₹)',
+      'Installment Premium (₹)',
+      'Premium Frequency',
+      'Annualized Premium (₹)',
+      'Commencement Date',
+      'Next Premium Due Date',
+      'Maturity Date',
+      'Estimated Maturity (₹)',
+      'Nominee / Beneficiary',
+      'Policy Status'
+    ];
+
+    let totalSumAssured = 0;
+    let totalAnnualPremium = 0;
+    let totalMaturityValue = 0;
+
     const rows = data.map(raw => {
       const r = normalizeInsuranceRecord(raw, { owners });
+      const sa = Number(r.sumAssured) || 0;
+      const prem = Number(r.premiumAmount) || 0;
+      const annPrem = annualizePremium(prem, r.premiumFrequency);
+      const matVal = Number(r.maturityValue) || 0;
+
+      totalSumAssured += sa;
+      totalAnnualPremium += annPrem;
+      totalMaturityValue += matVal;
+
       return [
-        `"${r.policyName}"`,
-        `"${r.insurer}"`,
-        `"${r.policyType}"`,
-        `"${r.ownerName}"`,
-        r.sumAssured || 0,
-        r.premiumAmount || 0,
-        `"${r.premiumFrequency || 'Annual'}"`,
-        `"${r.nextDueDate}"`,
-        `"${r.maturityDate || ''}"`,
-        r.maturityValue || 0,
-        `"${r.nominee || ''}"`,
-        `"${r.status || 'Active'}"`
-      ].join(',');
+        r.policyName || 'Insurance Policy',
+        r.insurer || '—',
+        r.policyType || 'Term Life',
+        r.ownerName || 'Primary Member',
+        sa,
+        prem,
+        r.premiumFrequency || 'Annual',
+        annPrem,
+        r.startDate || '—',
+        r.nextDueDate || '—',
+        r.maturityDate || '—',
+        matVal,
+        r.nominee || '—',
+        r.status || 'Active'
+      ];
     });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `MyCFO_Insurance_Policies_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (showToast) showToast("Insurance report exported successfully!", "success");
+
+    const summaryRow = [
+      'TOTAL / PORTFOLIO',
+      `${data.length} Policies`,
+      '',
+      '',
+      totalSumAssured,
+      '',
+      '',
+      totalAnnualPremium,
+      '',
+      '',
+      '',
+      totalMaturityValue,
+      '',
+      'PORTFOLIO ACTIVE'
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Insurance_Policies_${today()}.xlsx`,
+      sheetName: 'Insurance Policies',
+      title: 'MyCFO — Insurance Policies & Risk Protection Report',
+      subtitle: `Summary: ${data.length} Policies | Total Protection: ₹${totalSumAssured.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Annual Outlay: ₹${totalAnnualPremium.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        4: { align: 'right' },
+        5: { align: 'right' },
+        6: { align: 'center' },
+        7: { align: 'right' },
+        8: { align: 'center' },
+        9: { align: 'center' },
+        10: { align: 'center' },
+        11: { align: 'right' },
+        13: { align: 'center', type: 'status' }
+      }
+    });
+
+    if (showToast) showToast("Insurance policies exported to Excel successfully!", "success");
   };
 
   // Derived Single Source of Truth Summary Engine
@@ -540,19 +616,41 @@ export default function InsuranceSection({ owners = [], showToast }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all insurance policies"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('insurance')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Insurance"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#002d1f] hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export Report
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#002d1f] hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import Holdings
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
@@ -563,10 +661,10 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 setForm(defaultForm);
                 setShowModal(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Policy
+              <span>Add Policy</span>
             </button>
           </div>
         </header>
@@ -847,7 +945,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                         >
                           <td className="py-3.5 px-3.5">
                             <div className="font-extrabold text-[#191c1a] text-xs leading-snug group-hover:text-[#002d1f] transition-colors truncate max-w-[180px]">
-                              {item.policyName}
+                              {item.policyName || item.policy_name || item.name || 'Insurance Policy'}
                             </div>
                             <div className="text-[11px] text-[#5c6460] font-medium mt-0.5 truncate max-w-[180px]">
                               {item.insurer}
@@ -1564,6 +1662,37 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
               >
                 Delete Record
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
+            <div className="flex items-center gap-3 text-rose-600">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Insurance Policies</h3>
+            </div>
+            <p className="text-xs text-[#404944]">
+              Are you sure you want to permanently delete all <strong>{data.length}</strong> insurance policy records? This will clear all protection coverages. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearAll}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
+              >
+                Yes, Delete All
               </button>
             </div>
           </div>

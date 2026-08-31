@@ -1,7 +1,8 @@
-import { useState, useMemo, useContext } from 'react';
+import { useState, useMemo, useContext, useEffect } from 'react';
 import { DB } from '../utils/db';
-import { genId, today, fmtCurr } from '../utils/formatters';
+import { genId, today, fmtCurr, fmtDate } from '../utils/formatters';
 import { ConfirmDialog, SectionNavigationContext } from './SharedComponents';
+import { exportStyledReport } from '../utils/excelStyler';
 
 const RELATIONSHIPS = [
   'Self',
@@ -43,6 +44,47 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
   const [search, setSearch] = useState('');
   const [showMatrix, setShowMatrix] = useState(true);
 
+  // Snapshots State for Family Profile Page
+  const [snapshots, setSnapshots] = useState(() => {
+    const raw = DB.get('snapshots') || [];
+    return Array.isArray(raw) ? raw : [];
+  });
+  const [deleteSnapshotId, setDeleteSnapshotId] = useState(null);
+  const [deleteAllSnapshotsConfirm, setDeleteAllSnapshotsConfirm] = useState(false);
+
+  useEffect(() => {
+    const loadSnaps = () => {
+      const data = DB.get('snapshots') || [];
+      if (Array.isArray(data)) setSnapshots(data);
+    };
+    loadSnaps();
+    window.addEventListener('mycfo:snapshots-updated', loadSnaps);
+    return () => window.removeEventListener('mycfo:snapshots-updated', loadSnaps);
+  }, []);
+
+  const handleDeleteSnapshot = async (id) => {
+    const updated = snapshots.filter(s => s.id !== id);
+    await DB.set('snapshots', updated);
+    setSnapshots(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:snapshots-updated'));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
+    setDeleteSnapshotId(null);
+    showToast?.('Snapshot deleted from history', 'info');
+  };
+
+  const handleDeleteAllSnapshots = async () => {
+    await DB.set('snapshots', []);
+    setSnapshots([]);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:snapshots-updated'));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
+    setDeleteAllSnapshotsConfirm(false);
+    showToast?.('All snapshot records cleared', 'info');
+  };
+
   const [form, setForm] = useState({
     name: '',
     relationship: 'Self',
@@ -57,38 +99,68 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
   const handleExportCSV = () => {
     try {
-      const headers = ['Name', 'Relationship', 'Age', 'PAN', 'Phone', 'Email', 'Is Primary', 'Net Worth', 'Total Assets', 'Liabilities'];
+      const headers = ['Member Name', 'Relationship', 'Age', 'PAN Number', 'Phone', 'Email', 'Primary Member', 'Net Worth (₹)', 'Total Assets (₹)', 'Total Debt (₹)'];
+      let totalNw = 0;
+      let totalAssets = 0;
+      let totalLiab = 0;
+
       const rows = (owners || []).map(o => {
         const s = memberStats[o.id] || { savings: 0, fd: 0, stocks: 0, mf: 0, retirals: 0, bonds: 0, property: 0, loans: 0, commodities: 0, pms: 0 };
         const assets = s.savings + s.fd + s.stocks + s.mf + s.retirals + s.bonds + s.commodities + s.pms + s.property;
         const nw = assets - s.loans;
+
+        totalNw += nw;
+        totalAssets += assets;
+        totalLiab += s.loans;
+
         return [
-          `"${o.name || ''}"`,
-          `"${o.relationship || 'Self'}"`,
-          o.age || '',
-          `"${o.pan || ''}"`,
-          `"${o.phone || ''}"`,
-          `"${o.email || ''}"`,
+          o.name || 'Member',
+          o.relationship || 'Self',
+          o.age || '—',
+          o.pan || '—',
+          o.phone || '—',
+          o.email || '—',
           o.is_primary ? 'Yes' : 'No',
           nw,
           assets,
           s.loans
-        ].join(',');
+        ];
       });
 
-      const csvContent = [headers.join(','), ...rows].join('\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `MyCFO_Family_Members_${today()}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      showToast?.('Family profiles exported as CSV', 'success');
+      const summaryRow = [
+        'FAMILY TOTAL',
+        `${owners.length} Members`,
+        '',
+        '',
+        '',
+        '',
+        '',
+        totalNw,
+        totalAssets,
+        totalLiab
+      ];
+
+      exportStyledReport({
+        filename: `MyCFO_Family_Profiles_${today()}.xlsx`,
+        sheetName: 'Family Members',
+        title: 'MyCFO — Family Members & Ownership Breakdown',
+        subtitle: `Total Family Net Worth: ₹${totalNw.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Family Assets: ₹${totalAssets.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+        headers,
+        rows,
+        summaryRow,
+        columnMeta: {
+          2: { align: 'center' },
+          6: { align: 'center' },
+          7: { align: 'right' },
+          8: { align: 'right' },
+          9: { align: 'right' }
+        }
+      });
+
+      showToast?.('Family profiles exported to Excel successfully!', 'success');
     } catch (err) {
       console.error('Export error:', err);
-      showToast?.('Failed to export CSV', 'error');
+      showToast?.('Failed to export Excel report', 'error');
     }
   };
 
@@ -342,48 +414,48 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
           <button 
             type="button"
-            onClick={openAddModal}
-            className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+            onClick={handleExportCSV}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+            title="Download Excel breakdown of all family members"
           >
-            <span className="material-symbols-outlined text-[18px]">person_add</span>
-            Add Family Member
+            <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+            <span>Export Report (Excel)</span>
           </button>
 
           {onNavigateToSection && (
             <button 
               type="button"
               onClick={() => onNavigateToSection('profile')}
-              className="flex items-center gap-2 px-3.5 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#004532] hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#eef8f2] text-[#004532] border border-[#004532]/25 hover:bg-[#d8efe2] hover:border-[#004532]/40 rounded-xl font-semibold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
               title="View KYC details, age analytics, and family avatars"
             >
               <span className="material-symbols-outlined text-[17px]">account_circle</span>
-              Family Profile
+              <span>Family Profile</span>
             </button>
           )}
-
-          <button 
-            type="button"
-            onClick={handleExportCSV}
-            className="flex items-center gap-2 px-3.5 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] cursor-pointer"
-            title="Download CSV breakdown of all family members"
-          >
-            <span className="material-symbols-outlined text-[17px]">download</span>
-            Export CSV
-          </button>
 
           {onNavigateToSection && (
             <button 
               type="button"
               onClick={() => onNavigateToSection('dashboard')}
-              className="flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[17px]">dashboard</span>
-              Dashboard
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">dashboard</span>
+              <span>Dashboard</span>
             </button>
           )}
+
+          <button 
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
+          >
+            <span className="material-symbols-outlined text-[18px]">person_add</span>
+            <span>Add Family Member</span>
+          </button>
         </div>
       </header>
 
@@ -775,6 +847,116 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         </div>
       )}
 
+      {/* Family Wealth Snapshots & Timeline History Management */}
+      <div className="bg-white rounded-2xl border border-outline-variant p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 pb-3 border-b border-outline-variant">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-[#002d1f]">photo_camera</span>
+              <h2 className="text-base font-extrabold text-[#002d1f]">Family Wealth Snapshots & History</h2>
+            </div>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              Historical portfolio snapshots recorded for family wealth progression tracking. Manage or delete previous milestones.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-[11px] font-extrabold bg-[#004532]/10 text-[#004532] px-2.5 py-0.5 rounded-full">
+              {snapshots.length} {snapshots.length === 1 ? 'Snapshot' : 'Snapshots'}
+            </span>
+            {snapshots.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDeleteAllSnapshotsConfirm(true)}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 transition-all cursor-pointer bg-white"
+                title="Clear all recorded snapshots"
+              >
+                Clear All Snapshots
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigateToTab) onNavigateToTab('snapshots');
+                else if (onNavigateToSection) onNavigateToSection('snapshots');
+              }}
+              className="text-[11px] font-bold text-[#002d1f] hover:bg-[#f1f4f0] px-2.5 py-1 rounded-lg border border-[#bec9c2] transition-all cursor-pointer bg-white flex items-center gap-1"
+            >
+              <span className="material-symbols-outlined text-xs">add_a_photo</span>
+              Take Snapshot
+            </button>
+          </div>
+        </div>
+
+        {snapshots.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#e1e3e0] bg-[#f9faf9] text-[10px] text-[#404944] uppercase tracking-wider font-bold">
+                  <th className="py-3 px-3">Date</th>
+                  <th className="py-3 px-2">Milestone / Note</th>
+                  <th className="py-3 px-2 text-right">Assets</th>
+                  <th className="py-3 px-2 text-right">Liabilities</th>
+                  <th className="py-3 px-3 text-right">Net Worth</th>
+                  <th className="py-3 px-3 text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ecefeb]">
+                {[...snapshots]
+                  .sort((a, b) => new Date(b.snapshotDate || b.created_at || 0) - new Date(a.snapshotDate || a.created_at || 0))
+                  .map((snap, idx) => (
+                    <tr key={snap.id || idx} className="hover:bg-[#f1f4f0]/50 transition-colors">
+                      <td className="py-2.5 px-3 font-extrabold text-[#191c1a] whitespace-nowrap">
+                        {fmtDate(snap.snapshotDate || snap.created_at)}
+                      </td>
+                      <td className="py-2.5 px-2 text-[#404944] font-medium max-w-xs truncate" title={snap.notes}>
+                        {snap.notes || 'Periodic Wealth Allocation Snapshot'}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono text-growth-indicator font-bold">
+                        {fmtCurr(snap.totalAssets ?? snap.totals?.totalAssets ?? 0, true)}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono text-loss-indicator font-bold">
+                        {fmtCurr(snap.totalLiabilities ?? snap.totals?.totalLiabilities ?? snap.loans ?? 0, true)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-black text-[#004532]">
+                        {fmtCurr(snap.netWorth ?? snap.totals?.netWorth ?? 0, true)}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteSnapshotId(snap.id)}
+                          className="p-1 text-[#ba1a1a]/80 hover:text-[#ba1a1a] hover:bg-rose-50 rounded-md transition-all border-none bg-transparent cursor-pointer"
+                          title="Delete snapshot from history"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="bg-[#f9faf9] rounded-xl border border-dashed border-[#bec9c2] p-8 text-center">
+            <span className="material-symbols-outlined text-3xl text-[#727974] mb-1">photo_camera</span>
+            <h3 className="text-sm font-bold text-[#191c1a]">No snapshots saved yet</h3>
+            <p className="text-xs text-[#727974] mt-0.5 max-w-md mx-auto">
+              You can take snapshots of your total portfolio to record milestone valuations and track historical net worth progression.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigateToTab) onNavigateToTab('snapshots');
+                else if (onNavigateToSection) onNavigateToSection('snapshots');
+              }}
+              className="mt-3 inline-flex items-center gap-1 px-3 py-1.5 bg-[#002d1f] text-white rounded-lg text-xs font-bold hover:bg-[#002116] shadow-2xs cursor-pointer border-none"
+            >
+              <span className="material-symbols-outlined text-xs">add_a_photo</span>
+              Go to Snapshots
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Add / Edit Family Member Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn">
@@ -923,7 +1105,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete Member Confirmation Modal */}
       {deleteConfirmId && (
         <ConfirmDialog 
           isOpen={true}
@@ -931,6 +1113,28 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
           msg="Are you sure you want to remove this family member? Any assets currently assigned to them will be moved to unassigned."
           onConfirm={() => handleDelete(deleteConfirmId)}
           onCancel={() => setDeleteConfirmId(null)}
+        />
+      )}
+
+      {/* Delete Snapshot Confirmation Modal */}
+      {deleteSnapshotId && (
+        <ConfirmDialog 
+          isOpen={true}
+          title="Delete Wealth Snapshot"
+          msg="Are you sure you want to delete this snapshot milestone? This action cannot be undone and will update your timeline graph."
+          onConfirm={() => handleDeleteSnapshot(deleteSnapshotId)}
+          onCancel={() => setDeleteSnapshotId(null)}
+        />
+      )}
+
+      {/* Clear All Snapshots Confirmation Modal */}
+      {deleteAllSnapshotsConfirm && (
+        <ConfirmDialog 
+          isOpen={true}
+          title="Clear All Wealth Snapshots"
+          msg="Are you sure you want to delete all recorded wealth snapshots? Your timeline graph will reset to the current live valuation baseline."
+          onConfirm={handleDeleteAllSnapshots}
+          onCancel={() => setDeleteAllSnapshotsConfirm(false)}
         />
       )}
     </div>

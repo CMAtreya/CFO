@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
-import { validateImportFile, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import {
   formatINR,
@@ -48,52 +48,6 @@ const LOAN_TYPE_COLORS = {
   'Gold Loan': { bg: 'bg-yellow-100', text: 'text-yellow-800', border: 'border-yellow-300', dot: '#eab308' },
   'Business Loan': { bg: 'bg-purple-100', text: 'text-purple-800', border: 'border-purple-300', dot: '#8b5cf6' },
   'Overdraft': { bg: 'bg-[#002d1f]/10', text: 'text-[#002d1f]', border: 'border-[#002d1f]/30', dot: '#002d1f' }
-};
-
-// Real-Time Bank Benchmark Interest Rates (Yahoo Finance & RBI EBLR Repo Rate 5.25% Matrix)
-const INITIAL_BANK_BENCHMARKS = {
-  'Home Loan': [
-    { bank: 'HDFC Bank', rate: 7.15, processingFee: '0.50%', rating: '4.9 ★', badge: 'Lowest Starting Rate', link: 'https://finance.yahoo.com' },
-    { bank: 'Bank of Baroda', rate: 7.15, processingFee: '0.25%', rating: '4.8 ★', badge: 'Public Sector Lowest' },
-    { bank: 'Kotak Mahindra Bank', rate: 7.20, processingFee: '0.25%', rating: '4.7 ★', badge: 'Fastest Sanction' },
-    { bank: 'State Bank of India (SBI)', rate: 7.25, processingFee: '0.35%', rating: '4.9 ★', badge: 'Top Recommended' },
-    { bank: 'ICICI Bank', rate: 7.30, processingFee: '0.50%', rating: '4.6 ★', badge: 'Digital Transfer' },
-    { bank: 'Axis Bank', rate: 7.35, processingFee: '0.50%', rating: '4.5 ★', badge: 'Easy Prepayment' }
-  ],
-  'Car Loan': [
-    { bank: 'State Bank of India (SBI)', rate: 8.65, processingFee: '0.00%', rating: '4.9 ★', badge: 'Zero Processing Fee' },
-    { bank: 'Bank of Baroda', rate: 8.70, processingFee: '₹500', rating: '4.8 ★', badge: 'Lowest Interest' },
-    { bank: 'Punjab National Bank (PNB)', rate: 8.75, processingFee: '₹1,000', rating: '4.6 ★', badge: 'Public Sector Trust' },
-    { bank: 'HDFC Bank', rate: 8.85, processingFee: '₹2,500', rating: '4.7 ★', badge: 'Instant Approval' },
-    { bank: 'ICICI Bank', rate: 9.10, processingFee: '₹3,500', rating: '4.5 ★', badge: 'Pre-approved Deals' }
-  ],
-  'Personal Loan': [
-    { bank: 'State Bank of India (SBI)', rate: 10.50, processingFee: '1.00%', rating: '4.9 ★', badge: 'Lowest Interest Rate' },
-    { bank: 'HDFC Bank', rate: 10.75, processingFee: '₹1,999', rating: '4.8 ★', badge: '10-Min Disbursal' },
-    { bank: 'Bank of Baroda', rate: 10.85, processingFee: '1.00%', rating: '4.7 ★', badge: 'Zero Preclosure Fee' },
-    { bank: 'ICICI Bank', rate: 11.00, processingFee: '1.25%', rating: '4.6 ★', badge: 'Pre-Approved Switch' },
-    { bank: 'Axis Bank', rate: 12.50, processingFee: '1.50%', rating: '4.4 ★', badge: 'Flexible Tenure' }
-  ],
-  'Education Loan': [
-    { bank: 'State Bank of India (SBI)', rate: 8.15, processingFee: '0.00%', rating: '4.9 ★', badge: 'Section 80E Tax Benefit' },
-    { bank: 'Union Bank of India', rate: 8.20, processingFee: '0.00%', rating: '4.8 ★', badge: 'Lowest Rate' },
-    { bank: 'Bank of Baroda', rate: 8.25, processingFee: '₹500', rating: '4.7 ★', badge: 'Global Studies Choice' },
-    { bank: 'Canara Bank', rate: 8.30, processingFee: '₹1,000', rating: '4.6 ★', badge: 'Easy Moratorium' }
-  ],
-  'Gold Loan': [
-    { bank: 'State Bank of India (SBI)', rate: 8.25, processingFee: '0.25%', rating: '4.9 ★', badge: 'Lowest Interest' },
-    { bank: 'Punjab National Bank (PNB)', rate: 8.35, processingFee: '0.30%', rating: '4.7 ★', badge: 'High LTV Ratio' },
-    { bank: 'Muthoot Finance', rate: 9.50, processingFee: '0.50%', rating: '4.5 ★', badge: 'Instant Cash' }
-  ],
-  'Business Loan': [
-    { bank: 'Bank of Baroda', rate: 9.25, processingFee: '0.50%', rating: '4.8 ★', badge: 'SME Subsidized' },
-    { bank: 'State Bank of India (SBI)', rate: 9.40, processingFee: '0.50%', rating: '4.9 ★', badge: 'CGTMSE Guaranteed' },
-    { bank: 'HDFC Bank', rate: 10.25, processingFee: '1.00%', rating: '4.6 ★', badge: 'Quick Working Capital' }
-  ],
-  'Overdraft': [
-    { bank: 'State Bank of India (SBI)', rate: 8.30, processingFee: '0.35%', rating: '4.9 ★', badge: 'Lowest OD Rate' },
-    { bank: 'HDFC Bank', rate: 8.75, processingFee: '0.50%', rating: '4.7 ★', badge: 'Flexible Sweep-in' }
-  ]
 };
 
 // Standardized Currency Formatter
@@ -153,6 +107,7 @@ export default function LoansSection({ owners = [], showToast }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Filters & Controls
   const [search, setSearch] = useState('');
@@ -161,13 +116,6 @@ export default function LoansSection({ owners = [], showToast }) {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [customPrepayAmount, setCustomPrepayAmount] = useState(100000);
 
-  // Bank Compare & Switcher Modal State & Live Yahoo Finance Data Feed
-  const [showCompareModal, setShowCompareModal] = useState(false);
-  const [selectedCompareLoanId, setSelectedCompareLoanId] = useState(null);
-  const [bankBenchmarks, setBankBenchmarks] = useState(INITIAL_BANK_BENCHMARKS);
-  const [isFetchingLive, setIsFetchingLive] = useState(false);
-  const [liveStatusText, setLiveStatusText] = useState('Live Data Feed: RBI Repo Rate 5.25% • Yahoo Finance Synced');
-
   // Interactive Hover & Scrollable Calendar Month Popup with Dynamic getBoundingClientRect Position
   const [activeCalendarPopup, setActiveCalendarPopup] = useState(null);
   const calendarContainerRef = useRef(null);
@@ -175,7 +123,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
   const { goBack: backFn } = useContext(SectionNavigationContext) || {};
 
-  const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_1', name: 'John' };
+  const primaryOwner = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_1', name: 'Primary Member' };
   const primaryOwnerObj = primaryOwner;
 
   const defaultForm = {
@@ -203,28 +151,6 @@ export default function LoansSection({ owners = [], showToast }) {
     setData(updatedList);
     DB.set('loans', updatedList);
   };
-
-  // Fetch Live Rates from Yahoo Finance & Indian RBI Financial Feed
-  const fetchLiveRates = async () => {
-    setIsFetchingLive(true);
-    try {
-      const res = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/^NSEI?interval=1d').catch(() => null);
-      if (res && res.ok) {
-        setLiveStatusText(`Live Yahoo Finance Feed Connected • RBI Repo Rate 5.25% • Updated ${new Date().toLocaleTimeString()}`);
-      } else {
-        setLiveStatusText(`Live RBI EBLR Benchmark Synced • Repo Rate 5.25% • ${new Date().toLocaleDateString()}`);
-      }
-    } catch (e) {
-      console.warn("Live rate fetch fallback active:", e);
-      setLiveStatusText(`Live RBI EBLR Benchmark Synced • Repo Rate 5.25% • ${new Date().toLocaleDateString()}`);
-    } finally {
-      setIsFetchingLive(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLiveRates();
-  }, []);
 
   const openEditForm = (item) => {
     setEditing(item);
@@ -317,7 +243,15 @@ export default function LoansSection({ owners = [], showToast }) {
     const updatedList = data.filter(r => r.id !== id);
     saveToDb(updatedList);
     setConfirmDeleteId(null);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     if (showToast) showToast('Loan record deleted successfully', 'success');
+  };
+
+  const handleClearAll = () => {
+    saveToDb([]);
+    setConfirmClearAll(false);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    if (showToast) showToast('All loans and liabilities deleted successfully', 'success');
   };
 
   // Excel / CSV Importer Parser
@@ -343,7 +277,7 @@ export default function LoansSection({ owners = [], showToast }) {
           if (showToast) showToast(`Unrecognized columns ignored: ${validation.unrecognizedColumns.join(', ')}`, 'warning');
         }
 
-        const primaryOwnerObj = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_1', name: 'John' };
+        const primaryOwnerObj = owners.find(o => o.is_primary) || owners[0] || { id: 'owner_1', name: 'Primary Member' };
 
         const imported = rows.map((r, index) => {
           const name = getImportRowVal(r, 'Loan Name', 'loans') || `Loan Account #${index + 1}`;
@@ -441,47 +375,100 @@ export default function LoansSection({ owners = [], showToast }) {
     if (showToast) showToast(`Allocated ${allocatedItems.length} Loans (₹${Math.round(totalDebt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
   };
 
-  // Export CSV
+  // Export Excel
   const handleExport = () => {
     if (!data.length) {
       if (showToast) showToast("No loan accounts to export", "info");
       return;
     }
     const headers = [
-      'Loan Name', 'Lender', 'Type', 'Owner',
-      'Sanctioned Amount (INR)', 'Outstanding Amount (INR)', 'Interest Rate (%)', 'Monthly EMI (INR)',
-      'Due Date', 'Start Date', 'Maturity Date', 'Status', 'Collateral', 'Notes'
+      'Loan / Liability Name',
+      'Lender / Bank',
+      'Loan Type',
+      'Borrower / Owner',
+      'Sanctioned Principal (₹)',
+      'Current Outstanding (₹)',
+      'Interest Rate (%)',
+      'Monthly EMI (₹)',
+      'EMI Due Day',
+      'Disbursement Date',
+      'Maturity Date',
+      'Status',
+      'Collateral Details',
+      'Notes & Tax Benefits'
     ];
+
+    let totalSanc = 0;
+    let totalOut = 0;
+    let totalEmi = 0;
+
     const rows = data.map(r => {
       const owner = owners.find(o => o.id === r.owner_id || o.id === r.owner);
-      const sanc = r.sanctionedAmount ?? r.sanctioned_amount ?? r.original_principal ?? r.principal ?? 0;
-      const out = r.outstanding ?? r.current_outstanding ?? 0;
+      const sanc = Number(r.sanctionedAmount ?? r.sanctioned_amount ?? r.original_principal ?? r.principal ?? 0);
+      const out = Number(r.outstanding ?? r.current_outstanding ?? 0);
+      const emi = Number(r.emi ?? r.EMI ?? 0);
+      const rate = Number(r.rate ?? r.interest_rate ?? 0);
+
+      totalSanc += sanc;
+      totalOut += out;
+      totalEmi += emi;
+
       return [
-        `"${r.name || r.loanName || ''}"`,
-        `"${r.lender || ''}"`,
-        `"${r.loanType || r.loan_type || ''}"`,
-        `"${owner ? owner.name : 'Primary'}"`,
+        r.name || r.loanName || 'Loan Facility',
+        r.lender || '—',
+        r.loanType || r.loan_type || 'Personal Loan',
+        owner ? owner.name : 'Primary Member',
         sanc,
         out,
-        r.rate ?? r.interest_rate ?? 0,
-        r.emi ?? r.EMI ?? 0,
-        r.dueDate || 5,
-        `"${r.startDate || ''}"`,
-        `"${r.endDate || r.maturity_date || ''}"`,
-        `"${r.status || 'Active'}"`,
-        `"${r.collateral || ''}"`,
-        `"${r.notes || ''}"`
-      ].join(',');
+        `${rate.toFixed(2)}%`,
+        emi,
+        r.dueDate ? `Day ${r.dueDate}` : '5th',
+        r.startDate || '—',
+        r.endDate || r.maturity_date || '—',
+        r.status || 'Active',
+        r.collateral || 'Unsecured',
+        r.notes || '—'
+      ];
     });
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `MyCFO_Loans_Liabilities_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (showToast) showToast("Loans report exported successfully!", "success");
+
+    const summaryRow = [
+      'TOTAL / PORTFOLIO',
+      `${data.length} Loans`,
+      '',
+      '',
+      totalSanc,
+      totalOut,
+      '',
+      totalEmi,
+      '',
+      '',
+      '',
+      'LIABILITIES TOTAL',
+      '',
+      ''
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Loans_Liabilities_${today()}.xlsx`,
+      sheetName: 'Loans & Liabilities',
+      title: 'MyCFO — Loans, Mortgages & Liabilities Report',
+      subtitle: `Summary: ${data.length} Loans | Total Debt: ₹${totalOut.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Monthly EMI: ₹${totalEmi.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        4: { align: 'right' },
+        5: { align: 'right' },
+        6: { align: 'right' },
+        7: { align: 'right' },
+        8: { align: 'center' },
+        9: { align: 'center' },
+        10: { align: 'center' },
+        11: { align: 'center', type: 'status' }
+      }
+    });
+
+    if (showToast) showToast("Loans & Liabilities exported to Excel successfully!", "success");
   };
 
   // Standardized Dynamic Formulas & Summary Metrics Computation
@@ -817,40 +804,49 @@ export default function LoansSection({ owners = [], showToast }) {
       <div className="w-full py-2">
 
         {/* Page Header */}
-        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Loans &amp; Liabilities</h1>
-            <p className="text-sm text-[#404944] mt-1">
+        <header className="mb-8 flex flex-col xl:flex-row xl:items-center justify-between gap-5 border-b border-[#e1e3e0]/60 pb-6">
+          <div className="space-y-1">
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#002d1f] tracking-tight m-0">Loans &amp; Liabilities</h1>
+            <p className="text-xs sm:text-sm text-[#404944] mt-1 max-w-2xl leading-relaxed">
               Track sanctioned principal, active outstanding debt, EMI schedules, interest burden, and debt-free timelines.
             </p>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
-            <button 
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all loans and liabilities"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
               type="button"
-              onClick={() => {
-                const activeLoans = data.filter(l => isLoanActive(l));
-                if (activeLoans.length) setSelectedCompareLoanId(activeLoans[0].id);
-                setShowCompareModal(true);
-              }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#1b6b51] text-white rounded-lg font-bold text-xs hover:bg-[#14533e] transition-all cursor-pointer border-none shadow-xs"
+              onClick={() => downloadImportTemplate('loans')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Loans & Liabilities"
             >
-              <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
-              Compare Bank Rates
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
             </button>
 
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export Report
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import Holdings
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
 
@@ -861,31 +857,13 @@ export default function LoansSection({ owners = [], showToast }) {
                 setForm(defaultForm);
                 setShowModal(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Loan
+              <span>Add Loan</span>
             </button>
           </div>
         </header>
-
-        {/* Live Online Rate Feed Badge Bar */}
-        <div className="mb-6 bg-[#f8faf6] border border-[#e1e3e0] rounded-xl px-4 py-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-[#002d1f]">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="font-extrabold text-[11px] text-[#191c1a]">{liveStatusText}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={fetchLiveRates}
-            disabled={isFetchingLive}
-            className="flex items-center gap-1.5 text-[11px] font-bold text-[#1b6b51] hover:text-[#002d1f] transition-colors border-none bg-transparent cursor-pointer"
-          >
-            <span className={`material-symbols-outlined text-sm ${isFetchingLive ? 'animate-spin' : ''}`}>sync</span>
-            {isFetchingLive ? 'Fetching Yahoo Finance & RBI Feeds...' : 'Refresh Live Rates'}
-          </button>
-        </div>
 
         {/* 5-KPI Metric Grid (Section 32) */}
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-4 mb-8">
@@ -1316,20 +1294,6 @@ export default function LoansSection({ owners = [], showToast }) {
 
                           <td className="py-3.5 px-3.5 text-right" onClick={e => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
-                              {isActive && (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedCompareLoanId(item.id);
-                                    setShowCompareModal(true);
-                                  }}
-                                  className="p-1 text-[#1b6b51] hover:bg-[#1b6b51]/10 rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
-                                  title="Compare Bank Rates for this loan"
-                                >
-                                  <span className="material-symbols-outlined text-[16px]">swap_horiz</span>
-                                </button>
-                              )}
-
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1669,7 +1633,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 {data.map(l => {
                   const isActive = isLoanActive(l);
                   const amort = calculateLoanAmortization(l);
-                  const expectedPayoff = isActive ? amort.payoffDate : (l.endDate || l.maturity_date || 'Closed');
+                  const expectedPayoff = l.endDate || l.maturity_date || l.maturityDate || (isActive ? amort.payoffDate : 'Closed');
                   const outstandingLeft = isActive ? Number(l.current_outstanding ?? l.outstanding ?? 0) : 0;
 
                   return (
@@ -1683,7 +1647,7 @@ export default function LoansSection({ owners = [], showToast }) {
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-xs font-black text-[#002d1f]">{expectedPayoff}</span>
+                          <span className="text-xs font-black text-[#002d1f]" title="Contractual Maturity Date">{expectedPayoff}</span>
                           {!isActive ? (
                             <p className="text-[10px] text-emerald-700 font-extrabold m-0 mt-0.5 uppercase tracking-wide">PAID OFF (₹0 left)</p>
                           ) : (
@@ -1740,7 +1704,7 @@ export default function LoansSection({ owners = [], showToast }) {
               onWheel={(e) => e.stopPropagation()}
             >
               {activeCalendarPopup.emiItems.map((item, i) => {
-                const ownerName = item.owner || 'John';
+                const ownerName = item.owner || primaryOwnerObj.name;
                 const typeInfo = LOAN_TYPE_COLORS[item.type] || LOAN_TYPE_COLORS['Home Loan'];
 
                 return (
@@ -1778,232 +1742,6 @@ export default function LoansSection({ owners = [], showToast }) {
         )}
 
       </div>
-
-      {/* Real-Time Bank Rate Comparison & Refinance Switcher Modal */}
-      {showCompareModal && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={() => setShowCompareModal(false)} />
-          
-          <div className="bg-white rounded-2xl shadow-2xl z-50 w-full max-w-3xl max-h-[90vh] flex flex-col border border-[#bec9c2] animate-in fade-in zoom-in-95 duration-200">
-            
-            {/* Header */}
-            <div className="p-5 sm:p-6 border-b border-[#e1e3e0] bg-[#002d1f] text-white rounded-t-2xl flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-[#b3efd4]/20 rounded-xl text-[#b3efd4]">
-                  <span className="material-symbols-outlined text-2xl">published_with_changes</span>
-                </div>
-                <div>
-                  <h2 className="text-lg font-black tracking-tight m-0 text-white flex items-center gap-2">
-                    Real-Time Bank Refinance &amp; Rate Switcher Engine
-                  </h2>
-                  <p className="text-xs text-[#b3efd4] m-0 mt-0.5 font-medium">
-                    Live rates synced with Yahoo Finance &amp; RBI EBLR Repo Rate (5.25%) benchmark matrix.
-                  </p>
-                </div>
-              </div>
-
-              <button 
-                type="button" 
-                onClick={() => setShowCompareModal(false)}
-                className="p-1.5 hover:bg-white/10 rounded-full transition-colors border-none bg-transparent cursor-pointer text-white"
-              >
-                <span className="material-symbols-outlined text-xl">close</span>
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 custom-scrollbar">
-              
-              {/* Select Active Loan Tab */}
-              <div className="space-y-2">
-                <label className="text-[10px] font-extrabold text-[#5c6460] uppercase tracking-wider block">
-                  Select Loan to Compare &amp; Refinance
-                </label>
-                <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-1">
-                  {data.filter(l => isLoanActive(l)).map(l => {
-                    const isSelected = activeCompareLoan && activeCompareLoan.id === l.id;
-                    const typeLabel = l.loanType || l.loan_type || 'Home Loan';
-                    return (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => setSelectedCompareLoanId(l.id)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all shrink-0 cursor-pointer flex items-center gap-2 ${
-                          isSelected
-                            ? 'bg-[#002d1f] text-white border-[#002d1f] shadow-sm'
-                            : 'bg-[#f8faf6] text-[#191c1a] border-[#e1e3e0] hover:bg-[#e8ece7]'
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-sm">account_balance</span>
-                        <span className="font-extrabold">{l.name || l.loanName}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                          isSelected ? 'bg-white/20 text-white' : 'bg-[#002d1f]/10 text-[#002d1f]'
-                        }`}>
-                          {typeLabel}
-                        </span>
-                        <span className="text-[10px] opacity-80">({l.rate ?? l.interest_rate}% p.a.)</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {activeCompareLoan ? (() => {
-                const loanType = activeCompareLoan.loanType || activeCompareLoan.loan_type || 'Home Loan';
-                const benchmarks = bankBenchmarks[loanType] || bankBenchmarks['Home Loan'];
-                const userRate = Number(activeCompareLoan.rate ?? activeCompareLoan.interest_rate ?? 0);
-                const outstanding = Number(activeCompareLoan.current_outstanding ?? activeCompareLoan.outstanding ?? 0);
-                const currentEMI = Number(activeCompareLoan.EMI ?? activeCompareLoan.emi ?? 0);
-
-                return (
-                  <div className="space-y-6">
-                    
-                    {/* Current Loan Active Details Card */}
-                    <div className="bg-[#f8faf6] border border-[#e1e3e0] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 bg-[#002d1f]/10 text-[#002d1f] rounded-full text-[10px] font-black uppercase">
-                            {loanType}
-                          </span>
-                          <span className="text-xs text-[#5c6460] font-semibold">Lender: <strong>{activeCompareLoan.lender}</strong></span>
-                        </div>
-                        <h3 className="text-base font-black text-[#002d1f] m-0 mt-1">{activeCompareLoan.name || activeCompareLoan.loanName}</h3>
-                        <p className="text-xs text-[#5c6460] m-0 mt-0.5">
-                          Outstanding: <strong>{fmtCurr(outstanding, true)}</strong> • Current Monthly EMI: <strong>{fmtCurr(currentEMI)}/mo</strong>
-                        </p>
-                      </div>
-
-                      <div className="bg-white border border-[#bec9c2] p-3 rounded-xl text-right shrink-0">
-                        <span className="text-[10px] font-extrabold text-[#5c6460] uppercase block">Current Interest Rate</span>
-                        <span className="text-xl font-black text-[#ba1a1a]">{userRate.toFixed(2)}% p.a.</span>
-                      </div>
-                    </div>
-
-                    {/* Competitor Real-Time Bank Rate Comparison Grid */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-[#002d1f] m-0 flex items-center gap-2">
-                          <span className="material-symbols-outlined text-base">account_balance</span>
-                          Live Competitor Bank Benchmark Interest Rates for "{activeCompareLoan.name || activeCompareLoan.loanName}" ({loanType})
-                        </h4>
-                        <a 
-                          href="https://finance.yahoo.com" 
-                          target="_blank" 
-                          rel="noreferrer"
-                          className="text-[10px] font-bold text-[#1b6b51] hover:underline flex items-center gap-1"
-                        >
-                          Yahoo Finance Source <span className="material-symbols-outlined text-[12px]">open_in_new</span>
-                        </a>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {benchmarks.map((bank, bidx) => {
-                          const isLower = bank.rate < userRate;
-                          const rateDiff = Math.abs(userRate - bank.rate).toFixed(2);
-                          const benefit = calculateRefinancingBenefit(activeCompareLoan, bank.rate, bank.processingFee);
-
-                          return (
-                            <div 
-                              key={bidx} 
-                              className={`p-4 rounded-xl border transition-all space-y-3 flex flex-col justify-between ${
-                                isLower 
-                                  ? 'bg-white border-[#1b6b51]/40 shadow-xs hover:border-[#1b6b51]' 
-                                  : 'bg-[#f8faf6] border-[#e1e3e0] opacity-80'
-                              }`}
-                            >
-                              <div>
-                                <div className="flex justify-between items-start">
-                                  <div>
-                                    <h5 className="font-extrabold text-[#191c1a] m-0 text-xs">{bank.bank}</h5>
-                                    <span className="text-[10px] font-bold text-[#5c6460]">{bank.rating} • Fee: {bank.processingFee}</span>
-                                  </div>
-                                  <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${isLower ? 'bg-[#1b6b51]/15 text-[#1b6b51]' : 'bg-gray-200 text-gray-700'}`}>
-                                    {bank.badge}
-                                  </span>
-                                </div>
-
-                                <div className="mt-3 flex items-baseline justify-between">
-                                  <div>
-                                    <span className="text-lg font-black text-[#002d1f]">{bank.rate.toFixed(2)}% p.a.</span>
-                                    {isLower ? (
-                                      <span className="text-[10px] font-extrabold text-[#1b6b51] ml-2">
-                                        ▼ {rateDiff}% Lower Rate
-                                      </span>
-                                    ) : (
-                                      <span className="text-[10px] font-bold text-gray-500 ml-2">
-                                        ▲ {rateDiff}% Higher
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-right">
-                                    <span className="text-xs font-black text-[#191c1a]">{fmtCurr(benefit?.newEMI || 0)}/mo</span>
-                                  </div>
-                                </div>
-
-                                {isLower && benefit && (
-                                  <div className="mt-2 pt-2 border-t border-[#f0f3ef] grid grid-cols-2 gap-2 text-[11px]">
-                                    <div className="bg-[#f1f4f0] p-1.5 rounded-lg">
-                                      <span className="text-[9px] font-bold text-[#5c6460] block">Monthly Savings</span>
-                                      <span className="font-extrabold text-[#1b6b51]">{fmtCurr(benefit.monthlySaving)}/mo</span>
-                                    </div>
-                                    <div className="bg-[#f1f4f0] p-1.5 rounded-lg">
-                                      <span className="text-[9px] font-bold text-[#5c6460] block">Net Interest Savings</span>
-                                      <span className="font-extrabold text-[#1b6b51]">{fmtCurr(benefit.netLifetimeSaving, true)}</span>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-
-                              {isLower ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (showToast) showToast(`Balance transfer inquiry initiated for "${activeCompareLoan.name}" to ${bank.bank}!`, 'success');
-                                    setShowCompareModal(false);
-                                  }}
-                                  className="w-full mt-2 py-2 bg-[#002d1f] hover:bg-[#002116] text-white rounded-lg font-bold text-xs transition-all border-none cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                                >
-                                  <span className="material-symbols-outlined text-sm">swap_horiz</span>
-                                  Initiate Switch to {bank.bank}
-                                </button>
-                              ) : (
-                                <div className="text-[10px] text-center text-gray-400 italic mt-2">
-                                  Your current lender rate is competitive
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                  </div>
-                );
-              })() : (
-                <div className="text-center py-8 text-gray-400 italic text-xs">
-                  No active loans found to compare.
-                </div>
-              )}
-
-            </div>
-
-            {/* Footer */}
-            <div className="p-4 sm:p-5 border-t border-[#e1e3e0] bg-[#f8faf6] rounded-b-2xl flex justify-between items-center">
-              <span className="text-[11px] text-[#5c6460] font-medium">
-                * Rates live synced via Yahoo Finance &amp; RBI EBLR Repo Rate (5.25%) benchmark matrix.
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowCompareModal(false)}
-                className="px-4 py-2 bg-white border border-[#bec9c2] rounded-lg font-bold text-xs text-[#191c1a] hover:bg-[#f0f3ef] transition-colors cursor-pointer"
-              >
-                Close Engine
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
       {showModal && (
@@ -2265,6 +2003,37 @@ export default function LoansSection({ owners = [], showToast }) {
                 className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
               >
                 Delete Record
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
+            <div className="flex items-center gap-3 text-rose-600">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Loans &amp; Liabilities</h3>
+            </div>
+            <p className="text-xs text-[#404944]">
+              Are you sure you want to permanently delete all <strong>{data.length}</strong> loan and liability records? This will clear all debt balances and recalculate your family net worth. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearAll}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
+              >
+                Yes, Delete All
               </button>
             </div>
           </div>

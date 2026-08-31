@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import ReactDOM from 'react-dom';
 import { DB } from '../utils/db';
 import { formatINR, calculateInsuranceCoverage } from '../utils/financeEngines';
 import {
@@ -11,19 +12,218 @@ import {
   calculateRetirementTrajectory,
   calculateSuccessProbability,
   calculateRetirementHealthScore,
-  generateAICFOAdvisorInsights
+  generateAICFOAdvisorInsights,
+  projectPortfolioYearByYear,
+  buildWealthJourneyMilestones,
+  getAssetClassBuckets,
+  ASSET_CLASS_GROWTH_RATES,
+  calculateAnnualExpenses
 } from '../utils/retirementEngine';
 
+const toTitleCase = (str) => {
+  if (!str) return '';
+  return String(str)
+    .trim()
+    .split(/\s+/)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+};
+
+const getLifeEventIcon = (category, name = '') => {
+  const cat = String(category || '').trim().toLowerCase();
+  const nm = String(name || '').trim().toLowerCase();
+  const combined = `${cat} ${nm}`;
+
+  // Direct valid Material Symbol names passed as category
+  if (['directions_car', 'school', 'home', 'favorite', 'flight', 'medical_services', 'business_center', 'celebration', 'flag'].includes(cat)) {
+    return cat;
+  }
+
+  if (combined.includes('car') || combined.includes('vehicle') || combined.includes('mercedes') || combined.includes('bmw') || combined.includes('audi') || combined.includes('auto') || combined.includes('tesla') || combined.includes('bike') || combined.includes('motor')) return 'directions_car';
+  if (combined.includes('school') || combined.includes('edu') || combined.includes('college') || combined.includes('child') || combined.includes('university') || combined.includes('mba') || combined.includes('fees') || combined.includes('tuition')) return 'school';
+  if (combined.includes('home') || combined.includes('house') || combined.includes('prop') || combined.includes('real') || combined.includes('flat') || combined.includes('villa') || combined.includes('renov') || combined.includes('interior') || combined.includes('furnish')) return 'home';
+  if (combined.includes('wed') || combined.includes('marry') || combined.includes('marriage') || combined.includes('ring') || combined.includes('anniversary')) return 'favorite';
+  if (combined.includes('vacation') || combined.includes('travel') || combined.includes('trip') || combined.includes('flight') || combined.includes('tour') || combined.includes('euro') || combined.includes('holiday') || combined.includes('cruise')) return 'flight';
+  if (combined.includes('health') || combined.includes('med') || combined.includes('hospital') || combined.includes('surgery') || combined.includes('wellness') || combined.includes('dental')) return 'medical_services';
+  if (combined.includes('business') || combined.includes('startup') || combined.includes('venture') || combined.includes('office') || combined.includes('equip')) return 'business_center';
+  if (combined.includes('jewel') || combined.includes('gold') || combined.includes('gift') || combined.includes('party')) return 'celebration';
+  return 'flag';
+};
+
+function RetirementInfoTooltip({ title, content, formula, details }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [coords, setCoords] = useState(null);
+  const buttonRef = useRef(null);
+  const tooltipRef = useRef(null);
+  const closeTimeoutRef = useRef(null);
+
+  const updatePosition = useCallback(() => {
+    if (!buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const tooltipWidth = Math.min(320, window.innerWidth - 32);
+    
+    // Center horizontally relative to button, clamped safely within viewport
+    const centerX = rect.left + rect.width / 2;
+    let left = centerX - tooltipWidth / 2;
+    if (left < 16) left = 16;
+    if (left + tooltipWidth > window.innerWidth - 16) {
+      left = window.innerWidth - tooltipWidth - 16;
+    }
+
+    // Determine vertical placement: place above if space >= 220px, else below
+    const showAbove = rect.top >= 220;
+    const top = showAbove ? undefined : rect.bottom + 8;
+    const bottom = showAbove ? window.innerHeight - rect.top + 8 : undefined;
+    const arrowLeft = Math.max(12, Math.min(tooltipWidth - 16, centerX - left));
+
+    setCoords({
+      left,
+      top,
+      bottom,
+      width: tooltipWidth,
+      showAbove,
+      arrowLeft
+    });
+  }, []);
+
+  const handleOpen = () => {
+    if (closeTimeoutRef.current) {
+      clearTimeout(closeTimeoutRef.current);
+      closeTimeoutRef.current = null;
+    }
+    updatePosition();
+    setIsOpen(true);
+  };
+
+  const handleClose = () => {
+    closeTimeoutRef.current = setTimeout(() => {
+      setIsOpen(false);
+    }, 150);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleScrollOrResize = () => {
+      updatePosition();
+    };
+
+    const handleClickOutside = (e) => {
+      if (
+        buttonRef.current && !buttonRef.current.contains(e.target) &&
+        tooltipRef.current && !tooltipRef.current.contains(e.target)
+      ) {
+        setIsOpen(false);
+      }
+    };
+
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+
+    return () => {
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, [isOpen, updatePosition]);
+
+  return (
+    <div className="relative inline-flex items-center">
+      <button
+        ref={buttonRef}
+        type="button"
+        onMouseEnter={handleOpen}
+        onMouseLeave={handleClose}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (isOpen) {
+            setIsOpen(false);
+          } else {
+            handleOpen();
+          }
+        }}
+        className="w-5 h-5 rounded-full flex items-center justify-center text-[#727974] hover:text-[#002d1f] hover:bg-[#e1f0da] focus:outline-none transition-colors cursor-pointer bg-transparent border-none p-0"
+        aria-label={title || "Information"}
+        title={title || "Hover for details"}
+      >
+        <span className="material-symbols-outlined text-[16px] select-none pointer-events-none">info</span>
+      </button>
+
+      {isOpen && coords && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <div 
+          ref={tooltipRef}
+          onMouseEnter={handleOpen}
+          onMouseLeave={handleClose}
+          style={{
+            position: 'fixed',
+            left: `${coords.left}px`,
+            top: coords.top !== undefined ? `${coords.top}px` : 'auto',
+            bottom: coords.bottom !== undefined ? `${coords.bottom}px` : 'auto',
+            width: `${coords.width}px`,
+            zIndex: 99999
+          }}
+          className="p-4 bg-[#002d1f] text-white rounded-xl shadow-2xl text-left border border-[#b3efd4]/30 animate-in fade-in zoom-in-95 pointer-events-auto backdrop-blur-md"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Triangular Arrow Indicator */}
+          <div 
+            style={{ left: `${coords.arrowLeft}px` }}
+            className={`absolute w-0 h-0 border-x-[6px] border-x-transparent -translate-x-1/2 ${
+              coords.showAbove 
+                ? 'top-full border-t-[7px] border-t-[#002d1f]' 
+                : 'bottom-full border-b-[7px] border-b-[#002d1f]'
+            }`}
+          />
+
+          {title && (
+            <div className="flex items-center gap-2 pb-2 mb-2 border-b border-[#b3efd4]/20">
+              <span className="material-symbols-outlined text-[16px] text-[#b3efd4]">help</span>
+              <h5 className="text-xs font-extrabold text-[#b3efd4] m-0 tracking-tight">{title}</h5>
+            </div>
+          )}
+          <p className="text-[11px] text-[#ecefeb] leading-relaxed m-0 font-normal">{content}</p>
+          
+          {formula && (
+            <div className="mt-2.5 p-2 bg-[#004532]/90 rounded-lg border border-[#b3efd4]/20 text-[10px] font-mono text-[#b3efd4]">
+              <span className="font-sans font-bold text-white uppercase text-[9px] block mb-0.5 tracking-wider">Methodology:</span>
+              {formula}
+            </div>
+          )}
+
+          {details && (
+            <div className="mt-2.5 text-[10px] text-[#c0c8c3] leading-snug space-y-0.5 border-t border-[#b3efd4]/10 pt-2">
+              {details}
+            </div>
+          )}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
+
 export default function RetirementSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
+  const [tick, setTick] = useState(0);
+
+  const primaryOwner = useMemo(() => {
+    return owners.find(o => o.is_primary) || owners[0] || { name: 'Primary Member', age: 35 };
+  }, [owners]);
+
+  const defaultUserAge = Number(primaryOwner?.age) || 35;
+
   // 1. Assumptions State (Persisted in SQLite/DB)
   const [assumptions, setAssumptions] = useState(() => {
     return DB.getObj('retirement_assumptions', {
-      currentAge: 35,
+      currentAge: defaultUserAge,
       retirementAge: 58,
       targetAge: 95,
       preRetirementRate: 0.11, // 11%
       postRetirementRate: 0.07, // 7%
       inflationRate: 0.06,      // 6%
+      healthcareInflationRate: 0.08, // 8%
       safeWithdrawalRate: 0.04, // 4%
       recommendedSavingsRate: 0.20 // 20%
     });
@@ -31,44 +231,70 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
   // 2. Income Sources State (Persisted in SQLite/DB)
   const [incomeSources, setIncomeSources] = useState(() => {
-    const defaultOwnerName = owners[0]?.name || 'Chinmaya M';
-    const spouseName = owners[1]?.name || 'Sarah M';
-    return DB.getObj('income_sources', [
-      { id: 'inc_1', name: 'Primary Salary', amount: 1800000, owner: defaultOwnerName },
-      { id: 'inc_2', name: 'Spouse Salary', amount: 480000, owner: spouseName },
-      { id: 'inc_3', name: 'Rental Income', amount: 150000, owner: defaultOwnerName }
-    ]);
+    const saved = DB.getObj('income_sources', null);
+    if (Array.isArray(saved) && saved.length > 0) return saved;
+
+    // Dynamically derive from registered family members only if they have recorded income
+    const derived = (owners || []).map((o, idx) => ({
+      id: `inc_${o.id || idx + 1}`,
+      name: idx === 0 ? 'Primary Annual Salary' : `${o.name}'s Annual Salary`,
+      amount: Number(o.annualIncome || o.salary || o.income || 0),
+      owner: o.name
+    })).filter(s => s.amount > 0);
+
+    if (derived.length > 0) return derived;
+    return Array.isArray(saved) ? saved : [];
   });
 
   // 3. Expense Categories State (Persisted in SQLite/DB)
   const [expenseCategories, setExpenseCategories] = useState(() => {
-    return DB.getObj('expense_categories', [
-      { id: 'exp_1', name: 'Household & Groceries', monthlyAmount: 60000 },
-      { id: 'exp_2', name: 'Healthcare & Insurance', monthlyAmount: 25000 },
-      { id: 'exp_3', name: 'Lifestyle & Dining', monthlyAmount: 30000 },
-      { id: 'exp_4', name: 'Child Education', monthlyAmount: 20000 },
-      { id: 'exp_5', name: 'Travel & Vacation', monthlyAmount: 15000 },
-      { id: 'exp_6', name: 'Utilities & Misc', monthlyAmount: 6667 }
-    ]);
+    const saved = DB.getObj('expense_categories', null);
+    if (Array.isArray(saved)) return saved;
+    return [];
   });
 
   // 4. Life Events State (Persisted in SQLite/DB)
   const [lifeEvents, setLifeEvents] = useState(() => {
-    return DB.getObj('life_events', [
-      { id: 'evt_1', name: 'Child Higher Education', year: 2028, amount: 3000000, category: 'school', colorClass: 'text-growth-indicator' },
-      { id: 'evt_2', name: 'Vehicle Upgrade', year: 2030, amount: 2000000, category: 'directions_car', colorClass: 'text-primary' },
-      { id: 'evt_3', name: 'Child Marriage', year: 2035, amount: 5000000, category: 'celebration', colorClass: 'text-[#ba1a1a]' },
-      { id: 'evt_4', name: 'Home Renovation', year: 2038, amount: 1200000, category: 'format_paint', colorClass: 'text-[#725c00]' }
-    ]);
+    const saved = DB.getObj('life_events', null);
+    if (Array.isArray(saved)) return saved;
+    return [];
   });
+
+  // Synchronize with database changes across tabs
+  useEffect(() => {
+    const handleSync = () => {
+      setTick(t => t + 1);
+      const savedInc = DB.getObj('income_sources', null);
+      if (Array.isArray(savedInc)) setIncomeSources(savedInc);
+      const savedExp = DB.getObj('expense_categories', null);
+      if (Array.isArray(savedExp)) setExpenseCategories(savedExp);
+      const savedEvt = DB.getObj('life_events', null);
+      if (Array.isArray(savedEvt)) setLifeEvents(savedEvt);
+    };
+
+    window.addEventListener('mycfo:assets-updated', handleSync);
+    window.addEventListener('mycfo:insurance-updated', handleSync);
+    window.addEventListener('mycfo:retirement-updated', handleSync);
+    window.addEventListener('mycfo:commodities-updated', handleSync);
+    window.addEventListener('mycfo:snapshots-updated', handleSync);
+
+    return () => {
+      window.removeEventListener('mycfo:assets-updated', handleSync);
+      window.removeEventListener('mycfo:insurance-updated', handleSync);
+      window.removeEventListener('mycfo:retirement-updated', handleSync);
+      window.removeEventListener('mycfo:commodities-updated', handleSync);
+      window.removeEventListener('mycfo:snapshots-updated', handleSync);
+    };
+  }, []);
 
   // Modals & Drawers State
   const [activeModal, setActiveModal] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
+  const [showExpenseGapPopup, setShowExpenseGapPopup] = useState(false);
 
   // Form States (String based for smooth input handling)
   const [formAssumption, setFormAssumption] = useState({
-    currentAge: '35',
+    currentAge: String(defaultUserAge),
     retirementAge: '58',
     targetAge: '95',
     preRetirementRate: '11',
@@ -78,7 +304,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     safeWithdrawalRate: '4',
     recommendedSavingsRate: '20'
   });
-  const [formIncome, setFormIncome] = useState({ name: '', amount: '', owner: owners[0]?.name || 'Chinmaya M' });
+  const [formIncome, setFormIncome] = useState({ name: '', amount: '', owner: primaryOwner?.name || 'Primary Member' });
   const [formExpense, setFormExpense] = useState({ name: '', monthlyAmount: '' });
   const [formEvent, setFormEvent] = useState({ name: '', year: '', amount: '', category: 'school' });
 
@@ -86,7 +312,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   useEffect(() => {
     if (activeModal === 'assumptions') {
       setFormAssumption({
-        currentAge: String(assumptions.currentAge ?? 35),
+        currentAge: String(assumptions.currentAge ?? defaultUserAge),
         retirementAge: String(assumptions.retirementAge ?? 58),
         targetAge: String(assumptions.targetAge ?? 95),
         preRetirementRate: String(Math.round((assumptions.preRetirementRate ?? 0.11) * 1000) / 10),
@@ -97,51 +323,90 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         recommendedSavingsRate: String(Math.round((assumptions.recommendedSavingsRate ?? 0.20) * 1000) / 10),
       });
     }
-  }, [assumptions, activeModal]);
+  }, [assumptions, activeModal, defaultUserAge]);
 
   // 5. Live Portfolio Integrations directly from DB
   const liveCorpusData = useMemo(() => {
     return calculateCurrentCorpus(DB.get.bind(DB));
-  }, []);
+  }, [tick]);
+
+  // Active Insurance Policies & Premium Outflows (Auto-synced from Insurance Page)
+  const activeInsurancePolicies = useMemo(() => {
+    return (DB.get('insurance') || []).filter(p => {
+      const st = (p.status || '').toLowerCase();
+      return st !== 'inactive' && st !== 'lapsed' && st !== 'expired';
+    });
+  }, [tick]);
+
+  const liveInsuranceAnnualPremium = useMemo(() => {
+    return activeInsurancePolicies.reduce((sum, p) => {
+      const prem = Number(p.premium ?? p.premium_amount ?? p.annualPremium ?? p.annual_premium ?? p.premiumAmount ?? 0);
+      return sum + prem;
+    }, 0);
+  }, [activeInsurancePolicies]);
+
+  const liveInsuranceMonthlyPremium = useMemo(() => {
+    return Math.round(liveInsuranceAnnualPremium / 12);
+  }, [liveInsuranceAnnualPremium]);
+
+  const customExpenseCategories = useMemo(() => {
+    return expenseCategories.filter(c => c.id !== 'exp_insurance' && !String(c.name || '').toLowerCase().includes('insurance'));
+  }, [expenseCategories]);
 
   const totalAnnualIncome = useMemo(() => {
     return incomeSources.reduce((sum, r) => sum + Number(r.amount || 0), 0);
   }, [incomeSources]);
 
   const totalAnnualExpenses = useMemo(() => {
-    return expenseCategories.reduce((sum, r) => sum + (Number(r.monthlyAmount || 0) * 12), 0);
-  }, [expenseCategories]);
+    const manualTotal = customExpenseCategories.reduce((sum, r) => sum + (Number(r.monthlyAmount || 0) * 12), 0);
+    return manualTotal + liveInsuranceAnnualPremium;
+  }, [customExpenseCategories, liveInsuranceAnnualPremium]);
+
+  const totalLifeEventCost = useMemo(() => {
+    return lifeEvents.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  }, [lifeEvents]);
+
+  // One-time Expense Gap Popup on entering Retirement page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hasShown = sessionStorage.getItem('mycfo_seen_expense_gap_popup');
+    if (!hasShown && totalAnnualExpenses > 0 && (liveInsuranceAnnualPremium / totalAnnualExpenses) > 0.5) {
+      setShowExpenseGapPopup(true);
+      sessionStorage.setItem('mycfo_seen_expense_gap_popup', 'true');
+    }
+  }, [totalAnnualExpenses, liveInsuranceAnnualPremium]);
 
   // 6. Comprehensive Standardized Calculations Engine
   const calculations = useMemo(() => {
-    const currentAge = Number(assumptions.currentAge) || 35;
+    const currentAge = Number(assumptions.currentAge) || defaultUserAge;
     const retirementAge = Number(assumptions.retirementAge) || 58;
     const targetAge = Number(assumptions.targetAge) || 95;
-    const preRate = Number(assumptions.preRetirementRate) || 0.11;
-    const postRate = Number(assumptions.postRetirementRate) || 0.07;
     const infRate = Number(assumptions.inflationRate) || 0.06;
+    const healthInfRate = Number(assumptions.healthcareInflationRate) || 0.08;
     const swr = Number(assumptions.safeWithdrawalRate) || 0.04;
 
-    const monthlyIncome = totalAnnualIncome > 0 ? totalAnnualIncome / 12 : 150000;
-    const monthlyExpenses = totalAnnualExpenses > 0 ? totalAnnualExpenses / 12 : 65000;
+    const monthlyIncome = totalAnnualIncome > 0 ? totalAnnualIncome / 12 : 0;
+    const monthlyExpenses = totalAnnualExpenses > 0 ? totalAnnualExpenses / 12 : 0;
     const monthlySavingsRate = Math.max(0, monthlyIncome - monthlyExpenses);
+    const annualSavingsToday = monthlySavingsRate * 12;
 
     const currentCorpus = liveCorpusData.totalCorpus;
     const yearsToRetirement = Math.max(0, retirementAge - currentAge);
     const monthlyExpenseAtRetirement = calculateInflationAdjustedExpenses(monthlyExpenses, infRate, yearsToRetirement);
 
-    // Full yearly trajectory simulation accounting for life event deductions
-    const trajectory = calculateRetirementTrajectory({
+    // STEP 3: Project year-by-year using independent asset-class growth, rate switching, & proportional multi-bucket drawdown
+    const trajectory = projectPortfolioYearByYear({
+      buckets: liveCorpusData.buckets,
+      annualContributionToday: annualSavingsToday,
+      annualExpenseToday: totalAnnualExpenses,
+      inflationRate: infRate,
+      healthcareInflationRate: healthInfRate,
       currentAge,
       retirementAge,
       targetAge,
-      currentCorpus,
-      monthlySavings: monthlySavingsRate,
-      preRate,
-      postRate,
-      infRate,
-      monthlyExpenseAtRetirement,
-      lifeEvents
+      lifeEvents,
+      preRetirementRate: assumptions.preRetirementRate || 0.11,
+      postRetirementRate: assumptions.postRetirementRate || 0.07
     });
 
     const retirementPoint = trajectory.find(p => p.age === retirementAge) || trajectory[trajectory.length - 1];
@@ -152,53 +417,50 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
     const { monthlyIncome: monthlyIncomeAtRetirement } = calculateSafeWithdrawalIncome(corpusAtRetirement, swr);
 
+    // STEP 7: Inflation-adjusted equivalent in today's purchasing power
+    const realMonthlyIncomeAtRetirement = Math.round(monthlyIncomeAtRetirement / Math.pow(1 + infRate, yearsToRetirement));
+
     const yearsInRetirement = Math.max(1, targetAge - retirementAge);
-    const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, postRate, infRate, yearsInRetirement);
+    const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, assumptions.postRetirementRate || 0.07, infRate, yearsInRetirement);
     const fundingRatio = requiredCorpus > 0 ? corpusAtRetirement / requiredCorpus : 1.0;
 
-    // Monte Carlo Simulation (Section 6)
+    // Monte Carlo Simulation (Calls bucket-based engine per iteration)
     const successProbability = calculateSuccessProbability({
       currentAge,
       targetAge,
       retirementAge,
       currentCorpus,
-      monthlyContribution: monthlySavingsRate,
-      preRetirementRate: preRate,
-      postRetirementRate: postRate,
-      monthlyExpenseAtRetirement,
+      buckets: liveCorpusData.buckets,
+      annualContributionToday: annualSavingsToday,
+      annualExpenseToday: totalAnnualExpenses,
       inflationRate: infRate,
-      lifeEvents
+      healthcareInflationRate: healthInfRate,
+      lifeEvents,
+      preRetirementRate: assumptions.preRetirementRate || 0.11,
+      postRetirementRate: assumptions.postRetirementRate || 0.07
     }, 500);
 
     // Insurance Score Integration
     const insCoverage = calculateInsuranceCoverage(DB.get.bind(DB));
     const insuranceScore = insCoverage?.score || 80;
 
-    // Standardized 8-Pillar Health Score (Section 3: 100 points maximum)
+    // Standardized 8-Pillar Health Score
     const healthScoreResult = calculateRetirementHealthScore({
       monthlySavings: monthlySavingsRate,
       monthlyIncome,
       monthlyExpenses,
       liquidCash: liveCorpusData.liquidCash,
       totalAssets: liveCorpusData.totalCorpus,
-      totalLiabilities: (DB.get('loans') || []).reduce((s, l) => s + Number(l.outstanding || 0), 0),
+      totalLiabilities: (DB.get('loans') || []).reduce((s, l) => s + Number(l.current_outstanding ?? l.outstanding ?? 0), 0),
       corpusAtRetirement,
       requiredCorpus,
       insuranceScore,
-      lifeEventsCount: lifeEvents.length,
       financialAssets: liveCorpusData.financialAssets,
       realEstate: liveCorpusData.realEstate
     });
 
-    // Milestone Ages for Visual Points along the Timeline Chart
-    const keyMilestones = Array.from(new Set([
-      currentAge,
-      Math.min(currentAge + 5, retirementAge - 3),
-      Math.min(currentAge + 10, retirementAge),
-      retirementAge,
-      Math.min(retirementAge + 10, targetAge - 5),
-      targetAge
-    ])).sort((a, b) => a - b);
+    // STEP 4: Build wealth journey milestones evenly
+    const keyMilestones = buildWealthJourneyMilestones(currentAge, retirementAge, targetAge);
 
     const wealthJourneyPoints = keyMilestones.map(age => {
       const match = trajectory.find(p => p.age === age) || trajectory[0];
@@ -257,6 +519,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       corpusAtRetirement,
       corpusAtAge95,
       monthlyIncomeAtRetirement,
+      realMonthlyIncomeAtRetirement,
       successProbability,
       fundingRatio,
       requiredCorpus,
@@ -324,13 +587,26 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
     }
-    setFormIncome({ name: '', amount: '', owner: owners[0]?.name || 'Chinmaya M' });
+    setFormIncome({ name: '', amount: '', owner: primaryOwner?.name || 'Primary Member' });
     setEditingItem(null);
     setActiveModal(null);
     if (showToast) showToast("Income sources updated successfully", "success");
   };
 
+  const handleStartEditIncome = (inc) => {
+    setEditingItem(inc);
+    setFormIncome({ name: inc.name, amount: String(inc.amount), owner: inc.owner || primaryOwner?.name || 'Primary Member' });
+  };
+
+  const handleCancelEditIncome = () => {
+    setEditingItem(null);
+    setFormIncome({ name: '', amount: '', owner: primaryOwner?.name || 'Primary Member' });
+  };
+
   const handleDeleteIncome = (id) => {
+    if (editingItem && editingItem.id === id) {
+      handleCancelEditIncome();
+    }
     const updated = incomeSources.filter(item => item.id !== id);
     DB.setObj('income_sources', updated);
     setIncomeSources(updated);
@@ -361,7 +637,20 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     if (showToast) showToast("Expenses updated successfully", "success");
   };
 
+  const handleStartEditExpense = (exp) => {
+    setEditingItem(exp);
+    setFormExpense({ name: exp.name, monthlyAmount: String(exp.monthlyAmount) });
+  };
+
+  const handleCancelEditExpense = () => {
+    setEditingItem(null);
+    setFormExpense({ name: '', monthlyAmount: '' });
+  };
+
   const handleDeleteExpense = (id) => {
+    if (editingItem && editingItem.id === id) {
+      handleCancelEditExpense();
+    }
     const updated = expenseCategories.filter(item => item.id !== id);
     DB.setObj('expense_categories', updated);
     setExpenseCategories(updated);
@@ -392,7 +681,20 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     if (showToast) showToast("Life event updated and deducted from retirement model", "success");
   };
 
+  const handleStartEditLifeEvent = (evt) => {
+    setEditingItem(evt);
+    setFormEvent({ name: evt.name, year: String(evt.year), amount: String(evt.amount), category: evt.category || 'school' });
+  };
+
+  const handleCancelEditLifeEvent = () => {
+    setEditingItem(null);
+    setFormEvent({ name: '', year: '', amount: '', category: 'school' });
+  };
+
   const handleDeleteLifeEvent = (id) => {
+    if (editingItem && editingItem.id === id) {
+      handleCancelEditLifeEvent();
+    }
     const updated = lifeEvents.filter(item => item.id !== id);
     DB.setObj('life_events', updated);
     setLifeEvents(updated);
@@ -409,7 +711,15 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         {/* ─── Page Header ──────────────────────────────────────────────────────── */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Retirement Intelligence</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Retirement Intelligence</h1>
+              <RetirementInfoTooltip
+                title="Retirement Intelligence Engine"
+                content="Live multi-bucket actuarial simulation modeling pre-retirement wealth accumulation and post-retirement longevity drawdown."
+                formula="Multi-Asset Class Growth (Equity 12%, Debt 7%, Gold 8%, Real Estate 7%, Retirals 8%) + Proportional Drawdown"
+                position="bottom-left"
+              />
+            </div>
             <p className="text-sm text-[#404944] mt-1">
               Live AI CFO planning engine — track growth trajectories, drawdown sustainability, life events, and health score.
             </p>
@@ -443,7 +753,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between relative overflow-hidden h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">RETIREMENT HEALTH</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Standardized 8-pillar composite score: Savings (20), Emergency (10), Insurance (15), Debt (10), Corpus (20), Diversification (10), Liquidity (5), Goal Funding (10)">info</span>
+              <RetirementInfoTooltip
+                title="8-Pillar Retirement Health Score"
+                content="Comprehensive composite score rating your retirement preparedness and financial independence readiness out of 100."
+                formula="Score = Savings (20) + Emergency (10) + Insurance (15) + Debt (10) + Corpus (20) + Diversification (10) + Liquidity (5) + Goal Funding (10)"
+                position="bottom-left"
+              />
             </div>
             <div>
               <div className="flex items-baseline gap-1">
@@ -466,7 +781,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">CORPUS AT AGE {assumptions.targetAge}</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Projected net worth at target life expectancy age">info</span>
+              <RetirementInfoTooltip
+                title={`Corpus at Age ${assumptions.targetAge}`}
+                content="Projected remaining wealth at target life expectancy age, compounding remaining assets post-retirement after deducting annual living expenses and life events."
+                formula="Yearly Bucket Growth (7%) - Inflation-Adjusted Expenses - Life Goals"
+                position="bottom-left"
+              />
             </div>
             <div>
               <div className="text-2xl font-extrabold text-[#002d1f] truncate">{formatINR(calculations.corpusAtAge95, true)}</div>
@@ -475,14 +795,23 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           </div>
 
           {/* KPI 3: Monthly Income at Retirement */}
-          <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
+          <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between min-h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">MONTHLY INCOME AT RETIREMENT</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Sustainable monthly inflation-adjusted withdrawal capacity via 4% SWR">info</span>
+              <RetirementInfoTooltip
+                title="Sustainable Monthly Withdrawal"
+                content="The safe monthly income your accumulated nest egg can provide in retirement without risking premature depletion over a 35+ year span."
+                formula="Monthly Withdrawal = (Corpus at Retirement × 4% SWR) / 12"
+                details={`Equivalent to ₹${formatINR(calculations.realMonthlyIncomeAtRetirement)}/mo in today's purchasing power (adjusted for inflation).`}
+                position="bottom-left"
+              />
             </div>
             <div>
               <div className="text-2xl font-extrabold text-[#002d1f] truncate">{formatINR(calculations.monthlyIncomeAtRetirement, true)}</div>
-              <p className="text-xs text-[#404944] mt-1">At age {assumptions.retirementAge} (4% SWR)</p>
+              <p className="text-xs text-[#404944] mt-1">At age {assumptions.retirementAge} ({Math.round(assumptions.safeWithdrawalRate * 100)}% SWR)</p>
+              <p className="text-[11px] font-semibold text-[#1b6b51] mt-0.5">
+                ≈ {formatINR(calculations.realMonthlyIncomeAtRetirement, true)} in today's purchasing power
+              </p>
             </div>
           </div>
 
@@ -490,7 +819,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between relative h-[135px]">
             <div className="flex justify-between items-start">
               <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">SUCCESS PROBABILITY</span>
-              <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Monte Carlo simulation success rate across market iterations">info</span>
+              <RetirementInfoTooltip
+                title="Monte Carlo Confidence Level"
+                content="Probability that your portfolio survives through life expectancy across 500 stochastic market volatility and sequence-of-returns simulations."
+                formula="Score = (Successful Runs with Positive Terminal Corpus / 500) × 100%"
+                position="bottom-right"
+              />
             </div>
             <div className="flex justify-between items-end">
               <div>
@@ -515,9 +849,16 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           
           {/* Left Column: AI CFO Advisor (3 cols) */}
           <div className="col-span-1 lg:col-span-3 bg-[#004532] text-[#b3efd4] rounded-xl p-6 shadow-sm flex flex-col h-[400px]">
-            <div className="flex items-center gap-2 mb-5">
-              <span className="material-symbols-outlined text-[20px] text-white">psychology</span>
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">AI CFO ADVISOR</h3>
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-white">psychology</span>
+                <h3 className="text-xs font-bold text-white uppercase tracking-wider">AI CFO ADVISOR</h3>
+              </div>
+              <RetirementInfoTooltip
+                title="AI CFO Advisor Intelligence"
+                content="Automated rule-based diagnostic engine continuously analyzing asset allocation, savings discipline, real estate exposure, and portfolio longevity."
+                position="bottom-left"
+              />
             </div>
             <ul className="space-y-3.5 flex-1 overflow-y-auto pr-1 text-sm custom-scroll">
               {calculations.insights.map((bullet, idx) => (
@@ -532,13 +873,23 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           {/* Center Column: Wealth Journey Projected (6 cols - Dynamic Mathematical SVG) */}
           <div className="col-span-1 lg:col-span-6 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col justify-between">
             <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
-                <span className="material-symbols-outlined text-[16px] text-[#404944] cursor-help" title="Exact mathematical trajectory: Accumulation phase with monthly compounding and life events, followed by inflation-adjusted drawdown phase">info</span>
+                <RetirementInfoTooltip
+                  title="Multi-Bucket Wealth Journey Model"
+                  content="Exact year-by-year trajectory. Pre-retirement accumulates savings into asset buckets (Equity 12%, Debt 7%, Gold 8%, Real Estate 7%, Retirals 8%). Post-retirement subtracts inflated living expenses proportionally across all active buckets."
+                  formula="Accumulation: Corpus × (1 + r) + Contribution - LifeEvents | Drawdown: Bucket[k] × (1 + r[k]) - NetExpense × (Bucket[k] / Total)"
+                  position="bottom-left"
+                />
               </div>
-              <span className="text-[10px] font-bold text-[#1b6b51] bg-[#1b6b51]/10 px-2 py-0.5 rounded">
-                Peak: {formatINR(calculations.corpusAtRetirement, true)} (Age {assumptions.retirementAge})
-              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold text-[#1b6b51] bg-[#1b6b51]/10 px-2 py-0.5 rounded">
+                  Peak: {formatINR(calculations.corpusAtRetirement, true)} (Age {assumptions.retirementAge})
+                </span>
+                <span className="text-[10px] font-bold text-[#002d1f] bg-[#e1f0da] px-2 py-0.5 rounded border border-[#1b6b51]/20">
+                  Target Required: {formatINR(calculations.requiredCorpus, true)}
+                </span>
+              </div>
             </div>
 
             <div className="flex-1 relative w-full border-b border-l border-[#bfc9c2]/40 pl-2 pb-6 pt-4">
@@ -603,48 +954,100 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           {/* Right Column: Upcoming Major Events (3 cols) */}
           <div className="col-span-1 lg:col-span-3 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col justify-between">
             <div>
-              <div className="flex items-center gap-2 mb-4">
-                <span className="material-symbols-outlined text-[20px] text-[#002d1f]">calendar_month</span>
-                <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">UPCOMING MAJOR EVENTS</h3>
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[20px] text-[#002d1f]">calendar_month</span>
+                  <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">UPCOMING MAJOR EVENTS</h3>
+                </div>
+                <RetirementInfoTooltip
+                  title="Planned Life Milestones"
+                  content="Lump-sum capital requirements (higher education, weddings, property purchases) deducted from your portfolio in their respective target years."
+                  position="bottom-right"
+                />
               </div>
 
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="text-[#404944] text-[10px] font-bold uppercase tracking-wider border-b border-[#bfc9c2]/30">
-                    <th className="pb-2">YEAR</th>
-                    <th className="pb-2">EVENT</th>
-                    <th className="pb-2 text-right">AMOUNT</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#bfc9c2]/20 text-xs">
-                  {lifeEvents.slice(0, 4).map((evt) => (
-                    <tr key={evt.id}>
-                      <td className="py-2.5 font-bold text-[#002d1f]">
-                        {evt.year}
-                      </td>
-                      <td className="py-2.5 flex items-center gap-1.5 font-medium truncate">
-                        <span className={`material-symbols-outlined text-[15px] ${evt.colorClass || 'text-[#1b6b51]'}`}>
-                          {evt.category || 'school'}
-                        </span>
-                        <span className="truncate">{evt.name}</span>
-                      </td>
-                      <td className="py-2.5 text-right font-bold text-[#191c1a]">
-                        {formatINR(evt.amount, true)}
-                      </td>
+              {lifeEvents.length > 0 ? (
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="text-[#404944] text-[10px] font-bold uppercase tracking-wider border-b border-[#bfc9c2]/30">
+                      <th className="pb-2">YEAR</th>
+                      <th className="pb-2">EVENT</th>
+                      <th className="pb-2 text-right">AMOUNT</th>
+                      <th className="pb-2 text-right w-10">ACTION</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#bfc9c2]/20 text-xs">
+                    {lifeEvents.slice(0, 4).map((evt) => (
+                      <tr key={evt.id} className="hover:bg-[#f8faf6] group">
+                        <td className="py-2.5 font-bold text-[#002d1f] align-middle">
+                          {evt.year}
+                        </td>
+                        <td className="py-2.5 align-middle">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-[#e1f0da] flex items-center justify-center text-[#1b6b51] shrink-0">
+                              <span className="material-symbols-outlined text-[16px] leading-none select-none">
+                                {getLifeEventIcon(evt.category, evt.name || evt.eventName)}
+                              </span>
+                            </div>
+                            <span className="font-bold text-xs text-[#191c1a] block truncate">
+                              {toTitleCase(evt.name || evt.eventName || 'Life Event')}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-right font-bold text-[#191c1a] align-middle">
+                          {formatINR(evt.amount, true)}
+                        </td>
+                        <td className="py-2.5 text-right align-middle">
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              handleStartEditLifeEvent(evt);
+                              setActiveModal('life_events');
+                            }}
+                            className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none"
+                            title="Edit Event"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">edit</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="py-8 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-4">
+                  <span className="material-symbols-outlined text-2xl text-[#727974] mb-1">event_available</span>
+                  <div className="text-xs font-bold text-[#191c1a]">No Major Life Events Added</div>
+                  <div className="text-[11px] text-[#404944] mt-0.5">Plan upcoming milestones like education, vehicle purchase, or home upgrades.</div>
+                </div>
+              )}
             </div>
 
-            <button 
-              type="button"
-              onClick={() => setActiveModal('life_events')}
-              className="w-full mt-4 py-2 text-[#002d1f] font-bold text-xs border border-[#bfc9c2]/50 rounded-lg flex items-center justify-center gap-1 hover:bg-[#f2f4f1] transition-colors cursor-pointer"
-            >
-              Manage Life Events ({lifeEvents.length})
-              <span className="material-symbols-outlined text-[16px]">chevron_right</span>
-            </button>
+            <div className="flex gap-2 mt-4">
+              <button 
+                type="button"
+                onClick={() => {
+                  handleCancelEditLifeEvent();
+                  setActiveModal('life_events');
+                }}
+                className="flex-1 py-2 text-[#002d1f] font-bold text-xs border border-[#bfc9c2]/50 rounded-lg flex items-center justify-center gap-1 hover:bg-[#f2f4f1] transition-colors cursor-pointer"
+              >
+                Manage Life Events ({lifeEvents.length})
+                <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+              </button>
+              <button 
+                type="button"
+                onClick={() => {
+                  handleCancelEditLifeEvent();
+                  setActiveModal('life_events');
+                }}
+                className="px-3 py-2 bg-[#1b6b51] text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1 hover:bg-[#14533e] transition-colors cursor-pointer"
+                title="Add New Life Event"
+              >
+                <span className="material-symbols-outlined text-[15px]">add</span>
+                Add Event
+              </button>
+            </div>
           </div>
 
         </div>
@@ -675,70 +1078,146 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 {/* Sub-card 1: Earnings */}
                 <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">payments</span>
-                      <span className="text-xs font-bold text-[#191c1a]">1. Earnings</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">payments</span>
+                        <span className="text-xs font-bold text-[#191c1a]">1. Earnings</span>
+                      </div>
+                      <RetirementInfoTooltip
+                        title="Annual Salary & Incomes"
+                        content="Active annual incomes recorded across all registered family members that feed into your monthly savings surplus."
+                        position="top-right"
+                      />
                     </div>
-                    <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(totalAnnualIncome, true)}</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">ANNUAL INCOME</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{incomeSources.length} SOURCES</div>
+                    {totalAnnualIncome > 0 && incomeSources.length > 0 ? (
+                      <>
+                        <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(totalAnnualIncome, true)}</div>
+                        <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">ANNUAL INCOME</div>
+                        <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{incomeSources.length} {incomeSources.length === 1 ? 'SOURCE' : 'SOURCES'}</div>
+                      </>
+                    ) : (
+                      <div className="mb-3">
+                        <p className="text-xs text-[#5c6460] font-medium leading-tight m-0">No income sources added yet — Add your first source</p>
+                        <div className="text-[10px] font-bold text-[#1b6b51] uppercase tracking-wider mt-2 mb-2 flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[13px]">add_circle</span> Tap Add Source below
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => setActiveModal('earnings')}
-                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
-                  >
-                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        handleCancelEditIncome();
+                        setActiveModal('earnings');
+                      }}
+                      className="flex-1 py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                    >
+                      {incomeSources.length > 0 ? 'View' : 'Add Source'} <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (incomeSources.length > 0) {
+                          handleStartEditIncome(incomeSources[0]);
+                        } else {
+                          handleCancelEditIncome();
+                        }
+                        setActiveModal('earnings');
+                      }}
+                      className="px-2 py-1.5 text-[#1b6b51] hover:text-[#002d1f] text-xs font-bold bg-[#e1f0da] hover:bg-[#1b6b51] hover:text-white rounded border border-[#1b6b51]/30 transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                      title="Edit Income Sources"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">edit</span>
+                      Edit
+                    </button>
+                  </div>
                 </div>
 
                 {/* Sub-card 2: Financial Assets */}
                 <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="material-symbols-outlined text-[16px] text-[#002d1f]">pie_chart</span>
-                      <span className="text-xs font-bold text-[#191c1a]">2. Financial Assets</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-[#002d1f]">pie_chart</span>
+                        <span className="text-xs font-bold text-[#191c1a]">2. Financial Assets</span>
+                      </div>
+                      <RetirementInfoTooltip
+                        title="Liquid Financial Portfolio"
+                        content="Live market valuation of all liquid holdings: Mutual Funds, Equities, Retirals (EPF/NPS/PPF), FDs, Bonds, and Commodities synced from your database."
+                        position="top-right"
+                      />
                     </div>
                     <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(liveCorpusData.financialAssets, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL VALUE</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">8 ASSET TYPES</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{liveCorpusData.activeAssetTypesCount || 0} ACTIVE TYPES</div>
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      if (onNavigateToTab) {
-                        onNavigateToTab('assets');
-                      }
-                      if (onNavigateToSection) {
-                        onNavigateToSection('assets');
-                      }
-                    }}
-                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
-                  >
-                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (onNavigateToTab) onNavigateToTab('assets');
+                        if (onNavigateToSection) onNavigateToSection('assets');
+                      }}
+                      className="flex-1 py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                    >
+                      View <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (onNavigateToTab) onNavigateToTab('assets');
+                        if (onNavigateToSection) onNavigateToSection('assets');
+                      }}
+                      className="px-2 py-1.5 text-[#1b6b51] hover:text-[#002d1f] text-xs font-bold bg-[#e1f0da] hover:bg-[#1b6b51] hover:text-white rounded border border-[#1b6b51]/30 transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                      title="Manage Financial Assets"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">edit</span>
+                      Edit
+                    </button>
+                  </div>
                 </div>
 
                 {/* Sub-card 3: Real Estate */}
                 <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="material-symbols-outlined text-[16px] text-[#725c00]">home</span>
-                      <span className="text-xs font-bold text-[#191c1a]">3. Real Estate</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-[#725c00]">home</span>
+                        <span className="text-xs font-bold text-[#191c1a]">3. Real Estate</span>
+                      </div>
+                      <RetirementInfoTooltip
+                        title="Real Estate Equity"
+                        content="Current estimated valuation of physical and commercial real estate properties tracked in your portfolio database."
+                        position="top-right"
+                      />
                     </div>
                     <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(liveCorpusData.realEstate, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL VALUE</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{(DB.get('property') || []).length} PROPERTIES</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{(DB.get('property') || []).length} {((DB.get('property') || []).length === 1) ? 'PROPERTY' : 'PROPERTIES'}</div>
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      if (onNavigateToSection) onNavigateToSection('property');
-                    }}
-                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
-                  >
-                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (onNavigateToSection) onNavigateToSection('property');
+                      }}
+                      className="flex-1 py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                    >
+                      View <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (onNavigateToSection) onNavigateToSection('property');
+                      }}
+                      className="px-2 py-1.5 text-[#725c00] hover:text-[#544300] text-xs font-bold bg-amber-50 hover:bg-[#725c00] hover:text-white rounded border border-[#725c00]/30 transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                      title="Manage Real Estate Properties"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">edit</span>
+                      Edit
+                    </button>
+                  </div>
                 </div>
 
               </div>
@@ -761,41 +1240,100 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 {/* Sub-card 4: Annual Expenses */}
                 <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="material-symbols-outlined text-[16px] text-[#725c00]">shopping_cart</span>
-                      <span className="text-xs font-bold text-[#191c1a]">4. Annual Expenses</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-[#725c00]">shopping_cart</span>
+                        <span className="text-xs font-bold text-[#191c1a]">4. Annual Expenses</span>
+                      </div>
+                      <RetirementInfoTooltip
+                        title="Tracked Annual Outflows"
+                        content="Total annual spending combining active insurance policy premiums with custom household living costs (rent, utilities, groceries)."
+                        position="top-right"
+                      />
                     </div>
                     <div className="text-base font-extrabold text-[#002d1f] mb-0.5 truncate">{formatINR(totalAnnualExpenses, true)}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">TOTAL (TODAY)</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{expenseCategories.length} CATEGORIES</div>
+                    <div className="text-[10px] font-bold text-[#1b6b51] uppercase tracking-wider mb-2 flex items-center gap-1 truncate" title={`${activeInsurancePolicies.length} Insurance Policies + ${customExpenseCategories.length} Custom Categories`}>
+                      <span className="material-symbols-outlined text-[13px]">verified_user</span>
+                      {activeInsurancePolicies.length} Ins. + {customExpenseCategories.length} Custom
+                    </div>
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => setActiveModal('expenses')}
-                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
-                  >
-                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        handleCancelEditExpense();
+                        setActiveModal('expenses');
+                      }}
+                      className="flex-1 py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                    >
+                      View <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (customExpenseCategories.length > 0) {
+                          handleStartEditExpense(customExpenseCategories[0]);
+                        } else {
+                          handleCancelEditExpense();
+                        }
+                        setActiveModal('expenses');
+                      }}
+                      className="px-2 py-1.5 text-[#725c00] hover:text-[#544300] text-xs font-bold bg-amber-50 hover:bg-[#725c00] hover:text-white rounded border border-[#725c00]/30 transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                      title="Edit Expenses"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">edit</span>
+                      Edit
+                    </button>
+                  </div>
                 </div>
 
                 {/* Sub-card 5: Life Events */}
                 <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="material-symbols-outlined text-[16px] text-[#ba1a1a]">flag</span>
-                      <span className="text-xs font-bold text-[#191c1a]">5. Life Events</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-[#ba1a1a]">flag</span>
+                        <span className="text-xs font-bold text-[#191c1a]">5. Life Events</span>
+                      </div>
+                      <RetirementInfoTooltip
+                        title="Future Capital Commitments"
+                        content="Total committed capital across all planned life milestone events prior to and during retirement."
+                        position="top-right"
+                      />
                     </div>
                     <div className="text-base font-extrabold text-[#002d1f] mb-0.5">{lifeEvents.length} Goals</div>
-                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">FUNDED CAPACITY</div>
+                    <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-0.5">{totalLifeEventCost > 0 ? `${formatINR(totalLifeEventCost, true)} TOTAL` : 'NO EVENTS'}</div>
                     <div className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">{lifeEvents.length} PLANNED</div>
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => setActiveModal('life_events')}
-                    className="w-full py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
-                  >
-                    View Details <span className="material-symbols-outlined text-[14px]">chevron_right</span>
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        handleCancelEditLifeEvent();
+                        setActiveModal('life_events');
+                      }}
+                      className="flex-1 py-1.5 text-[#002d1f] text-xs font-bold border border-[#bfc9c2]/40 rounded hover:bg-[#ecefeb] transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                    >
+                      View <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        if (lifeEvents.length > 0) {
+                          handleStartEditLifeEvent(lifeEvents[0]);
+                        } else {
+                          handleCancelEditLifeEvent();
+                        }
+                        setActiveModal('life_events');
+                      }}
+                      className="px-2 py-1.5 text-[#ba1a1a] hover:text-red-800 text-xs font-bold bg-rose-50 hover:bg-[#ba1a1a] hover:text-white rounded border border-[#ba1a1a]/30 transition-colors flex items-center justify-center gap-0.5 cursor-pointer"
+                      title="Edit Life Events"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">edit</span>
+                      Edit
+                    </button>
+                  </div>
                 </div>
 
               </div>
@@ -815,14 +1353,22 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
               <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#bfc9c2]/30 h-full flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center gap-1.5 mb-2">
-                    <span className="material-symbols-outlined text-[16px] text-[#002d1f]">tune</span>
-                    <span className="text-xs font-bold text-[#191c1a]">6. Assumptions</span>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] text-[#002d1f]">tune</span>
+                      <span className="text-xs font-bold text-[#191c1a]">6. Assumptions</span>
+                    </div>
+                    <RetirementInfoTooltip
+                      title="Actuarial & Return Assumptions"
+                      content="Configurable rates driving the planning engine: Pre-Retirement (11%), Post-Retirement (7%), CPI Inflation (6%), Medical Inflation (8%), and Safe Withdrawal Rate (4%)."
+                      position="top-right"
+                    />
                   </div>
                   <div className="text-sm font-black text-[#002d1f] mb-1">
                     Ret. Age: {assumptions.retirementAge} • Life Exp: {assumptions.targetAge}
                   </div>
                   <div className="space-y-1 text-[11px] text-[#404944] mb-3">
+                    <div>Target Corpus: <strong className="text-[#002d1f] font-black">{formatINR(calculations.requiredCorpus, true)}</strong></div>
                     <div>Returns: <strong>{(assumptions.preRetirementRate * 100).toFixed(1)}% / {(assumptions.postRetirementRate * 100).toFixed(1)}%</strong></div>
                     <div>Inflation: <strong>{(assumptions.inflationRate * 100).toFixed(1)}%</strong> (Med: {((assumptions.healthcareInflationRate || 0.08) * 100).toFixed(1)}%)</div>
                     <div>SWR / Savings: <strong>{(assumptions.safeWithdrawalRate * 100).toFixed(1)}% / {(assumptions.recommendedSavingsRate * 100).toFixed(0)}%</strong></div>
@@ -999,40 +1545,84 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="material-symbols-outlined text-[#1b6b51]">payments</span>
                 Manage Income Sources
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
+              <button 
+                onClick={() => {
+                  handleCancelEditIncome();
+                  setActiveModal(null);
+                }} 
+                className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none"
+              >✕</button>
             </div>
 
-            <div className="space-y-3 max-h-[220px] overflow-y-auto mb-4 pr-1">
-              {incomeSources.map(inc => (
-                <div key={inc.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
-                  <div>
-                    <div className="font-bold text-[#191c1a]">{inc.name}</div>
-                    <div className="text-xs text-[#404944]">{inc.owner}</div>
+            {incomeSources.length > 0 ? (
+              <div className="space-y-3 max-h-[220px] overflow-y-auto mb-4 pr-1">
+                {incomeSources.map(inc => (
+                  <div key={inc.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
+                    editingItem?.id === inc.id 
+                      ? 'bg-[#e1f0da]/50 border-[#1b6b51]' 
+                      : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                  }`}>
+                    <div>
+                      <div className="font-bold text-[#191c1a] flex items-center gap-1.5">
+                        {inc.name}
+                        {editingItem?.id === inc.id && (
+                          <span className="px-1.5 py-0.2 bg-[#1b6b51] text-white text-[9px] font-bold rounded">Editing</span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#404944]">{inc.owner}</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[#002d1f] mr-1">{formatINR(inc.amount, true)} / yr</span>
+                      <button 
+                        type="button"
+                        onClick={() => handleStartEditIncome(inc)}
+                        className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none flex items-center"
+                        title="Edit Income"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => handleDeleteIncome(inc.id)}
+                        className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
+                        title="Delete"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-[#002d1f]">{formatINR(inc.amount, true)} / yr</span>
-                    <button 
-                      type="button"
-                      onClick={() => handleDeleteIncome(inc.id)}
-                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer bg-transparent border-none"
-                      title="Delete"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">delete</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-6 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-4 mb-4">
+                <span className="material-symbols-outlined text-2xl text-[#727974] mb-1">payments</span>
+                <div className="text-xs font-bold text-[#191c1a]">No Income Sources Added</div>
+                <div className="text-[11px] text-[#404944] mt-0.5">Add your annual salary, business earnings, or rental cash flows below.</div>
+              </div>
+            )}
 
             <form onSubmit={handleSaveIncome} className="space-y-3 pt-3 border-t border-[#bfc9c2]/30">
-              <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">Add New Income Source</h4>
+              <div className="flex justify-between items-center">
+                <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">
+                  {editingItem ? 'Edit Income Source' : 'Add New Income Source'}
+                </h4>
+                {editingItem && (
+                  <button 
+                    type="button" 
+                    onClick={handleCancelEditIncome}
+                    className="text-[11px] text-[#ba1a1a] font-bold hover:underline cursor-pointer bg-transparent border-none"
+                  >
+                    ✕ Cancel Edit Mode
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <input 
                   type="text" 
                   placeholder="Source Name (e.g. Salary)"
                   value={formIncome.name}
                   onChange={e => setFormIncome({ ...formIncome, name: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
@@ -1040,58 +1630,198 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   placeholder="Annual Amount (₹)"
                   value={formIncome.amount}
                   onChange={e => setFormIncome({ ...formIncome, amount: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Close</button>
-                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Add Income</button>
+                <button 
+                  type="button" 
+                  onClick={() => {
+                    handleCancelEditIncome();
+                    setActiveModal(null);
+                  }} 
+                  className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+                <button 
+                  type="submit" 
+                  className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">{editingItem ? 'check' : 'add'}</span>
+                  {editingItem ? 'Update Income' : 'Add Income'}
+                </button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* ─── MODAL 3: ANNUAL EXPENSES ─────────────────────────────────────────── */}
+      {/* ─── MODAL 3: ANNUAL EXPENSES & LIVE INSURANCE ─────────────────────────── */}
       {activeModal === 'expenses' && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-xl w-full p-6 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
-              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#725c00]">shopping_cart</span>
-                Manage Expense Categories
-              </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
+              <div>
+                <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#725c00]">shopping_cart</span>
+                  Annual Expenses &amp; Insurance Outflows
+                </h3>
+                <p className="text-xs text-[#404944] mt-0.5">
+                  Total Annual Outflow: <strong className="text-[#002d1f] font-extrabold">{formatINR(totalAnnualExpenses, true)} / yr</strong> ({formatINR(Math.round(totalAnnualExpenses / 12))} / mo)
+                </p>
+              </div>
+              <button 
+                onClick={() => {
+                  handleCancelEditExpense();
+                  setActiveModal(null);
+                }} 
+                className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none"
+              >✕</button>
             </div>
 
-            <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
-              {expenseCategories.map(exp => (
-                <div key={exp.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
-                  <div className="font-bold text-[#191c1a]">{exp.name}</div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-[#002d1f]">{formatINR(exp.monthlyAmount)} / mo</span>
-                    <button 
-                      type="button"
-                      onClick={() => handleDeleteExpense(exp.id)}
-                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer bg-transparent border-none"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">delete</span>
-                    </button>
-                  </div>
+            {/* SECTION A: Live Insurance Portfolio Integration (Auto-synced from Insurance Module) */}
+            <div className="mb-5 p-3.5 bg-[#f1f4f0] rounded-xl border border-[#bfc9c2]/40">
+              <div className="flex justify-between items-center mb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[#1b6b51] text-[18px]">verified_user</span>
+                  <h4 className="text-xs font-bold text-[#002d1f] uppercase tracking-wider">
+                    Live Insurance Portfolio (Auto-synced)
+                  </h4>
                 </div>
-              ))}
+                <span className="px-2 py-0.5 bg-[#e1f0da] text-[#1b6b51] rounded text-[10px] font-bold border border-[#1b6b51]/20">
+                  {formatINR(liveInsuranceAnnualPremium, true)} / yr ({formatINR(liveInsuranceMonthlyPremium)} / mo)
+                </span>
+              </div>
+
+              {activeInsurancePolicies.length > 0 ? (
+                <div className="space-y-2 max-h-[140px] overflow-y-auto pr-1">
+                  {activeInsurancePolicies.map(pol => (
+                    <div key={pol.id} className="flex items-center justify-between p-2 bg-white rounded-lg border border-[#bfc9c2]/30 text-xs">
+                      <div>
+                        <div className="font-bold text-[#191c1a]">{pol.policy_name || pol.policyName || 'Insurance Policy'}</div>
+                        <div className="text-[10px] text-[#404944] flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.2 bg-[#f8faf6] rounded border border-outline-variant/40 font-semibold">{pol.type || pol.policy_type || 'Protection'}</span>
+                          {pol.owner && <span>• {pol.owner}</span>}
+                          {Number(pol.sum_assured || pol.sumAssured || 0) > 0 && (
+                            <span>• Cover: {formatINR(pol.sum_assured || pol.sumAssured, true)}</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-bold text-[#002d1f]">
+                          {formatINR(pol.premium ?? pol.premium_amount ?? pol.annualPremium ?? pol.annual_premium ?? pol.premiumAmount ?? 0, true)} / yr
+                        </div>
+                        <div className="text-[10px] text-[#404944]">
+                          {formatINR(Math.round((pol.premium ?? pol.premium_amount ?? pol.annualPremium ?? pol.annual_premium ?? pol.premiumAmount ?? 0) / 12))} / mo
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-3 text-center bg-white rounded-lg border border-dashed border-[#bfc9c2]/40 text-xs text-[#404944]">
+                  No active policies in Insurance Page. Any policy added in the Insurance page automatically flows into retirement expenses.
+                </div>
+              )}
+
+              <div className="mt-2.5 pt-2 border-t border-[#bfc9c2]/30 flex justify-between items-center">
+                <span className="text-[10px] text-[#404944] italic">
+                  *Premiums update live whenever modified in Insurance
+                </span>
+                <button 
+                  type="button"
+                  onClick={() => {
+                    setActiveModal(null);
+                    if (onNavigateToSection) onNavigateToSection('insurance');
+                  }}
+                  className="text-xs text-[#1b6b51] font-bold flex items-center gap-0.5 hover:underline cursor-pointer bg-transparent border-none p-0"
+                >
+                  Manage in Insurance Page <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                </button>
+              </div>
             </div>
 
+            {/* SECTION B: Custom Living & Household Expense Categories */}
+            <div className="mb-4">
+              <div className="flex justify-between items-center mb-2">
+                <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">
+                  Custom Expense Categories ({customExpenseCategories.length})
+                </h4>
+                <span className="text-[11px] font-bold text-[#002d1f]">
+                  Subtotal: {formatINR(customExpenseCategories.reduce((s, r) => s + (Number(r.monthlyAmount || 0) * 12), 0), true)} / yr
+                </span>
+              </div>
+
+              {customExpenseCategories.length > 0 ? (
+                <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1">
+                  {customExpenseCategories.map(exp => (
+                    <div key={exp.id} className={`flex items-center justify-between p-2.5 rounded-lg border text-sm transition-all ${
+                      editingItem?.id === exp.id 
+                        ? 'bg-amber-50/60 border-[#725c00]' 
+                        : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                    }`}>
+                      <div className="font-bold text-[#191c1a] flex items-center gap-1.5 text-xs">
+                        {exp.name}
+                        {editingItem?.id === exp.id && (
+                          <span className="px-1.5 py-0.2 bg-[#725c00] text-white text-[9px] font-bold rounded">Editing</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#002d1f] text-xs mr-1">{formatINR(exp.monthlyAmount)} / mo</span>
+                        <button 
+                          type="button"
+                          onClick={() => handleStartEditExpense(exp)}
+                          className="text-[#725c00] hover:text-[#544300] p-1 rounded hover:bg-amber-50 cursor-pointer bg-transparent border-none flex items-center"
+                          title="Edit Category"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">edit</span>
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => handleDeleteExpense(exp.id)}
+                          className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
+                          title="Delete"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-4 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-3">
+                  <span className="material-symbols-outlined text-xl text-[#727974] mb-0.5">shopping_cart</span>
+                  <div className="text-xs font-bold text-[#191c1a]">No Custom Expense Categories Added</div>
+                  <div className="text-[10px] text-[#404944] mt-0.5">Add living expenses, rent, utilities, and discretionary spending below.</div>
+                </div>
+              )}
+            </div>
+
+            {/* SECTION C: Add / Update Custom Category Form */}
             <form onSubmit={handleSaveExpense} className="space-y-3 pt-3 border-t border-[#bfc9c2]/30">
-              <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">Add Expense Category</h4>
+              <div className="flex justify-between items-center">
+                <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">
+                  {editingItem ? 'Edit Expense Category' : 'Add Custom Expense Category'}
+                </h4>
+                {editingItem && (
+                  <button 
+                    type="button" 
+                    onClick={handleCancelEditExpense}
+                    className="text-[11px] text-[#ba1a1a] font-bold hover:underline cursor-pointer bg-transparent border-none"
+                  >
+                    ✕ Cancel Edit Mode
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <input 
                   type="text" 
-                  placeholder="Category Name"
+                  placeholder="Category Name (e.g. Living / Rent)"
                   value={formExpense.name}
                   onChange={e => setFormExpense({ ...formExpense, name: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
@@ -1099,13 +1829,28 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   placeholder="Monthly Amount (₹)"
                   value={formExpense.monthlyAmount}
                   onChange={e => setFormExpense({ ...formExpense, monthlyAmount: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Close</button>
-                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Add Category</button>
+                <button 
+                  type="button" 
+                  onClick={() => {
+                    handleCancelEditExpense();
+                    setActiveModal(null);
+                  }} 
+                  className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+                <button 
+                  type="submit" 
+                  className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">{editingItem ? 'check' : 'add'}</span>
+                  {editingItem ? 'Update Category' : 'Add Category'}
+                </button>
               </div>
             </form>
           </div>
@@ -1121,39 +1866,89 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="material-symbols-outlined text-[#ba1a1a]">flag</span>
                 Manage Planned Life Events
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
+              <button 
+                onClick={() => {
+                  handleCancelEditLifeEvent();
+                  setActiveModal(null);
+                }} 
+                className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none"
+              >✕</button>
             </div>
 
-            <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
-              {lifeEvents.map(evt => (
-                <div key={evt.id} className="flex items-center justify-between p-3 bg-[#f8faf6] rounded-lg border border-[#bfc9c2]/30 text-sm">
-                  <div>
-                    <span className="font-bold mr-2 text-[#002d1f]">{evt.year}</span>
-                    <span className="font-semibold text-[#191c1a]">{evt.name}</span>
+            {lifeEvents.length > 0 ? (
+              <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
+                {lifeEvents.map(evt => (
+                  <div key={evt.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
+                    editingItem?.id === evt.id 
+                      ? 'bg-rose-50/60 border-[#ba1a1a]' 
+                      : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                  }`}>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded bg-[#e1f0da] flex items-center justify-center text-[#1b6b51] shrink-0">
+                          <span className="material-symbols-outlined text-[14px] leading-none select-none">
+                            {getLifeEventIcon(evt.category, evt.name || evt.eventName)}
+                          </span>
+                        </div>
+                        <span className="font-bold text-[#002d1f]">{evt.year}</span>
+                        <span className="font-semibold text-[#191c1a]">{toTitleCase(evt.name || evt.eventName || 'Life Event')}</span>
+                        {editingItem?.id === evt.id && (
+                          <span className="px-1.5 py-0.2 bg-[#ba1a1a] text-white text-[9px] font-bold rounded">Editing</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[#002d1f] mr-1">{formatINR(evt.amount, true)}</span>
+                      <button 
+                        type="button"
+                        onClick={() => handleStartEditLifeEvent(evt)}
+                        className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none flex items-center"
+                        title="Edit Life Event"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">edit</span>
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => handleDeleteLifeEvent(evt.id)}
+                        className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
+                        title="Delete"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-[#002d1f]">{formatINR(evt.amount, true)}</span>
-                    <button 
-                      type="button"
-                      onClick={() => handleDeleteLifeEvent(evt.id)}
-                      className="text-[#ba1a1a] hover:text-red-800 text-lg cursor-pointer bg-transparent border-none"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">delete</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-6 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-4 mb-4">
+                <span className="material-symbols-outlined text-2xl text-[#727974] mb-1">flag</span>
+                <div className="text-xs font-bold text-[#191c1a]">No Planned Life Events Added</div>
+                <div className="text-[11px] text-[#404944] mt-0.5">Add major goals like higher education, weddings, or property purchases below.</div>
+              </div>
+            )}
 
             <form onSubmit={handleSaveLifeEvent} className="space-y-3 pt-3 border-t border-[#bfc9c2]/30">
-              <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">Add Planned Life Event</h4>
+              <div className="flex justify-between items-center">
+                <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider">
+                  {editingItem ? 'Edit Planned Life Event' : 'Add Planned Life Event'}
+                </h4>
+                {editingItem && (
+                  <button 
+                    type="button" 
+                    onClick={handleCancelEditLifeEvent}
+                    className="text-[11px] text-[#ba1a1a] font-bold hover:underline cursor-pointer bg-transparent border-none"
+                  >
+                    ✕ Cancel Edit Mode
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-3 gap-3 text-sm">
                 <input 
                   type="text" 
                   placeholder="Event Name"
                   value={formEvent.name}
                   onChange={e => setFormEvent({ ...formEvent, name: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
@@ -1161,7 +1956,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   placeholder="Year"
                   value={formEvent.year}
                   onChange={e => setFormEvent({ ...formEvent, year: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
@@ -1169,13 +1964,28 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   placeholder="Amount (₹)"
                   value={formEvent.amount}
                   onChange={e => setFormEvent({ ...formEvent, amount: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Close</button>
-                <button type="submit" className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Add Event</button>
+                <button 
+                  type="button" 
+                  onClick={() => {
+                    handleCancelEditLifeEvent();
+                    setActiveModal(null);
+                  }} 
+                  className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+                <button 
+                  type="submit" 
+                  className="px-4 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">{editingItem ? 'check' : 'add'}</span>
+                  {editingItem ? 'Update Event' : 'Add Event'}
+                </button>
               </div>
             </form>
           </div>
@@ -1235,6 +2045,73 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 Open Asset Workspace
               </button>
               <button type="button" onClick={() => setActiveModal(null)} className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold cursor-pointer border-none">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL: ONE-TIME EXPENSE GAP POPUP ──────────────────────────────────── */}
+      {showExpenseGapPopup && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-[#bfc9c2]/40 max-w-md w-full p-6 animate-in fade-in zoom-in-95">
+            <div className="flex items-start gap-3.5 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-800 shrink-0">
+                <span className="material-symbols-outlined text-2xl">warning</span>
+              </div>
+              <div className="flex-1">
+                <div className="flex justify-between items-start">
+                  <h3 className="text-xs font-black text-[#573500] uppercase tracking-wide">
+                    LIMITED EXPENSE DATA AFFECTING PROJECTIONS & SUCCESS PROBABILITY
+                  </h3>
+                  <button 
+                    type="button"
+                    onClick={() => setShowExpenseGapPopup(false)} 
+                    className="text-[#404944] hover:text-[#191c1a] text-lg font-bold cursor-pointer bg-transparent border-none p-0 leading-none ml-2"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <p className="text-xs text-[#6e4400] mt-2.5 leading-relaxed font-medium">
+                  Your plan currently assumes <strong>{formatINR(calculations.monthlyExpenseAtRetirement, true)}/month</strong> in retirement expenses, based on limited expense data (mostly insurance premiums). Add your real household expenses for an accurate projection — your actual retirement spending is likely much higher.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-[#f8faf6] rounded-xl border border-[#bfc9c2]/20 mb-5 text-xs text-[#404944] space-y-1.5">
+              <div className="flex justify-between">
+                <span>Insurance Premiums:</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(liveInsuranceAnnualPremium, true)} / yr</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Total Tracked Expenses:</span>
+                <span className="font-bold text-[#002d1f]">{formatINR(totalAnnualExpenses, true)} / yr</span>
+              </div>
+              <div className="flex justify-between border-t border-[#bfc9c2]/20 pt-1">
+                <span>Expense at Ret. (Age {assumptions.retirementAge}):</span>
+                <span className="font-bold text-[#ba1a1a]">{formatINR(calculations.monthlyExpenseAtRetirement, true)} / mo</span>
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 justify-end">
+              <button 
+                type="button" 
+                onClick={() => setShowExpenseGapPopup(false)}
+                className="px-4 py-2 text-xs font-bold text-[#404944] hover:text-[#191c1a] border border-[#bfc9c2]/50 hover:bg-[#ecefeb] rounded-lg transition-colors cursor-pointer"
+              >
+                Dismiss
+              </button>
+              <button 
+                type="button" 
+                onClick={() => {
+                  setShowExpenseGapPopup(false);
+                  handleCancelEditExpense();
+                  setActiveModal('expenses');
+                }}
+                className="px-4 py-2 bg-[#805000] hover:bg-[#664000] text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer border-none shadow-xs"
+              >
+                <span className="material-symbols-outlined text-[15px]">add</span>
+                Add Household Expenses
+              </button>
             </div>
           </div>
         </div>

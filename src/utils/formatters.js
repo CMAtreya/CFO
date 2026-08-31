@@ -62,6 +62,50 @@ export const fmtDate = (dateStr) => {
   }
 };
 
+export const fmtDateTime = (dateVal) => {
+  if (!dateVal) return "—";
+  try {
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return String(dateVal);
+    const datePart = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const hours = d.getHours();
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+    const ampm = hours >= 12 ? "PM" : "AM";
+    const displayHours = hours % 12 || 12;
+    return `${datePart}, ${displayHours}:${minutes} ${ampm}`;
+  } catch {
+    return String(dateVal);
+  }
+};
+
+export const fmtSnapshotDateTime = (snapshot) => {
+  if (!snapshot) return "—";
+  const timeSource = snapshot.created_at || snapshot.timestamp;
+  const dateSource = snapshot.snapshotDate || snapshot.date_formatted || timeSource;
+
+  if (timeSource) {
+    const d = new Date(timeSource);
+    if (!isNaN(d.getTime())) {
+      const datePart = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      const hours = d.getHours();
+      const minutes = String(d.getMinutes()).padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      const displayHours = hours % 12 || 12;
+      return `${datePart} • ${displayHours}:${minutes} ${ampm}`;
+    }
+  }
+
+  if (dateSource) {
+    const d = new Date(dateSource);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    }
+    return String(dateSource);
+  }
+
+  return snapshot.date_formatted || "Milestone Snapshot";
+};
+
 export const calcDateDiff = (dateStr) => {
   if (!dateStr) return null;
   const target = new Date(dateStr);

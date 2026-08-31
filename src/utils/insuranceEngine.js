@@ -294,29 +294,33 @@ export function isPolicyActive(policy, todayDateObj = new Date()) {
 export function normalizeInsuranceRecord(raw, options = {}) {
   const { owners = [], primaryOwnerId = 'owner_1' } = options;
   const id = raw.id || genId();
-  const policyName = raw.policyName || raw.name || raw['Policy Name'] || 'Insurance Policy';
+  const policyName = raw.policy_name || raw.policyName || raw.name || raw.policy || raw['Policy Name'] || raw['policy_name'] || raw['Policy'] || 'Insurance Policy';
   const insurer = raw.insurer || raw['Insurer'] || 'LIC of India';
   const policyType = normalizePolicyType(raw.policyType || raw.type || raw['Policy Type']);
 
-  // Owner Resolution Layer (Section 21 & Bug 2)
   let ownerId = raw.ownerId || raw.owner_id || raw.owner || raw['Owner'];
   let ownerName = raw.ownerName || raw.owner_name;
 
   if (owners && owners.length > 0) {
-    const matched = owners.find(o =>
-      o.id === ownerId ||
-      (o.name && String(ownerId).toLowerCase().trim() === o.name.toLowerCase().trim()) ||
-      (ownerName && o.name && o.name.toLowerCase().trim() === String(ownerName).toLowerCase().trim()) ||
-      (raw.fileOwner && o.name && o.name.toLowerCase().includes(String(raw.fileOwner).toLowerCase().trim())) ||
-      (raw.ownerCode && o.name && o.name.toLowerCase().includes(String(raw.ownerCode).toLowerCase().trim())) ||
-      (ownerId === 'CM' && (o.name?.toLowerCase().includes('john') || o.name?.toLowerCase().includes('chinmaya') || o.is_primary))
-    );
+    const rawOwnerStr = String(ownerId || ownerName || raw.fileOwner || raw.ownerCode || '').toLowerCase().trim();
+    const matched = owners.find(o => {
+      const oIdStr = String(o.id || '').toLowerCase().trim();
+      const oNameStr = String(o.name || '').toLowerCase().trim();
+      return (
+        oIdStr === rawOwnerStr ||
+        oNameStr === rawOwnerStr ||
+        (rawOwnerStr && (oNameStr.includes(rawOwnerStr) || rawOwnerStr.includes(oNameStr))) ||
+        (rawOwnerStr === 'cm' && (oNameStr.includes('chinmaya') || o.is_primary)) ||
+        (rawOwnerStr === 'primary' && o.is_primary)
+      );
+    });
     if (matched) {
       ownerId = matched.id;
       ownerName = matched.name;
-    } else if (!ownerId) {
-      ownerId = owners[0].id;
-      ownerName = owners[0].name;
+    } else if (!ownerId || !owners.some(o => o.id === ownerId)) {
+      const primary = owners.find(o => o.is_primary) || owners[0];
+      ownerId = primary.id;
+      ownerName = primary.name;
     }
   }
 
@@ -343,16 +347,18 @@ export function normalizeInsuranceRecord(raw, options = {}) {
 
   const isPure = PURE_PROTECTION_TYPES.includes(policyType);
   const isInvest = INVESTMENT_LINKED_TYPES.includes(policyType);
-  const maturityValue = isInvest ? parseMoney(raw.maturityValue ?? raw.maturity_value ?? raw['Maturity Value'] ?? 0) : 0;
 
-  const rawStatus = raw.status || raw['Status'] || 'Active';
-  const status = calculatePolicyStatus({ ...raw, policyType, maturityDate, status: rawStatus }, new Date());
-  const active = isPolicyActive({ ...raw, policyType, maturityDate, status }, new Date());
+  const maturityValue = isInvest ? parseMoney(raw.maturityValue ?? raw.maturity_value ?? raw['Maturity Value'] ?? 0) : 0;
+  const nominee = String(raw.nominee || raw['Nominee'] || 'Primary Dependent').trim();
+  const notes = String(raw.notes || raw.remarks || raw['Notes'] || '').trim();
+
+  const status = calculatePolicyStatus({ ...raw, policyType, maturityDate }, options.todayDateObj || new Date());
+  const active = isPolicyActive({ ...raw, policyType, maturityDate, status }, options.todayDateObj || new Date());
 
   return {
     id,
-    name: policyName,
     policyName,
+    policy_name: policyName,
     insurer,
     type: policyType,
     policyType,
@@ -595,13 +601,17 @@ export function calculateCoverageByOwner(policies = [], owners = []) {
     const ownerIdLower = String(owner.id || '').toLowerCase().trim();
     const ownerNameLower = String(owner.name || '').toLowerCase().trim();
 
-    const memberPolicies = policies
-      .map(p => normalizeInsuranceRecord(p, { owners }))
+    const memberPolicies = (policies || [])
+      .map(p => normalizeInsuranceRecord(p, { owners: ownerList }))
       .filter(p => {
         if (!p.isActive) return false;
         const pOwnerId = String(p.owner_id || p.ownerId || '').toLowerCase().trim();
         const pOwnerName = String(p.ownerName || '').toLowerCase().trim();
-        return pOwnerId === ownerIdLower || pOwnerName === ownerNameLower || (owner.is_primary && (pOwnerId === 'owner_cm' || pOwnerId === 'cm'));
+        const isMatched = pOwnerId === ownerIdLower ||
+                          pOwnerName === ownerNameLower ||
+                          (ownerNameLower && pOwnerName && (pOwnerName.includes(ownerNameLower) || ownerNameLower.includes(pOwnerName))) ||
+                          ((owner.is_primary || owner === ownerList[0]) && (!pOwnerId || pOwnerId === 'owner_cm' || pOwnerId === 'cm' || pOwnerId === 'owner_1' || pOwnerId === 'primary' || !ownerList.some(o => String(o.id).toLowerCase().trim() === pOwnerId)));
+        return isMatched;
       });
 
     let termCover = 0;

@@ -357,23 +357,13 @@ export function validateImportFile(parsedRows, schemaKey) {
   };
 }
 
+import { downloadStyledTemplate } from './excelStyler';
+
 /**
- * Download Blank Excel Template for a Specific Schema
+ * Download Color-Coded Excel Template for a Specific Schema
  */
 export function downloadImportTemplate(schemaKey) {
-  const schema = IMPORT_SCHEMAS[schemaKey];
-  if (!schema) return;
-
-  const headers = [...schema.requiredColumns, ...schema.optionalColumns];
-  const worksheetData = [headers];
-
-  const ws = XLSX.utils.aoa_to_sheet(worksheetData);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, schema.label);
-
-  const cleanLabel = schema.label.replace(/[^a-zA-Z0-9]/g, '_');
-  const filename = `MyCFO_${cleanLabel}_Template.xlsx`;
-  XLSX.writeFile(wb, filename);
+  return downloadStyledTemplate(schemaKey);
 }
 
 /**

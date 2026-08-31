@@ -185,7 +185,7 @@ const isElectron = typeof window !== "undefined" && !!window.electronAPI;
                             ...o,
                             name: _e
                         }),
-                        placeholder: "e.g., John Doe"
+                        placeholder: "e.g., Rajesh Sharma"
                     })
                 }), jsxRuntimeExports.jsx(Field, {
                     label: "Relationship",
@@ -3792,10 +3792,11 @@ export const MFSection = ({
     } = useContext(SectionNavigationContext) || {}, [lt, ct] = useState(""), [pt, xt] = useState([]), [Nt, Ft] = useState(!1), [_t, Ot] = useState(!1), Mt = async (wt, zt) => {
         a(wt), await DB.set("mf", wt), s(`Successfully imported CAS: ${zt.imported} added, ${zt.updated} updated.`, "success")
     }, Dt = [...e];
-    Dt.some(wt => wt.name.toLowerCase().includes("john")) || Dt.push({
-        id: "owner-john",
-        name: "John",
-        relationship: "Self"
+    Dt.some(wt => wt.name.toLowerCase().includes("chinmaya") || wt.is_primary) || Dt.push({
+        id: "owner-primary",
+        name: "Primary Member",
+        relationship: "Self",
+        is_primary: true
     }), Dt.some(wt => wt.name.toLowerCase().includes("sarah")) || Dt.push({
         id: "owner-sarah",
         name: "Sarah",
@@ -3809,7 +3810,7 @@ export const MFSection = ({
         if (i.length === 0) {
             const Vt = [{
                 id: "mf-default-1",
-                owner_id: ((wt = Dt.find($t => $t.name.toLowerCase().includes("john"))) == null ? void 0 : wt.id) || ((zt = Dt[0]) == null ? void 0 : zt.id) || "",
+                owner_id: ((wt = Dt.find($t => $t.is_primary || $t.name.toLowerCase().includes("chinmaya"))) == null ? void 0 : wt.id) || ((zt = Dt[0]) == null ? void 0 : zt.id) || "",
                 folioNo: "9101234/56",
                 isin: "INF200K01LN0",
                 fundHouse: "Parag Parikh Mutual Fund",
@@ -4039,7 +4040,6 @@ export const MFSection = ({
         }, Sr = ["bg-primary-fixed text-primary", "bg-secondary-fixed text-secondary", "bg-tertiary-fixed text-tertiary"], Wt = wt => {
             if (!wt || wt === "—") return "??";
             const zt = wt.trim().toLowerCase();
-            if (zt.includes("john")) return "JH";
             if (zt.includes("sarah")) return "SR";
             if (zt.includes("bob")) return "BB";
             const vt = wt.split(" ").filter(Boolean);

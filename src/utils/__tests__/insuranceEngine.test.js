@@ -25,7 +25,7 @@ import {
 
 describe('Insurance Engine Complete QA Test Suite', () => {
   const sampleOwners = [
-    { id: 'owner_john', name: 'John', is_primary: true },
+    { id: 'owner_cm', name: 'Chinmaya', is_primary: true },
     { id: 'owner_anita', name: 'Anita', is_primary: false }
   ];
 
@@ -146,19 +146,19 @@ describe('Insurance Engine Complete QA Test Suite', () => {
     expect(summary.expiringSoonCount).toBe(1); // Bajaj Allianz vehicle expiring 2026-10-01 is within 90 days of 2026-08-24
   });
 
-  // Test 2: Owner Mapping (CM -> John)
-  it('Test 2 — Owner mapping maps CM to John and populates Family Coverage Map', () => {
+  // Test 2: Owner Mapping (CM -> Chinmaya)
+  it('Test 2 — Owner mapping maps CM to Chinmaya and populates Family Coverage Map', () => {
     const familyMap = calculateCoverageByOwner(sampleRawPolicies, sampleOwners);
     expect(familyMap).toHaveLength(2);
 
-    const john = familyMap.find(m => m.owner.name === 'John');
-    expect(john).toBeDefined();
-    expect(john.policyCount).toBe(6);
-    expect(john.totalCoverage).toBe(22800000); // ₹2.28 Cr
-    expect(john.termCover).toBe(10000000); // ₹1.00 Cr
-    expect(john.healthCover).toBe(2000000); // ₹20 L
-    expect(john.criticalCover).toBe(2500000); // ₹25 L
-    expect(john.otherCover).toBe(8300000); // Endowment 25L + ULIP 50L + Vehicle 8L = 83L
+    const chinmaya = familyMap.find(m => m.owner.name === 'Chinmaya');
+    expect(chinmaya).toBeDefined();
+    expect(chinmaya.policyCount).toBe(6);
+    expect(chinmaya.totalCoverage).toBe(22800000); // ₹2.28 Cr
+    expect(chinmaya.termCover).toBe(10000000); // ₹1.00 Cr
+    expect(chinmaya.healthCover).toBe(2000000); // ₹20 L
+    expect(chinmaya.criticalCover).toBe(2500000); // ₹25 L
+    expect(chinmaya.otherCover).toBe(8300000); // Endowment 25L + ULIP 50L + Vehicle 8L = 83L
 
     const anita = familyMap.find(m => m.owner.name === 'Anita');
     expect(anita).toBeDefined();
@@ -175,14 +175,14 @@ describe('Insurance Engine Complete QA Test Suite', () => {
     });
 
     const familyMap = calculateCoverageByOwner(modifiedPolicies, sampleOwners);
-    const john = familyMap.find(m => m.owner.name === 'John');
+    const chinmaya = familyMap.find(m => m.owner.name === 'Chinmaya');
     const anita = familyMap.find(m => m.owner.name === 'Anita');
 
-    expect(john.policyCount).toBe(5);
+    expect(chinmaya.policyCount).toBe(5);
     expect(anita.policyCount).toBe(1);
     expect(anita.totalCoverage).toBe(2000000); // ₹20 L health floater
     expect(anita.healthCover).toBe(2000000);
-    expect(john.totalCoverage).toBe(20800000); // ₹2.28 Cr - 20L = 2.08 Cr
+    expect(chinmaya.totalCoverage).toBe(20800000); // ₹2.28 Cr - 20L = 2.08 Cr
   });
 
   // Test 4: Edit Policy

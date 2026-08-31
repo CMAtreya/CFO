@@ -115,25 +115,39 @@ class Database {
             return parsed;
           }
         }
-        
-        // Fallback to legacy unpartitioned key if user partition is not found
-        const legacyKey = 'mycfo_' + table;
-        const legacyStored = localStorage.getItem(legacyKey);
-        if (legacyStored !== null) {
-          let parsed = JSON.parse(legacyStored);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            if (table === 'snapshots') {
-              parsed = parsed.map(normalizeSnapshotRow);
-            }
-            this._cache[table] = parsed;
-            localStorage.setItem(key, JSON.stringify(parsed));
-            return parsed;
-          }
-        }
       } catch (e) {
         console.error(`Error reading ${table} from storage:`, e);
       }
     }
+
+    // Default clean initial owner if not set
+    if (table === 'owners') {
+      const user = this.getCurrentUser() || 'CFO Executive';
+      const defaultOwner = [{ id: 'owner_1', name: user, relationship: 'Self', is_primary: 1, age: 35 }];
+      this._cache['owners'] = defaultOwner;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this._getStorageKey('owners'), JSON.stringify(defaultOwner));
+      }
+      return defaultOwner;
+    }
+
+    // Default clean initial family office profile if not set
+    if (table === 'family_office_profile') {
+      const user = this.getCurrentUser() || 'Atreya';
+      const defaultProfile = [{
+        officeName: `${user} Family Office`,
+        entityType: 'Joint Family Office',
+        baseCurrency: 'INR (₹)',
+        taxJurisdiction: 'India (Resident)',
+        tier: 'Private Wealth Tier'
+      }];
+      this._cache['family_office_profile'] = defaultProfile;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this._getStorageKey('family_office_profile'), JSON.stringify(defaultProfile));
+      }
+      return defaultProfile;
+    }
+
     this._cache[table] = [];
     return [];
   }
@@ -156,6 +170,11 @@ class Database {
     }
     
     // Asynchronously sync to Electron SQLite if in Electron desktop container
+    // Note: custom_asset_types, custom_asset_holdings, and custom_assets use dedicated customAssets:* IPC channels or local storage
+    if (table === 'custom_asset_types' || table === 'custom_asset_holdings' || table === 'custom_assets') {
+      return;
+    }
+
     const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
     if (api && api.getAll && api.delete && api.bulkInsert) {
       try {
@@ -254,80 +273,40 @@ class Database {
               localStorage.setItem(this._getStorageKey(table), JSON.stringify(dbRows));
             }
           } else {
-            // Check if user already has data in localStorage or legacy unpartitioned storage
-            let existingLocal = null;
-            if (typeof localStorage !== 'undefined') {
-              const stored = localStorage.getItem(this._getStorageKey(table));
-              if (stored) {
-                try {
-                  const parsed = JSON.parse(stored);
-                  if (Array.isArray(parsed) && parsed.length > 0) {
-                    existingLocal = table === 'snapshots' ? parsed.map(normalizeSnapshotRow) : parsed;
-                  }
-                } catch {}
+            // Fresh account in SQLite: initialize clean empty table
+            if (table === 'owners') {
+              const currentU = this.getCurrentUser() || 'CFO Executive';
+              const defaultOwner = [{ id: 'owner_1', name: currentU, relationship: 'Self', is_primary: 1, age: 35 }];
+              this._cache['owners'] = defaultOwner;
+              if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(this._getStorageKey('owners'), JSON.stringify(defaultOwner));
               }
-              if (!existingLocal) {
-                const legacyStored = localStorage.getItem('mycfo_' + table);
-                if (legacyStored) {
-                  try {
-                    const parsed = JSON.parse(legacyStored);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
-                      existingLocal = table === 'snapshots' ? parsed.map(normalizeSnapshotRow) : parsed;
-                      localStorage.setItem(this._getStorageKey(table), JSON.stringify(existingLocal));
-                    }
-                  } catch {}
-                }
-              }
-            }
-
-            if (existingLocal && existingLocal.length > 0) {
-              // Preserve existing user data and sync to SQLite!
-              this._cache[table] = existingLocal;
               if (api.bulkInsert) {
-                try {
-                  const sqliteData = table === 'snapshots'
-                    ? existingLocal.map(s => ({
-                        ...s,
-                        totals_json: typeof s.totals === 'object' ? JSON.stringify(s.totals) : (s.totals_json || null),
-                        by_owner_json: typeof s.byOwner === 'object' ? JSON.stringify(s.byOwner) : (s.by_owner_json || null),
-                        data_json: typeof s.data === 'object' ? JSON.stringify(s.data) : (s.data_json || null)
-                      }))
-                    : existingLocal;
-                  await api.bulkInsert(table, sqliteData);
-                } catch (syncErr) { console.warn(`Could not sync ${table} to SQLite:`, syncErr); }
+                try { await api.bulkInsert('owners', defaultOwner); } catch {}
+              }
+            } else if (table === 'family_office_profile') {
+              const currentU = this.getCurrentUser() || 'Atreya';
+              const defaultProfile = [{
+                officeName: `${currentU} Family Office`,
+                entityType: 'Joint Family Office',
+                baseCurrency: 'INR (₹)',
+                taxJurisdiction: 'India (Resident)',
+                tier: 'Private Wealth Tier'
+              }];
+              this._cache['family_office_profile'] = defaultProfile;
+              if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(this._getStorageKey('family_office_profile'), JSON.stringify(defaultProfile));
               }
             } else {
-              // Fresh account in SQLite: initialize empty table
-              if (table === 'owners') {
-                const currentU = this.getCurrentUser() || 'CFO Executive';
-                const defaultOwner = [{ id: 'owner_1', name: currentU, relationship: 'Self', is_primary: 1, age: 35 }];
-                this._cache['owners'] = defaultOwner;
-                if (typeof localStorage !== 'undefined') {
-                  localStorage.setItem(this._getStorageKey('owners'), JSON.stringify(defaultOwner));
-                }
-                if (api.bulkInsert) {
-                  try { await api.bulkInsert('owners', defaultOwner); } catch {}
-                }
-              } else {
-                this._cache[table] = [];
-                if (typeof localStorage !== 'undefined') {
-                  localStorage.setItem(this._getStorageKey(table), '[]');
-                }
+              this._cache[table] = [];
+              if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(this._getStorageKey(table), '[]');
               }
             }
           }
         } catch (err) {
           console.error(`Error loading table ${table} from Electron DB:`, err);
-          // Fallback to localStorage instead of resetting to empty!
-          let fallback = [];
-          if (typeof localStorage !== 'undefined') {
-            try {
-              const stored = localStorage.getItem(this._getStorageKey(table));
-              if (stored) fallback = JSON.parse(stored);
-            } catch {}
-          }
-          const safeFallback = Array.isArray(fallback) ? fallback : [];
-          this._cache[table] = table === 'snapshots' ? safeFallback.map(normalizeSnapshotRow) : safeFallback;
+          this._cache[table] = [];
         }
       }
       
@@ -350,42 +329,30 @@ class Database {
               if (Array.isArray(parsed) && table === 'snapshots') {
                 parsed = parsed.map(normalizeSnapshotRow);
               }
-              this._cache[table] = parsed;
+              this._cache[table] = Array.isArray(parsed) ? parsed : [];
             } catch {
               this._cache[table] = [];
             }
           } else {
-            // Check if legacy unpartitioned key exists from previous app version
-            const legacyKey = 'mycfo_' + table;
-            const legacyStored = localStorage.getItem(legacyKey);
-            let migrated = false;
-
-            if (legacyStored !== null) {
-              try {
-                let parsedLegacy = JSON.parse(legacyStored);
-                if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
-                  if (table === 'snapshots') {
-                    parsedLegacy = parsedLegacy.map(normalizeSnapshotRow);
-                  }
-                  this._cache[table] = parsedLegacy;
-                  localStorage.setItem(this._getStorageKey(table), JSON.stringify(parsedLegacy));
-                  migrated = true;
-                }
-              } catch (e) {
-                console.warn('Error reading legacy storage for', table, e);
-              }
-            }
-
-            if (!migrated) {
-              if (table === 'owners') {
-                const currentU = this.getCurrentUser() || 'CFO Executive';
-                const defaultOwner = [{ id: 'owner_1', name: currentU, relationship: 'Self', is_primary: 1, age: 35 }];
-                this._cache['owners'] = defaultOwner;
-                localStorage.setItem(this._getStorageKey('owners'), JSON.stringify(defaultOwner));
-              } else {
-                this._cache[table] = [];
-                localStorage.setItem(this._getStorageKey(table), '[]');
-              }
+            if (table === 'owners') {
+              const currentU = this.getCurrentUser() || 'CFO Executive';
+              const defaultOwner = [{ id: 'owner_1', name: currentU, relationship: 'Self', is_primary: 1, age: 35 }];
+              this._cache['owners'] = defaultOwner;
+              localStorage.setItem(this._getStorageKey('owners'), JSON.stringify(defaultOwner));
+            } else if (table === 'family_office_profile') {
+              const currentU = this.getCurrentUser() || 'Atreya';
+              const defaultProfile = [{
+                officeName: `${currentU} Family Office`,
+                entityType: 'Joint Family Office',
+                baseCurrency: 'INR (₹)',
+                taxJurisdiction: 'India (Resident)',
+                tier: 'Private Wealth Tier'
+              }];
+              this._cache['family_office_profile'] = defaultProfile;
+              localStorage.setItem(this._getStorageKey('family_office_profile'), JSON.stringify(defaultProfile));
+            } else {
+              this._cache[table] = [];
+              localStorage.setItem(this._getStorageKey(table), '[]');
             }
           }
         } else {
@@ -436,26 +403,30 @@ class Database {
     users.push(newUser);
     localStorage.setItem(registryKey, JSON.stringify(users));
 
-    // Initialize tables for this account (migrating legacy unpartitioned data if available)
+    // Initialize completely fresh isolated database tables for this new account
     const safeUser = cleanUser.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     const tables = ["savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
     tables.forEach(t => {
-      const legacy = localStorage.getItem(`mycfo_${t}`);
-      if (legacy && legacy !== '[]') {
-        localStorage.setItem(`mycfo_u_${safeUser}_${t}`, legacy);
-      } else if (!localStorage.getItem(`mycfo_u_${safeUser}_${t}`)) {
-        localStorage.setItem(`mycfo_u_${safeUser}_${t}`, '[]');
-      }
+      localStorage.setItem(`mycfo_u_${safeUser}_${t}`, '[]');
     });
 
-    const legacyOwners = localStorage.getItem('mycfo_owners');
-    if (legacyOwners && legacyOwners !== '[]') {
-      localStorage.setItem(`mycfo_u_${safeUser}_owners`, legacyOwners);
-    } else if (!localStorage.getItem(`mycfo_u_${safeUser}_owners`)) {
-      localStorage.setItem(`mycfo_u_${safeUser}_owners`, JSON.stringify([
-        { id: 'owner_1', name: cleanUser, relationship: 'Self', is_primary: 1, age: 35 }
-      ]));
-    }
+    // Initialize sole primary family member with the new user's username
+    localStorage.setItem(`mycfo_u_${safeUser}_owners`, JSON.stringify([
+      { id: 'owner_1', name: cleanUser, relationship: 'Self', is_primary: 1, age: 35 }
+    ]));
+
+    // Initialize default clean family office profile
+    localStorage.setItem(`mycfo_u_${safeUser}_family_office_profile`, JSON.stringify([
+      {
+        officeName: `${cleanUser} Family Office`,
+        entityType: 'Joint Family Office',
+        baseCurrency: 'INR (₹)',
+        taxJurisdiction: 'India (Resident)',
+        tier: 'Private Wealth Tier'
+      }
+    ]));
+
+    this.clearMemoryCache();
 
     return { success: true, message: 'Account created successfully. Please log in.' };
   }
@@ -475,7 +446,7 @@ class Database {
 
     let user = users.find(u => u.username.toLowerCase() === cleanUser.toLowerCase());
     
-    // Auto-create initial demo account if empty
+    // Auto-create initial clean account if registry is completely empty
     if (!user && users.length === 0) {
       let hash = 0;
       for (let i = 0; i < password.length; i++) {
@@ -495,25 +466,20 @@ class Database {
       const safeUser = cleanUser.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
       const tables = ["savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
       tables.forEach(t => {
-        if (!localStorage.getItem(`mycfo_u_${safeUser}_${t}`)) {
-          const legacy = localStorage.getItem(`mycfo_${t}`);
-          if (legacy && legacy !== '[]') {
-            localStorage.setItem(`mycfo_u_${safeUser}_${t}`, legacy);
-          } else {
-            localStorage.setItem(`mycfo_u_${safeUser}_${t}`, '[]');
-          }
-        }
+        localStorage.setItem(`mycfo_u_${safeUser}_${t}`, '[]');
       });
-      if (!localStorage.getItem(`mycfo_u_${safeUser}_owners`)) {
-        const legacyOwners = localStorage.getItem('mycfo_owners');
-        if (legacyOwners && legacyOwners !== '[]') {
-          localStorage.setItem(`mycfo_u_${safeUser}_owners`, legacyOwners);
-        } else {
-          localStorage.setItem(`mycfo_u_${safeUser}_owners`, JSON.stringify([
-            { id: 'owner_1', name: cleanUser, relationship: 'Self', is_primary: 1, age: 35 }
-          ]));
+      localStorage.setItem(`mycfo_u_${safeUser}_owners`, JSON.stringify([
+        { id: 'owner_1', name: cleanUser, relationship: 'Self', is_primary: 1, age: 35 }
+      ]));
+      localStorage.setItem(`mycfo_u_${safeUser}_family_office_profile`, JSON.stringify([
+        {
+          officeName: `${cleanUser} Family Office`,
+          entityType: 'Joint Family Office',
+          baseCurrency: 'INR (₹)',
+          taxJurisdiction: 'India (Resident)',
+          tier: 'Private Wealth Tier'
         }
-      }
+      ]));
     }
 
     if (!user) {

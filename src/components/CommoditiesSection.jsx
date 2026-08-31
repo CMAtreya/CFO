@@ -19,7 +19,8 @@ import {
 import { calculateYearsHeld } from '../utils/cagrCalculator';
 import { calculateActiveDebt } from '../utils/financeEngines';
 import * as XLSX from 'xlsx';
-import { validateImportFile, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
+import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
 // Localized Currency Formatter
@@ -80,6 +81,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
   const [showDrawer, setShowDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [errors, setErrors] = useState([]);
   const [search, setSearch] = useState("");
 
@@ -627,31 +629,103 @@ export default function CommoditiesSection({ owners = [], showToast }) {
       if (showToast) showToast("No commodities to export", "info");
       return;
     }
-    const headers = ["Asset Name", "Category", "Commodity Type", "Primary Owner", "Weight (Grams)", "Purchase Rate/Gram", "Purchase Date", "Storage Location"];
-    const csvContent = "data:text/csv;charset=utf-8," 
-      + headers.join(",") + "\n"
-      + data.map(item => {
-        const ownerObj = owners.find(o => o.id === item.owner_id);
-        return [
-          `"${item.name || ''}"`,
-          `"${item.category || ''}"`,
-          `"${item.commodityType || 'Gold'}"`,
-          `"${ownerObj?.name || item.owner_id || ''}"`,
-          item.grams ?? item.weightGrams ?? 0,
-          item.ratePerGram ?? item.purchaseRatePerGram ?? 0,
-          item.purchaseDate || "",
-          `"${item.storageLocation || ""}"`
-        ].join(",");
-      }).join("\n");
+    const headers = [
+      "Asset / Item Name",
+      "Metal / Commodity Type",
+      "Form / Category",
+      "Owner",
+      "Weight (Grams)",
+      "Purchase Rate/Gram (₹)",
+      "Live Rate/Gram (₹)",
+      "Invested Cost (₹)",
+      "Current Value (₹)",
+      "Unrealized Gain / Loss (₹)",
+      "Return (%)",
+      "Purchase Date",
+      "Storage Location"
+    ];
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `MyCFO_Commodities_${today()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (showToast) showToast("Commodities exported successfully!", "success");
+    let totalGrams = 0;
+    let totalInvested = 0;
+    let totalCurrent = 0;
+
+    const rows = data.map(item => {
+      const ownerObj = owners.find(o => o.id === item.owner_id);
+      const grams = Number(item.grams ?? item.weightGrams ?? 0);
+      const buyRate = Number(item.ratePerGram ?? item.purchaseRatePerGram ?? 0);
+      const metal = String(item.commodityType || 'Gold').toLowerCase();
+      
+      const liveRate = metal.includes('silver') 
+        ? (livePrices?.silverINRPerGram || 85)
+        : (metal.includes('22k') ? (livePrices?.gold22kINRPerGram || 6800) : (livePrices?.gold24kINRPerGram || 7400));
+      
+      const cost = Number(item.purchaseValue) || (grams * buyRate);
+      const current = Number(item.currentValue) || (grams * liveRate);
+      const gain = current - cost;
+      const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
+
+      totalGrams += grams;
+      totalInvested += cost;
+      totalCurrent += current;
+
+      return [
+        item.name || "Physical Precious Metal",
+        item.commodityType || "Gold 24K",
+        item.category || "Physical Bullion",
+        ownerObj ? ownerObj.name : "Primary Member",
+        grams,
+        buyRate,
+        Number(liveRate).toFixed(2),
+        cost,
+        current,
+        gain,
+        `${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}%`,
+        item.purchaseDate || "—",
+        item.storageLocation || "Locker"
+      ];
+    });
+
+    const totalGain = totalCurrent - totalInvested;
+    const totalGainPct = totalInvested > 0 ? (totalGain / totalInvested) * 100 : 0;
+
+    const summaryRow = [
+      "TOTAL / PORTFOLIO",
+      `${data.length} Assets`,
+      "",
+      "",
+      totalGrams,
+      "",
+      "",
+      totalInvested,
+      totalCurrent,
+      totalGain,
+      `${totalGainPct >= 0 ? '+' : ''}${totalGainPct.toFixed(2)}%`,
+      "",
+      ""
+    ];
+
+    exportStyledReport({
+      filename: `MyCFO_Precious_Metals_${today()}.xlsx`,
+      sheetName: "Commodities & Bullion",
+      title: "MyCFO — Gold, Silver & Precious Metals Report",
+      subtitle: `Summary: ${data.length} Assets | Total Weight: ${totalGrams.toFixed(2)}g | Current Valuation: ₹${totalCurrent.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      headers,
+      rows,
+      summaryRow,
+      columnMeta: {
+        4: { align: 'right' },
+        5: { align: 'right' },
+        6: { align: 'right' },
+        7: { align: 'right' },
+        8: { align: 'right' },
+        9: { align: 'right', type: 'gainLoss' },
+        10: { align: 'right', type: 'gainLoss' },
+        11: { align: 'center' },
+        12: { align: 'left' }
+      }
+    });
+
+    if (showToast) showToast("Commodities holdings exported to Excel successfully!", "success");
   };
 
   const handleImport = (e) => {
@@ -834,10 +908,23 @@ export default function CommoditiesSection({ owners = [], showToast }) {
     setData(updatedList);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:commodities-updated', { detail: updatedList }));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
     }
     setConfirmDeleteId(null);
     setShowDrawer(false);
     if (showToast) showToast("Commodity deleted successfully", "success");
+  };
+
+  const handleClearAll = async () => {
+    await DB.set("commodities", []);
+    setData([]);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:commodities-updated', { detail: [] }));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
+    setConfirmClearAll(false);
+    setShowDrawer(false);
+    if (showToast) showToast("All Commodities holdings deleted successfully", "success");
   };
 
   // 6 Mini Strip Price Cards data
@@ -945,29 +1032,51 @@ export default function CommoditiesSection({ owners = [], showToast }) {
             </div>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            {data.length > 0 && (
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 rounded-xl font-semibold text-xs cursor-pointer transition-all shadow-2xs whitespace-nowrap shrink-0"
+                title="Delete all commodity holdings"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_sweep</span>
+                <span>Delete All</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => downloadImportTemplate('commodities')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Download spreadsheet template for Gold & Commodities"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
+              <span>Download Template</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">download</span>
+              <span>Export Report</span>
             </button>
 
-            <label className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] cursor-pointer">
-              <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Import
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0">
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">upload_file</span>
+              <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
             
             <button 
               type="button"
               onClick={openAddDrawer}
-              className="flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold text-xs transition-all hover:bg-[#002116] shadow-sm cursor-pointer border-none"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
-              Add Commodity
+              <span>Add Commodity</span>
             </button>
           </div>
         </header>
@@ -2322,6 +2431,37 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                 className="px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold hover:bg-[#002116] border-none cursor-pointer"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear All Confirmation Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
+            <div className="flex items-center gap-3 text-rose-600">
+              <span className="material-symbols-outlined text-3xl">warning</span>
+              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Commodities</h3>
+            </div>
+            <p className="text-xs text-[#404944]">
+              Are you sure you want to permanently delete all <strong>{data.length}</strong> commodity holdings? This will reset all precious metals / commodity records and update your total net worth. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button 
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleClearAll}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
+              >
+                Yes, Delete All
               </button>
             </div>
           </div>

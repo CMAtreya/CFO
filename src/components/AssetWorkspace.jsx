@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { theme } from '../utils/constants';
 import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
 import { DB } from '../utils/db';
-import { ownerName } from './SharedComponents';
+import { ownerName, ConfirmDialog, IndianNumberInput } from './SharedComponents';
+import { POPULAR_ASSET_TEMPLATES, customAssetsApi } from '../utils/customAssetsApi';
 
 // Format currency using Indian number system (e.g. ₹28,45,000 or -₹3,450.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -60,10 +61,59 @@ const getNextEmiDueDate = (startDateStr) => {
 
 const sumRows = (rows, getter) => rows.reduce((total, row) => total + Number(getter(row) || 0), 0);
 
+const AVAILABLE_ICONS = [
+  { id: 'currency_bitcoin', label: 'Crypto & Web3' },
+  { id: 'directions_car', label: 'Vehicles & Fleet' },
+  { id: 'palette', label: 'Art & Collectibles' },
+  { id: 'diamond', label: 'Jewelry & Gems' },
+  { id: 'account_balance_wallet', label: 'Digital Wallet' },
+  { id: 'business_center', label: 'Private Equity' },
+  { id: 'real_estate_agent', label: 'Land & Plots' },
+  { id: 'token', label: 'Tokens & DeFi' },
+  { id: 'toll', label: 'Gold & Bullion' },
+  { id: 'flight', label: 'Aviation & Marine' },
+  { id: 'domain', label: 'Commercial Plant' },
+  { id: 'military_tech', label: 'Rare Antiques' },
+  { id: 'savings', label: 'Cash & Vault' },
+  { id: 'payments', label: 'Forex & Notes' },
+  { id: 'storefront', label: 'Venture & Startups' },
+  { id: 'category', label: 'Custom Class' }
+];
+
+const LIQUID_TEMPLATES = [
+  { key: 'cryptocurrency', type: 'Cryptocurrency & Web3', icon: 'currency_bitcoin', sampleName: 'Crypto & Digital Assets' },
+  { key: 'foreignBank', type: 'Foreign Bank Accounts', icon: 'payments', sampleName: 'Offshore / Forex Account' },
+  { key: 'p2pLending', type: 'P2P Lending & Notes', icon: 'account_balance_wallet', sampleName: 'P2P Lending Portfolio' },
+  { key: 'cashInHand', type: 'Cash In Hand & Vault', icon: 'savings', sampleName: 'Emergency Cash Reserves' },
+  { key: 'esop', type: 'Employee Stock Options', icon: 'token', sampleName: 'Vested ESOPs' },
+  { key: 'customLiquid', type: 'Custom Liquid Asset', icon: 'category', sampleName: 'Custom Liquid Investment' }
+];
+
+const NON_LIQUID_TEMPLATES = [
+  { key: 'vehicles', type: 'Vehicles', icon: 'directions_car', sampleName: 'Luxury Vehicles & Fleet' },
+  { key: 'art', type: 'Art & Collectibles', icon: 'palette', sampleName: 'Fine Art & Rare Watches' },
+  { key: 'privateEquity', type: 'Private Equity & Land', icon: 'business_center', sampleName: 'Angel & Venture Equity' },
+  { key: 'customNonLiquid', type: 'Custom Non-Liquid Asset', icon: 'category', sampleName: 'Custom Real Asset' }
+];
+
+const DEFAULT_NEW_ASSET_FORM = {
+  section: 'liquid',
+  name: '',
+  assetType: 'Cryptocurrency & Web3',
+  selectedTemplate: 'cryptocurrency',
+  currentValue: '',
+  investedValue: '',
+  owner_id: '',
+  icon: 'currency_bitcoin',
+  notes: '',
+  items: []
+};
+
 export default function AssetWorkspace({ onNavigateToSection }) {
   // DB & State Loading
   const [dbData, setDbData] = useState({
     owners: [],
+    customAssets: [],
     savings: [],
     fd: [],
     stocks: [],
@@ -83,6 +133,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
   const [activeTab, setActiveTab] = useState('savings');
   const [snapshotStatus, setSnapshotStatus] = useState(null);
   const [showSnapshotModal, setShowSnapshotModal] = useState(false);
+
+  // Custom Assets Modal & Drawer State
+  const [showAddAssetModal, setShowAddAssetModal] = useState(false);
+  const [selectedAssetSection, setSelectedAssetSection] = useState('liquid');
+  const [editingCustomAsset, setEditingCustomAsset] = useState(null);
+  const [selectedCustomAsset, setSelectedCustomAsset] = useState(null);
+  const [assetToDelete, setAssetToDelete] = useState(null);
+  const [newAssetForm, setNewAssetForm] = useState(DEFAULT_NEW_ASSET_FORM);
+  const [showAddLineItemModal, setShowAddLineItemModal] = useState(false);
+  const [newLineItemForm, setNewLineItemForm] = useState({ name: '', qty: '', buyPrice: '', currentValue: '' });
 
   const handleCardClick = (tabId) => {
     setActiveTab(tabId);
@@ -347,18 +407,103 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     downloadLink.href = imageData;
     downloadLink.click();
 
-    // Save snapshot into DB for Profile Section
+    // Save comprehensive snapshot into DB for Wealth Allocation Snapshots & Reports Section
+    const totals = {
+      netWorth: aggregates.netWorth,
+      totalAssets: aggregates.totalAssets,
+      totalLiabilities: aggregates.liabilities,
+      totalLoans: totalLoansVal,
+      totalRetirals: totalRetiralsVal,
+      savings: aggregates.savingsTotal,
+      fd: aggregates.fdTotal,
+      stocks: aggregates.stocksTotal,
+      mf: aggregates.mfTotal,
+      retirals: aggregates.retiralsTotal,
+      bonds: aggregates.bondsTotal,
+      commodities: aggregates.commoditiesTotal,
+      pms: aggregates.pmsTotal,
+      property: aggregates.propertyTotal,
+      insurance: aggregates.insuranceTotal,
+      totalSumAssured: aggregates.insuranceTotal,
+      loans: aggregates.liabilities,
+      debtToAssetRatio: Number(ltvRatioVal) || 0
+    };
+
+    // Calculate individual byOwner breakdown
+    const ownersList = DB.get('owners') || [];
+    const byOwner = {};
+    const totalNW = aggregates.netWorth || 1;
+
+    ownersList.forEach(o => {
+      let oAssets = 0;
+      let oLiabilities = 0;
+      
+      const sumMember = (rows, getVal) => {
+        (rows || []).forEach(r => {
+          if (r.owner_id === o.id || r.owner === o.id || (ownersList.length === 1 && !r.owner_id && !r.owner)) {
+            oAssets += Number(getVal(r) || 0);
+          }
+        });
+      };
+
+      sumMember(dbData.savings, r => r.balance || r.amount);
+      sumMember(dbData.fd, r => r.principal || r.amount);
+      sumMember(dbData.stocks, r => Number(r.valueAtMarket) || (Number(r.qty || 0) * Number(r.cmp || 0)));
+      sumMember(dbData.mf, r => Number(r.marketValue) || (Number(r.unitBalance || r.units || 0) * Number(r.nav || 0)));
+      sumMember(dbData.retirals, r => r.currentAmount);
+      sumMember(dbData.bonds, r => r.valueAtMarket || r.principal);
+      sumMember(dbData.commodities, r => Number(r.amount) || (Number(r.grams || 0) * Number(r.ratePerGram || 0)));
+      sumMember(dbData.pms, r => r.currentAmount);
+      sumMember(dbData.property, r => r.marketValue);
+
+      (dbData.loans || []).forEach(l => {
+        if (l.owner_id === o.id || l.owner === o.id || (ownersList.length === 1 && !l.owner_id && !l.owner)) {
+          oLiabilities += Number(l.current_outstanding ?? l.outstanding ?? 0);
+        }
+      });
+
+      const oNetWorth = oAssets - oLiabilities;
+      const oPct = totalNW > 0 ? Math.max(0, ((oNetWorth / totalNW) * 100)).toFixed(1) : '0.0';
+
+      byOwner[o.id] = {
+        ownerName: o.name,
+        relationship: o.relationship || 'Family Member',
+        netWorth: oNetWorth,
+        totalAssets: oAssets,
+        totalLiabilities: oLiabilities,
+        sharePercent: oPct
+      };
+    });
+
     const snapshotRecord = {
       id: `snap_${Date.now()}`,
       owner_id: selectedOwner ? selectedOwner.id : 'all',
       owner_name: ownerNameStr,
-      snapshotDate: dateFormatted,
+      snapshotDate: now.toISOString().split('T')[0],
       date_formatted: dateFormatted,
       timestamp: now.toISOString(),
+      created_at: now.toISOString(),
+      notes: `Asset Command Center Snapshot (${ownerNameStr})`,
       netWorth: aggregates.netWorth,
       totalAssets: aggregates.totalAssets,
+      totalLiabilities: aggregates.liabilities,
       totalLoans: totalLoansVal,
       totalRetirals: totalRetiralsVal,
+      savings: aggregates.savingsTotal,
+      fd: aggregates.fdTotal,
+      stocks: aggregates.stocksTotal,
+      mf: aggregates.mfTotal,
+      retirals: aggregates.retiralsTotal,
+      bonds: aggregates.bondsTotal,
+      commodities: aggregates.commoditiesTotal,
+      pms: aggregates.pmsTotal,
+      property: aggregates.propertyTotal,
+      insurance: aggregates.insuranceTotal,
+      loans: aggregates.liabilities,
+      totals,
+      byOwner,
+      by_owner_json: JSON.stringify(byOwner),
+      totals_json: JSON.stringify(totals),
       ltvRatio: ltvRatioVal,
       readinessScore: retirementReadinessScore,
       lowRiskPct: riskAllocation[0]?.pct || 0,
@@ -368,11 +513,19 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     };
 
     const existingSnaps = DB.get("snapshots") || [];
-    const updatedSnaps = [snapshotRecord, ...existingSnaps];
+    const updatedSnaps = [snapshotRecord, ...existingSnaps.filter(s => s.id !== snapshotRecord.id)];
     await DB.set("snapshots", updatedSnaps);
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:snapshots-updated'));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+      window.dispatchEvent(new CustomEvent('mycfo:insurance-updated'));
+      window.dispatchEvent(new CustomEvent('mycfo:retirement-updated'));
+      window.dispatchEvent(new CustomEvent('mycfo:commodities-updated'));
+    }
+
     setShowSnapshotModal(false);
-    setSnapshotStatus(`Allocation snapshot with Loan & Retirement analytics saved & downloaded as .${ext}! View under User Profile.`);
+    setSnapshotStatus(`Allocation snapshot with Loan & Retirement analytics saved & downloaded as .${ext}! View under Wealth Allocation Snapshots & User Profile.`);
     setTimeout(() => setSnapshotStatus(null), 5000);
   };
 
@@ -384,9 +537,52 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     };
 
     const owners = DB.get('owners') || [];
+    
+    // Load custom asset types & holdings
+    const customTypes = (DB.get('custom_asset_types') || []).map(t => ({
+      ...t,
+      name: t.type_name || t.typeName,
+      assetType: t.sub_category || t.subCategory || 'Custom',
+      section: (t.liquidity_class || t.liquidityClass || 'Liquid') === 'Liquid' ? 'liquid' : 'non_liquid',
+      liquidityClass: t.liquidity_class || t.liquidityClass || 'Liquid',
+      icon: t.icon || 'category'
+    }));
+
+    const customHoldings = (DB.get('custom_asset_holdings') || []).map(h => ({
+      ...h,
+      fieldValues: typeof h.fieldValues === 'object' && h.fieldValues !== null 
+        ? h.fieldValues 
+        : (typeof h.field_values === 'string' ? JSON.parse(h.field_values || '{}') : (h.field_values || {}))
+    }));
+
+    const enrichedTypes = customTypes.map(t => {
+      const typeHoldings = customHoldings.filter(h => String(h.asset_type_id) === String(t.id));
+      const sumCurrent = typeHoldings.reduce((sum, h) => {
+        const val = Number(h.fieldValues?.currentValue || h.fieldValues?.current_value || h.fieldValues?.amount || 0);
+        return sum + (isNaN(val) ? 0 : val);
+      }, 0);
+      const sumInvested = typeHoldings.reduce((sum, h) => {
+        const val = Number(h.fieldValues?.investedAmount || h.fieldValues?.investedValue || 0);
+        return sum + (isNaN(val) ? 0 : val);
+      }, 0);
+      const primaryOwner = typeHoldings[0]?.owner || (owners[0]?.id || 'all');
+
+      return {
+        ...t,
+        owner_id: primaryOwner,
+        currentValue: sumCurrent,
+        investedValue: sumInvested,
+        holdingsCount: typeHoldings.length,
+        items: typeHoldings
+      };
+    });
+
+    const legacyAssets = DB.get('custom_assets') || [];
+    const allCustomAssets = [...enrichedTypes, ...legacyAssets];
 
     setDbData({
       owners,
+      customAssets: allCustomAssets,
       savings: getTableData('savings'),
       fd: getTableData('fd'),
       stocks: getTableData('stocks'),
@@ -410,7 +606,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
   // Determine if database contains user records or is clean/empty
   const hasRealData = useMemo(() => {
     const keys = ['savings', 'fd', 'stocks', 'mf', 'retirals', 'bonds', 'commodities', 'pms', 'property', 'loans', 'insurance'];
-    return keys.some(key => dbData[key] && dbData[key].length > 0);
+    return keys.some(key => dbData[key] && dbData[key].length > 0) || (dbData.customAssets && dbData.customAssets.length > 0);
   }, [dbData]);
 
   // Merge loaded database content directly
@@ -426,13 +622,25 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     const keys = ['savings', 'fd', 'stocks', 'mf', 'retirals', 'bonds', 'commodities', 'pms', 'property', 'loans', 'insurance'];
 
     keys.forEach(key => {
-      filtered[key] = activeDataset[key].filter(
+      filtered[key] = (activeDataset[key] || []).filter(
         row => String(row.owner_id) === String(selectedOwner.id)
       );
     });
 
+    filtered.customAssets = (activeDataset.customAssets || []).filter(
+      row => String(row.owner_id) === String(selectedOwner.id) || row.owner_id === 'all'
+    );
+
     return filtered;
   }, [activeDataset, selectedOwner]);
+
+  const liquidCustomAssets = useMemo(() => {
+    return (filteredData.customAssets || []).filter(ca => ca.section === 'liquid');
+  }, [filteredData.customAssets]);
+
+  const nonLiquidCustomAssets = useMemo(() => {
+    return (filteredData.customAssets || []).filter(ca => ca.section === 'non_liquid');
+  }, [filteredData.customAssets]);
 
   // Compute live aggregates directly from stored records
   const aggregates = useMemo(() => {
@@ -468,14 +676,17 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     const loansTotal = sumRows(filteredData.loans, row => row.outstanding);
     const insuranceTotal = sumRows(filteredData.insurance, row => row.sumAssured);
 
-    const liquidTotal = savingsTotal + fdTotal + stocksTotal + mfTotal + retiralsTotal + bondsTotal + commoditiesTotal + pmsTotal;
-    const nonLiquidTotal = propertyTotal;
+    const liquidCustomTotal = sumRows(liquidCustomAssets, row => row.currentValue);
+    const nonLiquidCustomTotal = sumRows(nonLiquidCustomAssets, row => row.currentValue);
+
+    const liquidTotal = savingsTotal + fdTotal + stocksTotal + mfTotal + retiralsTotal + bondsTotal + commoditiesTotal + pmsTotal + liquidCustomTotal;
+    const nonLiquidTotal = propertyTotal + nonLiquidCustomTotal;
 
     const totalAssets = liquidTotal + nonLiquidTotal;
     const liabilities = loansTotal;
     const netWorth = totalAssets - liabilities;
     const liquidCash = savingsTotal;
-    const categoryCount = [savingsTotal, fdTotal, stocksTotal, mfTotal, retiralsTotal, bondsTotal, commoditiesTotal, pmsTotal, propertyTotal, loansTotal, insuranceTotal].filter(v => v > 0).length;
+    const categoryCount = [savingsTotal, fdTotal, stocksTotal, mfTotal, retiralsTotal, bondsTotal, commoditiesTotal, pmsTotal, propertyTotal, loansTotal, insuranceTotal, liquidCustomTotal, nonLiquidCustomTotal].filter(v => v > 0).length;
     const ltvRatio = totalAssets ? (liabilities / totalAssets) * 100 : 0;
 
     return {
@@ -494,12 +705,218 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       propertyTotal,
       loansTotal,
       insuranceTotal,
+      liquidCustomTotal,
+      nonLiquidCustomTotal,
       liquidTotal,
       nonLiquidTotal,
       categoryCount,
       ltvRatio
     };
-  }, [filteredData, hasRealData, selectedOwner]);
+  }, [filteredData, liquidCustomAssets, nonLiquidCustomAssets, hasRealData, selectedOwner]);
+
+  const handleOpenAddAssetModal = (section = 'liquid') => {
+    setSelectedAssetSection(section);
+    setEditingCustomAsset(null);
+    const defaultTemplate = section === 'liquid' ? LIQUID_TEMPLATES[0] : NON_LIQUID_TEMPLATES[0];
+    setNewAssetForm({
+      ...DEFAULT_NEW_ASSET_FORM,
+      section,
+      name: '',
+      assetType: defaultTemplate.type,
+      selectedTemplate: defaultTemplate.key,
+      icon: defaultTemplate.icon,
+      owner_id: selectedOwner ? selectedOwner.id : (activeDataset.owners[0]?.id || 'all')
+    });
+    setShowAddAssetModal(true);
+  };
+
+  const handleEditCustomAsset = (asset) => {
+    setEditingCustomAsset(asset);
+    setSelectedAssetSection(asset.section || 'liquid');
+    setNewAssetForm({
+      section: asset.section || 'liquid',
+      name: asset.name || '',
+      assetType: asset.assetType || 'Custom Asset',
+      currentValue: asset.currentValue || '',
+      investedValue: asset.investedValue || '',
+      owner_id: asset.owner_id || 'all',
+      icon: asset.icon || 'category',
+      notes: asset.notes || '',
+      items: asset.items || []
+    });
+    setShowAddAssetModal(true);
+  };
+
+  const handleSaveCustomAsset = async (e) => {
+    if (e) e.preventDefault();
+    if (!newAssetForm.name.trim()) return;
+
+    const isLiquid = (newAssetForm.section || selectedAssetSection) === 'liquid';
+    const liquidityClass = isLiquid ? 'Liquid' : 'Non-Liquid';
+    const assetClassName = newAssetForm.name.trim();
+    const subCategory = newAssetForm.assetType || (isLiquid ? 'Liquid Asset' : 'Real Asset');
+    const owner = newAssetForm.owner_id || (activeDataset.owners[0]?.id || 'all');
+    const icon = newAssetForm.icon || (isLiquid ? 'category' : 'domain');
+    const currentValue = Number(String(newAssetForm.currentValue || '').replace(/,/g, '')) || 0;
+    const rawInvested = String(newAssetForm.investedValue !== undefined && newAssetForm.investedValue !== null ? newAssetForm.investedValue : '').replace(/,/g, '').trim();
+    const investedAmount = rawInvested !== '' && !isNaN(Number(rawInvested)) ? Number(rawInvested) : currentValue;
+    const notes = newAssetForm.notes || '';
+
+    // Determine field schema from template key or matching label
+    let selectedTemplateKey = newAssetForm.selectedTemplate;
+    if (!selectedTemplateKey || !POPULAR_ASSET_TEMPLATES[selectedTemplateKey]) {
+      selectedTemplateKey = Object.keys(POPULAR_ASSET_TEMPLATES).find(k => {
+        const t = POPULAR_ASSET_TEMPLATES[k];
+        return t.label.toLowerCase() === subCategory.toLowerCase() ||
+               t.label.toLowerCase().includes(subCategory.toLowerCase()) ||
+               subCategory.toLowerCase().includes(t.label.toLowerCase());
+      });
+    }
+
+    const baseFields = selectedTemplateKey && POPULAR_ASSET_TEMPLATES[selectedTemplateKey]
+      ? POPULAR_ASSET_TEMPLATES[selectedTemplateKey].fields
+      : (isLiquid ? POPULAR_ASSET_TEMPLATES.customLiquid.fields : POPULAR_ASSET_TEMPLATES.customNonLiquid.fields);
+
+    const typeResult = await customAssetsApi.createType({
+      typeName: assetClassName,
+      liquidityClass,
+      subCategory,
+      icon,
+      fieldSchema: baseFields
+    });
+
+    if (!typeResult.success) {
+      console.error('Failed to create asset type:', typeResult.error);
+      return;
+    }
+
+    const createdType = typeResult.assetType;
+
+    // Create the first holding entry
+    await customAssetsApi.addHolding({
+      assetTypeId: createdType.id,
+      owner,
+      fieldValues: {
+        assetName: assetClassName,
+        currentValue,
+        investedAmount,
+        notes
+      }
+    });
+
+    setShowAddAssetModal(false);
+    setEditingCustomAsset(null);
+    setNewAssetForm(DEFAULT_NEW_ASSET_FORM);
+    loadDb();
+    window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+
+    // Directly navigate user into the new asset's auto-generated page
+    if (typeof onNavigateToSection === 'function') {
+      onNavigateToSection(`custom_asset_${createdType.id}`);
+    }
+  };
+
+  const handleDeleteCustomAsset = (asset) => {
+    if (!asset) return;
+    setAssetToDelete(asset);
+  };
+
+  const handleConfirmDeleteCustomAsset = async () => {
+    if (!assetToDelete) return;
+    const targetId = assetToDelete.id;
+    
+    await customAssetsApi.deleteType(targetId);
+
+    // Clean legacy custom_assets
+    const legacy = DB.get('custom_assets') || [];
+    const updatedLegacy = legacy.filter(item => String(item.id) !== String(targetId));
+    await DB.set('custom_assets', updatedLegacy);
+
+    // Clean custom_asset_types
+    const currentTypes = DB.get('custom_asset_types') || [];
+    const updatedTypes = currentTypes.filter(t => String(t.id) !== String(targetId));
+    await DB.set('custom_asset_types', updatedTypes);
+
+    // Clean custom_asset_holdings
+    const currentHoldings = DB.get('custom_asset_holdings') || [];
+    const updatedHoldings = currentHoldings.filter(h => String(h.asset_type_id) !== String(targetId));
+    await DB.set('custom_asset_holdings', updatedHoldings);
+
+    setAssetToDelete(null);
+    if (selectedCustomAsset?.id === targetId) {
+      setSelectedCustomAsset(null);
+    }
+    loadDb();
+    window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+  };
+
+  const handleAddLineItemToCustomAsset = (e) => {
+    if (e) e.preventDefault();
+    if (!selectedCustomAsset || !newLineItemForm.name.trim()) return;
+
+    const existing = DB.get('custom_assets') || [];
+    const target = existing.find(a => a.id === selectedCustomAsset.id);
+    if (!target) return;
+
+    const items = target.items || [];
+    const itemCurrent = Number(newLineItemForm.currentValue) || 0;
+    const itemInvested = Number(newLineItemForm.buyPrice) || itemCurrent;
+
+    const updatedItems = [
+      ...items,
+      {
+        id: `item_${Date.now()}`,
+        name: newLineItemForm.name.trim(),
+        qty: newLineItemForm.qty || '',
+        buyPrice: itemInvested,
+        currentValue: itemCurrent,
+        created_at: new Date().toISOString()
+      }
+    ];
+
+    const sumCurrent = updatedItems.reduce((s, it) => s + (Number(it.currentValue) || 0), 0);
+    const sumInvested = updatedItems.reduce((s, it) => s + (Number(it.buyPrice) || 0), 0);
+
+    const updatedAsset = {
+      ...target,
+      items: updatedItems,
+      currentValue: sumCurrent > 0 ? sumCurrent : target.currentValue,
+      investedValue: sumInvested > 0 ? sumInvested : target.investedValue,
+      updated_at: new Date().toISOString()
+    };
+
+    const updatedList = existing.map(a => a.id === target.id ? updatedAsset : a);
+    DB.set('custom_assets', updatedList);
+    loadDb();
+    setSelectedCustomAsset(updatedAsset);
+    setNewLineItemForm({ name: '', qty: '', buyPrice: '', currentValue: '' });
+    setShowAddLineItemModal(false);
+    window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+  };
+
+  const handleDeleteLineItem = (assetId, itemId) => {
+    const existing = DB.get('custom_assets') || [];
+    const target = existing.find(a => a.id === assetId);
+    if (!target) return;
+
+    const updatedItems = (target.items || []).filter(it => it.id !== itemId);
+    const sumCurrent = updatedItems.reduce((s, it) => s + (Number(it.currentValue) || 0), 0);
+    const sumInvested = updatedItems.reduce((s, it) => s + (Number(it.buyPrice) || 0), 0);
+
+    const updatedAsset = {
+      ...target,
+      items: updatedItems,
+      currentValue: updatedItems.length > 0 ? sumCurrent : (updatedItems.length === 0 ? 0 : target.currentValue),
+      investedValue: updatedItems.length > 0 ? sumInvested : (updatedItems.length === 0 ? 0 : target.investedValue),
+      updated_at: new Date().toISOString()
+    };
+
+    const updatedList = existing.map(a => a.id === assetId ? updatedAsset : a);
+    DB.set('custom_assets', updatedList);
+    loadDb();
+    setSelectedCustomAsset(updatedAsset);
+    window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+  };
 
   const fdActionItems = useMemo(() => {
     return (filteredData.fd || [])
@@ -1089,14 +1506,24 @@ export default function AssetWorkspace({ onNavigateToSection }) {
             <p className="text-sm text-[#404944] mt-1">Real-time wealth tracking and liquidity optimization.</p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            <button
+              type="button"
+              onClick={() => handleOpenAddAssetModal('liquid')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#002d1f] text-white rounded-xl font-bold text-xs shadow-md hover:bg-[#004532] active:scale-95 transition-all cursor-pointer border-none whitespace-nowrap shrink-0"
+              title="Add a new custom asset class box"
+            >
+              <span className="material-symbols-outlined text-[18px]">add_circle</span>
+              <span>+ New Asset</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setShowSnapshotModal(true)}
-              className="flex items-center gap-2 px-4 py-2.5 bg-[#002d1f] text-white rounded-xl font-bold text-xs shadow-md hover:bg-[#002116] transition-all cursor-pointer border-none"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#bec9c2] bg-white text-[#002d1f] rounded-xl font-semibold text-xs hover:bg-[#f1f4f0] hover:border-[#002d1f]/40 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">photo_camera</span>
-              Take Allocation Snapshot
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">photo_camera</span>
+              <span>Take Allocation Snapshot</span>
             </button>
             
             {/* Family Dropdown */}
@@ -1210,20 +1637,20 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </span>
               </div>
 
-              {/* Grid of 8 tiles */}
+              {/* Grid of tiles */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 
                 {/* Savings */}
                 <button
                   onClick={() => navigate('savings')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     account_balance
                   </span>
                   <div>
                     <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Savings</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1">
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.savingsTotal)}
                     </p>
                   </div>
@@ -1232,14 +1659,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Fixed Deposits */}
                 <button
                   onClick={() => navigate('fd')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     timer
                   </span>
                   <div>
                     <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Fixed Deposits</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1">
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.fdTotal)}
                     </p>
                   </div>
@@ -1334,28 +1761,76 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* PMS / Others */}
                 <button
                   onClick={() => navigate('pms')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
                     more_horiz
                   </span>
                   <div>
                     <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">PMS / Others</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1">
+                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
                       {formatIndianCurrency(aggregates.pmsTotal)}
                     </p>
                   </div>
                 </button>
 
+                {/* User-Added Custom Liquid Asset Boxes */}
+                {liquidCustomAssets.map(asset => (
+                  <div
+                    key={asset.id}
+                    onClick={() => onNavigateToSection ? onNavigateToSection(`custom_asset_${asset.id}`) : setSelectedCustomAsset(asset)}
+                    className="bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-4 premium-shadow premium-shadow-hover active:scale-[0.98] transition-all text-left flex flex-col justify-between h-32 cursor-pointer group relative overflow-hidden"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-2 rounded-lg group-hover:bg-[#b3efd4]/60 transition-colors w-9 h-9 flex items-center justify-center">
+                        {asset.icon || 'category'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                          {asset.assetType?.split(' ')[0] || 'Custom'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteCustomAsset(asset);
+                          }}
+                          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-md border-none bg-transparent cursor-pointer flex items-center justify-center"
+                          title={`Delete ${asset.name}`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate" title={asset.name}>
+                        {asset.name}
+                      </h4>
+                      <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                        {formatIndianCurrency(asset.currentValue)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+
+                {/* + Add New Asset Component Div Box */}
+                <div
+                  onClick={() => handleOpenAddAssetModal('liquid')}
+                  className="border-2 border-dashed border-[#bec9c2] hover:border-[#002d1f] bg-[#f8faf6]/70 hover:bg-[#eef8f2] rounded-xl p-4 flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer group active:scale-95 h-32"
+                >
+                  <span className="material-symbols-outlined text-[#004532] text-2xl group-hover:scale-110 transition-transform">add_circle</span>
+                  <span className="text-xs font-bold text-[#002d1f]">+ Add New Asset</span>
+                </div>
+
               </div>
             </section>
 
-            {/* Non-Liquid Property Assets */}
+            {/* Non-Liquid Assets Section */}
             <section className="space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold text-[#404944] uppercase tracking-wider flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#404944]">location_city</span>
-                  Non-Liquid
+                <h2 className="text-lg font-bold text-[#191c1a] flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#002d1f]">location_city</span>
+                  Non-Liquid Assets
                 </h2>
                 <span className="text-[#002d1f] font-bold text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full">
                   Total: {formatIndianCurrency(aggregates.nonLiquidTotal)}
@@ -1391,7 +1866,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         </span>
                         <span className="text-[#191c1a] font-medium">{prop.propertyName}</span>
                       </div>
-                      <span className="font-bold text-[#191c1a]">{formatIndianCurrency(prop.marketValue)}</span>
+                      <span className="font-bold text-[#191c1a] font-numeric-data">{formatIndianCurrency(prop.marketValue)}</span>
                     </div>
                   ))}
                   
@@ -1402,6 +1877,66 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   )}
                 </div>
               </div>
+
+              {/* User-Added Custom Non-Liquid Asset Boxes & Add New Non-Liquid Box */}
+              {nonLiquidCustomAssets.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {nonLiquidCustomAssets.map(asset => (
+                    <div
+                      key={asset.id}
+                      onClick={() => onNavigateToSection ? onNavigateToSection(`custom_asset_${asset.id}`) : setSelectedCustomAsset(asset)}
+                      className="bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-4 premium-shadow hover:shadow-md active:scale-[0.98] transition-all text-left flex flex-col justify-between h-36 cursor-pointer group relative overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-2 rounded-lg group-hover:bg-[#b3efd4]/60 transition-colors w-9 h-9 flex items-center justify-center">
+                          {asset.icon || 'domain'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                            {asset.assetType?.split(' ')[0] || 'Real Asset'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteCustomAsset(asset);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-md border-none bg-transparent cursor-pointer flex items-center justify-center"
+                            title={`Delete ${asset.name}`}
+                          >
+                            <span className="material-symbols-outlined text-[16px]">delete</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate" title={asset.name}>
+                          {asset.name}
+                        </h4>
+                        <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                          {formatIndianCurrency(asset.currentValue)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* + Add New Asset Component Div Box for Non-Liquid */}
+                  <div
+                    onClick={() => handleOpenAddAssetModal('non_liquid')}
+                    className="border-2 border-dashed border-[#bec9c2] hover:border-[#002d1f] bg-[#f8faf6]/70 hover:bg-[#eef8f2] rounded-xl p-4 flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer group active:scale-95 h-36"
+                  >
+                    <span className="material-symbols-outlined text-[#002d1f] text-2xl group-hover:scale-110 transition-transform">add_circle</span>
+                    <span className="text-xs font-bold text-[#002d1f]">+ Add New Asset</span>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => handleOpenAddAssetModal('non_liquid')}
+                  className="border-2 border-dashed border-[#bec9c2] hover:border-[#002d1f] bg-[#f8faf6]/70 hover:bg-[#eef8f2] rounded-xl p-4 flex items-center justify-center gap-2 text-center transition-all cursor-pointer group active:scale-[0.99] py-4"
+                >
+                  <span className="material-symbols-outlined text-[#002d1f] text-xl group-hover:scale-110 transition-transform">add_circle</span>
+                  <span className="text-xs font-bold text-[#002d1f]">+ Add New Asset (Vehicles, Art, Private Equity, Land)</span>
+                </div>
+              )}
             </section>
 
           </div>
@@ -1469,23 +2004,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
                 {/* Quick Commands */}
                 <div className="mt-8 pt-6 border-t border-[#e1e3e0]">
-                  <h3 className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-4">Quick Commands</h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button 
-                      onClick={() => navigate('savings')}
-                      className="flex flex-col items-center justify-center p-4 bg-[#f2f4f1] rounded-xl border border-transparent hover:border-[#002d1f] hover:bg-[#b3efd4]/10 active:scale-95 transition-all group"
-                    >
-                      <span className="material-symbols-outlined text-[#002d1f] mb-1.5 text-2xl group-hover:scale-110 transition-transform">add_circle</span>
-                      <span className="text-[11px] font-bold text-[#191c1a]">Add Asset</span>
-                    </button>
-                    <button 
-                      onClick={() => navigate('reports')}
-                      className="flex flex-col items-center justify-center p-4 bg-[#f2f4f1] rounded-xl border border-transparent hover:border-[#002d1f] hover:bg-[#b3efd4]/10 active:scale-95 transition-all group"
-                    >
-                      <span className="material-symbols-outlined text-[#002d1f] mb-1.5 text-2xl group-hover:scale-110 transition-transform">file_download</span>
-                      <span className="text-[11px] font-bold text-[#191c1a]">Tax Repo</span>
-                    </button>
-                  </div>
+                  <h3 className="text-[10px] font-bold text-[#404944] uppercase tracking-wider mb-3">Quick Commands</h3>
+                  <button 
+                    onClick={() => navigate('reports')}
+                    className="w-full flex items-center justify-center gap-2 p-3 bg-[#f2f4f1] rounded-xl border border-transparent hover:border-[#002d1f] hover:bg-[#b3efd4]/10 active:scale-95 transition-all group cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[#002d1f] text-xl group-hover:scale-110 transition-transform">file_download</span>
+                    <span className="text-xs font-bold text-[#191c1a]">Tax Reports</span>
+                  </button>
                 </div>
 
               </div>
@@ -1649,6 +2175,528 @@ export default function AssetWorkspace({ onNavigateToSection }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────────────────
+          1. CREATE / EDIT CUSTOM ASSET CLASS MODAL
+      ────────────────────────────────────────────────────────────────────────────── */}
+      {showAddAssetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-2xl text-[#004532]">
+                  {editingCustomAsset ? 'edit_note' : 'add_circle'}
+                </span>
+                <div>
+                  <h3 className="text-lg font-extrabold text-[#002d1f] m-0">
+                    {editingCustomAsset ? 'Edit Custom Asset Class' : 'Create New Asset Class'}
+                  </h3>
+                  <p className="text-xs text-[#404944] m-0">
+                    Choose whether this asset is Liquid or Non-Liquid and configure its category.
+                  </p>
+                </div>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => { setShowAddAssetModal(false); setEditingCustomAsset(null); }} 
+                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCustomAsset} className="space-y-4 pt-4">
+              {/* 1. Section Selection: Liquid vs Non-Liquid */}
+              <div>
+                <label className="block text-xs font-bold text-[#404944] uppercase tracking-wider mb-1.5">
+                  Asset Classification (Section)
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAssetSection('liquid');
+                      setNewAssetForm(prev => ({ 
+                        ...prev, 
+                        section: 'liquid',
+                        assetType: LIQUID_TEMPLATES[0].type,
+                        selectedTemplate: LIQUID_TEMPLATES[0].key,
+                        icon: LIQUID_TEMPLATES[0].icon
+                      }));
+                    }}
+                    className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all cursor-pointer text-left ${
+                      (newAssetForm.section || selectedAssetSection) === 'liquid'
+                        ? 'border-[#002d1f] bg-[#eef8f2] text-[#002d1f] font-bold shadow-xs'
+                        : 'border-[#bec9c2]/60 bg-white text-[#404944] hover:bg-[#f8faf6]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-2xl text-[#004532]">water_drop</span>
+                    <div>
+                      <div className="text-xs font-bold">Liquid Assets</div>
+                      <div className="text-[10px] text-[#404944] font-normal">Crypto, Forex, Cash, P2P, Digital</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAssetSection('non_liquid');
+                      setNewAssetForm(prev => ({ 
+                        ...prev, 
+                        section: 'non_liquid',
+                        assetType: NON_LIQUID_TEMPLATES[0].type,
+                        selectedTemplate: NON_LIQUID_TEMPLATES[0].key,
+                        icon: NON_LIQUID_TEMPLATES[0].icon
+                      }));
+                    }}
+                    className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all cursor-pointer text-left ${
+                      (newAssetForm.section || selectedAssetSection) === 'non_liquid'
+                        ? 'border-[#002d1f] bg-[#eef8f2] text-[#002d1f] font-bold shadow-xs'
+                        : 'border-[#bec9c2]/60 bg-white text-[#404944] hover:bg-[#f8faf6]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-2xl text-[#004532]">location_city</span>
+                    <div>
+                      <div className="text-xs font-bold">Non-Liquid Assets</div>
+                      <div className="text-[10px] text-[#404944] font-normal">Vehicles, Art, Private Equity, Land</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Quick Suggestions / Type Templates */}
+              <div>
+                <label className="block text-xs font-bold text-[#404944] uppercase tracking-wider mb-1.5">
+                  Popular Asset Types &amp; Templates
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {((newAssetForm.section || selectedAssetSection) === 'liquid' ? LIQUID_TEMPLATES : NON_LIQUID_TEMPLATES).map(tmpl => (
+                    <button
+                      key={tmpl.type}
+                      type="button"
+                      onClick={() => {
+                        setNewAssetForm(prev => ({
+                          ...prev,
+                          assetType: tmpl.type,
+                          selectedTemplate: tmpl.key,
+                          icon: tmpl.icon,
+                          name: prev.name ? prev.name : tmpl.sampleName
+                        }));
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                        (newAssetForm.assetType === tmpl.type || newAssetForm.selectedTemplate === tmpl.key)
+                          ? 'bg-[#002d1f] text-white border-[#002d1f] font-bold shadow-xs'
+                          : 'bg-[#f1f4f0] text-[#191c1a] border-[#bec9c2]/40 hover:bg-[#e1e3e0]'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]">{tmpl.icon}</span>
+                      <span>{tmpl.type}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. Asset Name & Specific Category */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">
+                    Asset Class Name <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Crypto Treasury, Luxury Cars"
+                    value={newAssetForm.name}
+                    onChange={(e) => setNewAssetForm(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none transition-all"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">
+                    Asset Sub-Category
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Digital Tokens, Automobiles"
+                    value={newAssetForm.assetType}
+                    onChange={(e) => setNewAssetForm(prev => ({ ...prev, assetType: e.target.value }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* 4. Owner Assignment & Icon Picker */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">
+                    Primary Owner / Family Holder
+                  </label>
+                  <select
+                    value={newAssetForm.owner_id}
+                    onChange={(e) => setNewAssetForm(prev => ({ ...prev, owner_id: e.target.value }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none transition-all cursor-pointer"
+                  >
+                    <option value="all">All Family Members (Shared)</option>
+                    {activeDataset.owners.map(o => (
+                      <option key={o.id} value={o.id}>{o.name} ({o.relationship || 'Member'})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">
+                    Tile Icon Selector
+                  </label>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar p-1 bg-[#f8faf6] border border-[#bec9c2] rounded-xl">
+                    {AVAILABLE_ICONS.map(ic => (
+                      <button
+                        key={ic.id}
+                        type="button"
+                        onClick={() => setNewAssetForm(prev => ({ ...prev, icon: ic.id }))}
+                        title={ic.label}
+                        className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center cursor-pointer transition-all border ${
+                          newAssetForm.icon === ic.id
+                            ? 'bg-[#002d1f] text-white border-[#002d1f] scale-110 shadow-xs'
+                            : 'bg-white text-[#404944] border-[#bec9c2]/40 hover:bg-[#e1e3e0]'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[17px]">{ic.id}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 5. Valuations */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">
+                    Current Market Valuation (₹) <span className="text-rose-600">*</span>
+                  </label>
+                  <IndianNumberInput
+                    required
+                    placeholder="e.g. 5,00,000"
+                    value={newAssetForm.currentValue}
+                    onChange={(val) => setNewAssetForm(prev => ({ ...prev, currentValue: val }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-bold text-[#002d1f] focus:bg-white focus:border-[#002d1f] outline-none transition-all"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">
+                    Total Invested / Acquisition Cost (₹)
+                  </label>
+                  <IndianNumberInput
+                    placeholder="e.g. 4,00,000 (Optional)"
+                    value={newAssetForm.investedValue}
+                    onChange={(val) => setNewAssetForm(prev => ({ ...prev, investedValue: val }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* 6. Notes */}
+              <div>
+                <label className="block text-xs font-bold text-[#404944] mb-1">
+                  Notes &amp; Strategy Description
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="Location, storage details, custodial platform, or holding thesis..."
+                  value={newAssetForm.notes}
+                  onChange={(e) => setNewAssetForm(prev => ({ ...prev, notes: e.target.value }))}
+                  className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-medium text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none transition-all resize-none"
+                />
+              </div>
+
+              {/* Footer Actions */}
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1e3e0]">
+                <button
+                  type="button"
+                  onClick={() => { setShowAddAssetModal(false); setEditingCustomAsset(null); }}
+                  className="px-4 py-2 border border-[#bec9c2] bg-white text-[#404944] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer border-none active:scale-95 flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-[17px]">check_circle</span>
+                  <span>{editingCustomAsset ? 'Update Asset Class' : 'Add Asset Box to Dashboard'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────────────────
+          2. CUSTOM ASSET INSPECTOR & HOLDINGS DRAWER
+      ────────────────────────────────────────────────────────────────────────────── */}
+      {selectedCustomAsset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto">
+            {/* Header */}
+            <div className="flex justify-between items-center pb-4 border-b border-[#e1e3e0]">
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined text-2xl text-[#004532] bg-[#b3efd4]/30 p-2.5 rounded-xl">
+                  {selectedCustomAsset.icon || 'category'}
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xl font-extrabold text-[#002d1f] m-0">{selectedCustomAsset.name}</h3>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                      {selectedCustomAsset.section === 'liquid' ? '💧 Liquid' : '🏢 Non-Liquid'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#404944] m-0 mt-0.5">
+                    Category: <strong>{selectedCustomAsset.assetType}</strong> • Owner: <strong>{ownerName(activeDataset.owners, selectedCustomAsset.owner_id)}</strong>
+                  </p>
+                </div>
+              </div>
+              <button 
+                type="button" 
+                onClick={() => setSelectedCustomAsset(null)} 
+                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Financial Summary Metric Box */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 p-4 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl">
+              <div>
+                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Current Valuation</span>
+                <p className="text-xl font-black text-[#002d1f] m-0 mt-1 font-numeric-data">
+                  {formatIndianCurrency(selectedCustomAsset.currentValue)}
+                </p>
+              </div>
+
+              <div>
+                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Invested Capital</span>
+                <p className="text-lg font-bold text-[#191c1a] m-0 mt-1 font-numeric-data">
+                  {formatIndianCurrency(selectedCustomAsset.investedValue)}
+                </p>
+              </div>
+
+              <div>
+                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Unrealized Gain / ROI</span>
+                {(() => {
+                  const gain = Number(selectedCustomAsset.currentValue || 0) - Number(selectedCustomAsset.investedValue || 0);
+                  const roi = selectedCustomAsset.investedValue > 0 ? ((gain / selectedCustomAsset.investedValue) * 100).toFixed(1) : 0;
+                  const isPositive = gain >= 0;
+                  return (
+                    <p className={`text-base font-extrabold m-0 mt-1 flex items-center gap-1 ${isPositive ? 'text-[#1b6b51]' : 'text-rose-600'}`}>
+                      <span>{isPositive ? '+' : ''}{formatIndianCurrency(gain)}</span>
+                      <span className="text-xs opacity-90">({isPositive ? '+' : ''}{roi}%)</span>
+                    </p>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Notes Section */}
+            {selectedCustomAsset.notes && (
+              <div className="mb-4 p-3 bg-white border border-[#e1e3e0] rounded-xl text-xs text-[#404944]">
+                <strong>Notes:</strong> {selectedCustomAsset.notes}
+              </div>
+            )}
+
+            {/* Itemized Sub-Holdings Table */}
+            <div className="space-y-3 mb-6">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-[#404944] uppercase tracking-wider m-0 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-[#004532]">list_alt</span>
+                  <span>Itemized Holdings / Sub-Assets ({selectedCustomAsset.items?.length || 0})</span>
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewLineItemForm({ name: '', qty: '', buyPrice: '', currentValue: '' });
+                    setShowAddLineItemModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1 bg-[#002d1f] hover:bg-[#004532] text-white rounded-lg text-xs font-bold transition-all cursor-pointer border-none shadow-xs"
+                >
+                  <span className="material-symbols-outlined text-[15px]">add</span>
+                  <span>Add Line Item</span>
+                </button>
+              </div>
+
+              <div className="border border-[#e1e3e0] rounded-xl overflow-hidden bg-white">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold">
+                      <th className="p-2.5">Asset / Holding Item</th>
+                      <th className="p-2.5">Quantity / Units</th>
+                      <th className="p-2.5">Buy Price (₹)</th>
+                      <th className="p-2.5">Current Value (₹)</th>
+                      <th className="p-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e1e3e0]/60">
+                    {(selectedCustomAsset.items || []).map(item => (
+                      <tr key={item.id} className="hover:bg-[#f8faf6]/80 transition-colors">
+                        <td className="p-2.5 font-bold text-[#191c1a]">{item.name}</td>
+                        <td className="p-2.5 text-[#404944]">{item.qty || '—'}</td>
+                        <td className="p-2.5 font-numeric-data">{formatIndianCurrency(item.buyPrice)}</td>
+                        <td className="p-2.5 font-bold font-numeric-data text-[#002d1f]">{formatIndianCurrency(item.currentValue)}</td>
+                        <td className="p-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLineItem(selectedCustomAsset.id, item.id)}
+                            className="text-rose-600 hover:text-rose-800 bg-transparent border-none cursor-pointer font-bold text-xs"
+                            title="Delete line item"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">delete</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {(!selectedCustomAsset.items || selectedCustomAsset.items.length === 0) && (
+                      <tr>
+                        <td colSpan="5" className="p-4 text-center text-gray-400 italic text-xs">
+                          No individual line items added yet. Click "+ Add Line Item" to track specific coins, vehicles, plots, or stakes.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Footer Action Bar */}
+            <div className="flex items-center justify-between pt-4 border-t border-[#e1e3e0]">
+              <button
+                type="button"
+                onClick={() => handleDeleteCustomAsset(selectedCustomAsset.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-2xs"
+              >
+                <span className="material-symbols-outlined text-[16px]">delete_forever</span>
+                <span>Delete Asset Box</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleEditCustomAsset(selectedCustomAsset)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#bec9c2] bg-white text-[#002d1f] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all shadow-2xs"
+                >
+                  <span className="material-symbols-outlined text-[16px]">edit</span>
+                  <span>Edit Asset Details</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedCustomAsset(null)}
+                  className="px-4 py-2 bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs border-none"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────────────────
+          3. ADD LINE ITEM MODAL
+      ────────────────────────────────────────────────────────────────────────────── */}
+      {showAddLineItemModal && selectedCustomAsset && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-[#bec9c2]">
+            <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
+              <h4 className="text-sm font-extrabold text-[#002d1f] m-0 flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[18px] text-[#004532]">add_circle</span>
+                <span>Add Item under {selectedCustomAsset.name}</span>
+              </h4>
+              <button 
+                type="button" 
+                onClick={() => setShowAddLineItemModal(false)} 
+                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleAddLineItemToCustomAsset} className="space-y-3 pt-3 text-xs">
+              <div>
+                <label className="block font-bold text-[#404944] mb-1">Item / Asset Name <span className="text-rose-600">*</span></label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Bitcoin (BTC), Porsche 911 GT3"
+                  value={newLineItemForm.name}
+                  onChange={(e) => setNewLineItemForm(prev => ({ ...prev, name: e.target.value }))}
+                  className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#404944] mb-1">Quantity / Units</label>
+                <input
+                  type="text"
+                  placeholder="e.g. 0.45, 2 Units, 1200 SqFt"
+                  value={newLineItemForm.qty}
+                  onChange={(e) => setNewLineItemForm(prev => ({ ...prev, qty: e.target.value }))}
+                  className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-[#404944] mb-1">Purchase / Cost Price (₹)</label>
+                  <IndianNumberInput
+                    placeholder="e.g. 1,50,000"
+                    value={newLineItemForm.buyPrice}
+                    onChange={(val) => setNewLineItemForm(prev => ({ ...prev, buyPrice: val }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#404944] mb-1">Current Valuation (₹) <span className="text-rose-600">*</span></label>
+                  <IndianNumberInput
+                    required
+                    placeholder="e.g. 2,00,000"
+                    value={newLineItemForm.currentValue}
+                    onChange={(val) => setNewLineItemForm(prev => ({ ...prev, currentValue: val }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-bold text-[#002d1f] focus:bg-white focus:border-[#002d1f] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddLineItemModal(false)}
+                  className="px-3 py-1.5 border border-[#bec9c2] bg-white text-[#404944] rounded-lg font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-[#002d1f] text-white rounded-lg font-bold cursor-pointer border-none shadow-xs hover:bg-[#004532]"
+                >
+                  Save Item
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Custom Asset Class Confirmation Dialog */}
+      {assetToDelete && (
+        <ConfirmDialog
+          isOpen={true}
+          title={`Delete ${assetToDelete.name || 'Asset Class'}?`}
+          msg={`Are you sure you want to remove '${assetToDelete.name || 'this asset'}' and all its associated holding records from the dashboard? This action cannot be undone.`}
+          onConfirm={handleConfirmDeleteCustomAsset}
+          onCancel={() => setAssetToDelete(null)}
+        />
       )}
     </div>
   );

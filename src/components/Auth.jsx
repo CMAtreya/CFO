@@ -161,7 +161,7 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
         if (res && res.success) {
           const loginRes = await api.login({ username: form.username.trim(), password: form.password });
           if (loginRes && loginRes.success) {
-            onAuthenticated(loginRes.username || form.username.trim());
+            onAuthenticated(loginRes.username || form.username.trim(), 'profile');
           } else {
             setMode('signin');
             setSuccess('Account created successfully! Please log in.');
@@ -182,7 +182,7 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
       if (res && res.success) {
         const loginRes = await DB.loginWebUser({ username: form.username.trim(), password: form.password });
         if (loginRes && loginRes.success) {
-          onAuthenticated(loginRes.username || form.username.trim());
+          onAuthenticated(loginRes.username || form.username.trim(), 'profile');
         } else {
           setMode('signin');
           setSuccess('Account created successfully! Please log in.');
