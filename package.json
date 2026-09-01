@@ -36,8 +36,8 @@
   },
   "build": {
     "appId": "com.mycfo.app",
-    "productName": "MyCFO updated 3.0",
-    "artifactName": "MyCFO updated 3.0.${ext}",
+    "productName": "MyCFO updated 5.0",
+    "artifactName": "MyCFO updated 5.0.${ext}",
     "directories": {
       "output": "release"
     },
@@ -49,11 +49,11 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "MyCFO updated 3.0.${ext}"
+      "artifactName": "MyCFO updated 5.0.${ext}"
     },
     "win": {
       "target": "nsis",
-      "artifactName": "MyCFO updated 3.0.${ext}"
+      "artifactName": "MyCFO updated 5.0.${ext}"
     },
     "mac": {
       "target": "dmg"
