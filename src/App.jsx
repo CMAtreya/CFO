@@ -16,6 +16,7 @@ import { EdgeBackButton, SectionNavigationContext, Toast } from './components/Sh
 import { useToast } from './hooks/useToast';
 import { DB, isElectronApp } from './utils/db';
 import { theme } from './utils/constants';
+import { restoreAllFamilyMembers } from './utils/avatarHelper';
 
 import FDSection from './components/FDSection';
 import MFSection from './components/MFSection';
@@ -30,9 +31,9 @@ import SnapshotsSection from './components/SnapshotsSection';
 // Import remaining sections from MyCFO.jsx
 import {
   StocksSection,
-  RetiralsSection,
-  SettingsSection
+  RetiralsSection
 } from './MyCFO';
+import SettingsSection from './components/SettingsSection';
 import RetirementSection from './components/RetirementSection';
 import BondsSection from './components/BondsSection';
 import CommoditiesSection from './components/CommoditiesSection';
@@ -83,7 +84,10 @@ export default function App() {
             sessionStorage.setItem('mycfo_session', 'true');
             DB.setCurrentUser(username);
             await DB.loadAll(username);
-            const ownersData = DB.get('owners');
+            let ownersData = DB.get('owners');
+            if (!Array.isArray(ownersData) || ownersData.length === 0) {
+              ownersData = await restoreAllFamilyMembers();
+            }
             setOwners(ownersData);
             if (session.isLocked) {
               setIsLocked(true);
@@ -109,7 +113,10 @@ export default function App() {
           setCurrentUser(savedUser);
           DB.setCurrentUser(savedUser);
           await DB.loadAll(savedUser);
-          const ownersData = DB.get("owners");
+          let ownersData = DB.get("owners");
+          if (!Array.isArray(ownersData) || ownersData.length === 0) {
+            ownersData = await restoreAllFamilyMembers();
+          }
           setOwners(ownersData);
           setIsAuthenticated(true);
         } else {
@@ -125,6 +132,17 @@ export default function App() {
     };
 
     init();
+
+    // Listen for owners update events
+    const handleOwnersUpdate = (e) => {
+      if (e?.detail && Array.isArray(e.detail)) {
+        setOwners(e.detail);
+      } else {
+        const refreshed = DB.get('owners') || [];
+        setOwners(refreshed);
+      }
+    };
+    window.addEventListener('mycfo:owners-updated', handleOwnersUpdate);
 
     // Listen for session expiry from main process
     if (window.api && window.api.onSessionExpired) {
@@ -146,10 +164,15 @@ export default function App() {
       events.forEach(ev => window.addEventListener(ev, handleActivityEvent));
 
       return () => {
+        window.removeEventListener('mycfo:owners-updated', handleOwnersUpdate);
         if (typeof removeListener === 'function') removeListener();
         events.forEach(ev => window.removeEventListener(ev, handleActivityEvent));
       };
     }
+
+    return () => {
+      window.removeEventListener('mycfo:owners-updated', handleOwnersUpdate);
+    };
   }, []);
 
   const handleAuthenticated = async (username, targetSection = null) => {
@@ -159,7 +182,10 @@ export default function App() {
     setDbReady(false);
     DB.setCurrentUser(finalUsername);
     await DB.loadAll(finalUsername);
-    const loadedOwners = DB.get('owners');
+    let loadedOwners = DB.get('owners');
+    if (!Array.isArray(loadedOwners) || loadedOwners.length === 0) {
+      loadedOwners = await restoreAllFamilyMembers();
+    }
     setOwners(loadedOwners);
     if (targetSection) {
       setActive(targetSection);

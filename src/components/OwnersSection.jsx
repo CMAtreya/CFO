@@ -3,6 +3,10 @@ import { DB } from '../utils/db';
 import { genId, today, fmtCurr, fmtDate } from '../utils/formatters';
 import { ConfirmDialog, SectionNavigationContext } from './SharedComponents';
 import { exportStyledReport } from '../utils/excelStyler';
+import ProfilePhotoModal from './ProfilePhotoModal';
+import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
+import { getFamilyAvatar, restoreAllFamilyMembers } from '../utils/avatarHelper';
+import { deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
 
 const RELATIONSHIPS = [
   'Self',
@@ -25,22 +29,13 @@ const MEMBER_COLORS = [
   { bg: 'bg-[#535f70]', text: 'text-[#535f70]', border: 'border-[#535f70]', hex: '#535f70', lightBg: 'bg-slate-50' },
 ];
 
-const getFamilyAvatar = (member) => {
-  const name = (member?.name || '').toLowerCase();
-  const rel = (member?.relationship || '').toLowerCase();
-  if (rel.includes('spouse') || rel.includes('wife') || name.includes('sarah') || name.includes('anita') || name.includes('priya') || name.includes('mother') || name.includes('mom')) {
-    return 'https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR';
-  }
-  if (rel.includes('child') || rel.includes('son') || rel.includes('daughter') || rel.includes('kid')) {
-    return 'https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC';
-  }
-  return 'https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A';
-};
+export { getFamilyAvatar };
 
 export default function OwnersSection({ owners = [], setOwners, showToast, onNavigateToSection, onNavigateToTab }) {
   const [showModal, setShowModal] = useState(false);
   const [editingOwner, setEditingOwner] = useState(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [deleteOwnerTarget, setDeleteOwnerTarget] = useState(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [search, setSearch] = useState('');
   const [showMatrix, setShowMatrix] = useState(true);
 
@@ -51,6 +46,36 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
   });
   const [deleteSnapshotId, setDeleteSnapshotId] = useState(null);
   const [deleteAllSnapshotsConfirm, setDeleteAllSnapshotsConfirm] = useState(false);
+
+  // Profile Photo Modal State
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
+  const [photoModalTarget, setPhotoModalTarget] = useState(null);
+
+  const handleOpenPhotoModal = (member) => {
+    setPhotoModalTarget(member);
+    setShowPhotoModal(true);
+  };
+
+  const handleSaveMemberPhoto = async (newPhotoUrl) => {
+    if (!photoModalTarget) return;
+    const targetId = photoModalTarget.id;
+    if (targetId) {
+      const updated = owners.map(o => o.id === targetId ? { ...o, photo: newPhotoUrl, avatar: newPhotoUrl } : o);
+      await DB.set('owners', updated);
+      setOwners?.(updated);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mycfo:profile-photo-updated', { detail: { photo: newPhotoUrl } }));
+        window.dispatchEvent(new CustomEvent('mycfo:owners-updated'));
+        window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+      }
+    }
+    if (showModal) {
+      setForm(p => ({ ...p, photo: newPhotoUrl }));
+    }
+    setShowPhotoModal(false);
+    setPhotoModalTarget(null);
+    showToast?.(newPhotoUrl ? '✅ Profile photo updated successfully' : '✅ Profile photo removed', 'success');
+  };
 
   useEffect(() => {
     const loadSnaps = () => {
@@ -273,6 +298,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
       pan: '',
       email: '',
       phone: '',
+      photo: '',
       is_primary: owners.length === 0 ? 1 : 0
     });
     setShowModal(true);
@@ -287,6 +313,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
       pan: owner.pan || '',
       email: owner.email || '',
       phone: owner.phone || '',
+      photo: owner.photo || owner.avatar || '',
       is_primary: owner.is_primary ? 1 : 0
     });
     setShowModal(true);
@@ -300,6 +327,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
     }
 
     let updatedOwners;
+    const photoVal = form.photo || (editingOwner ? (editingOwner.photo || editingOwner.avatar) : '');
     if (editingOwner) {
       updatedOwners = owners.map(o => {
         if (o.id === editingOwner.id) {
@@ -311,6 +339,8 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
             pan: form.pan.trim().toUpperCase(),
             email: form.email.trim(),
             phone: form.phone.trim(),
+            photo: photoVal,
+            avatar: photoVal,
             is_primary: form.is_primary ? 1 : 0
           };
         }
@@ -329,6 +359,8 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         pan: form.pan.trim().toUpperCase(),
         email: form.email.trim(),
         phone: form.phone.trim(),
+        photo: photoVal,
+        avatar: photoVal,
         is_primary: form.is_primary ? 1 : 0,
         created_at: today()
       };
@@ -342,20 +374,44 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
     DB.set('owners', updatedOwners);
     setOwners?.(updatedOwners);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:owners-updated', { detail: updatedOwners }));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
     setShowModal(false);
     showToast?.(`Family member ${editingOwner ? 'updated' : 'added'} successfully`, 'success');
   };
 
-  const handleDelete = (id) => {
-    const updatedOwners = owners.filter(o => o.id !== id);
-    // If we deleted the primary member, make the first one primary
-    if (updatedOwners.length > 0 && !updatedOwners.some(o => o.is_primary)) {
-      updatedOwners[0].is_primary = 1;
+  const handleOpenDelete = (owner) => {
+    if (owners.length <= 1) {
+      showToast?.('Cannot delete the sole family member. Add another member first.', 'error');
+      return;
     }
-    DB.set('owners', updatedOwners);
-    setOwners?.(updatedOwners);
-    setDeleteConfirmId(null);
-    showToast?.('Family member removed successfully', 'info');
+    setDeleteOwnerTarget(owner);
+    setShowDeleteModal(true);
+  };
+
+  const handleConfirmDelete = async (ownerId, targetRecipientId) => {
+    try {
+      const result = await deleteOwnerSafely(ownerId, targetRecipientId);
+      const refreshedOwners = DB.get('owners') || [];
+      setOwners?.(refreshedOwners);
+      setShowDeleteModal(false);
+      setDeleteOwnerTarget(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('mycfo:owners-updated', { detail: refreshedOwners }));
+        window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+      }
+      showToast?.(
+        result.assetsReallocated > 0
+          ? `✅ Member removed and ${result.assetsReallocated} holdings reallocated!`
+          : '✅ Member removed successfully',
+        'success'
+      );
+    } catch (err) {
+      console.error('Delete error:', err);
+      showToast?.(err.message || 'Failed to remove member', 'error');
+    }
   };
 
   const setAsPrimary = (id) => {
@@ -365,6 +421,10 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
     }));
     DB.set('owners', updatedOwners);
     setOwners?.(updatedOwners);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:owners-updated', { detail: updatedOwners }));
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
     showToast?.('Primary family member updated', 'success');
   };
 
@@ -447,6 +507,20 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
               <span>Dashboard</span>
             </button>
           )}
+
+          <button 
+            type="button"
+            onClick={async () => {
+              const res = await restoreAllFamilyMembers();
+              setOwners?.(res);
+              showToast?.('✅ Restored all 5 family members successfully!', 'success');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#f4faf6] text-[#004532] border border-[#004532]/30 hover:bg-[#e1f0da] rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+            title="Restore default family members: Chinmaya (Self), Sunita (Spouse), Aarav (Child), Anita (Parent), Atreya Family HUF"
+          >
+            <span className="material-symbols-outlined text-[17px]">sync</span>
+            <span>Restore All Members</span>
+          </button>
 
           <button 
             type="button"
@@ -569,12 +643,19 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                   {/* Member Card Header */}
                   <div className="flex justify-between items-start mb-4">
                     <div className="flex items-center gap-3">
-                      <div className="relative">
+                      <div 
+                        className="relative group cursor-pointer"
+                        onClick={() => handleOpenPhotoModal(member)}
+                        title="Click to change profile image (Upload or Capture via Laptop Camera)"
+                      >
                         <img 
                           src={avatarUrl} 
                           alt={member.name}
-                          className={`w-12 h-12 rounded-full object-cover border-2 ${palette.border} shadow-2xs`}
+                          className={`w-12 h-12 rounded-full object-cover border-2 ${palette.border} shadow-2xs group-hover:opacity-80 transition-opacity`}
                         />
+                        <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                          <span className="material-symbols-outlined text-[16px]">photo_camera</span>
+                        </div>
                         {member.is_primary ? (
                           <span className="absolute -bottom-1 -right-1 bg-amber-500 text-white rounded-full p-0.5 text-[10px] shadow" title="Primary Account Holder">
                             <span className="material-symbols-outlined text-[12px] block">star</span>
@@ -729,7 +810,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                     {owners.length > 1 && (
                       <button 
                         type="button"
-                        onClick={() => setDeleteConfirmId(member.id)}
+                        onClick={() => handleOpenDelete(member)}
                         className="p-1.5 text-[#ba1a1a]/70 hover:text-[#ba1a1a] hover:bg-rose-50 rounded-lg transition-all border-none bg-transparent cursor-pointer"
                         title="Remove Member"
                       >
@@ -980,6 +1061,27 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4">
+              {/* Photo selector row in modal */}
+              <div className="flex items-center gap-3.5 p-3 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/50">
+                <img
+                  src={getFamilyAvatar(form)}
+                  alt="Member Preview"
+                  className="w-12 h-12 rounded-full object-cover border-2 border-[#002d1f]/20 shadow-xs shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-[#191c1a] m-0">Profile Avatar / Photo</p>
+                  <p className="text-[11px] text-[#6f7973] m-0 mt-0.5">Upload image or capture with laptop camera</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPhotoModal({ ...form, id: editingOwner?.id })}
+                  className="px-3 py-1.5 bg-white hover:bg-[#e1f0da] text-[#002d1f] border border-[#bec9c2]/60 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px]">photo_camera</span>
+                  <span>Change Photo</span>
+                </button>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-[#191c1a] mb-1">
                   Full Name <span className="text-rose-600">*</span>
@@ -1106,15 +1208,17 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
       )}
 
       {/* Delete Member Confirmation Modal */}
-      {deleteConfirmId && (
-        <ConfirmDialog 
-          isOpen={true}
-          title="Remove Family Member"
-          msg="Are you sure you want to remove this family member? Any assets currently assigned to them will be moved to unassigned."
-          onConfirm={() => handleDelete(deleteConfirmId)}
-          onCancel={() => setDeleteConfirmId(null)}
-        />
-      )}
+      <DeleteOwnerConfirmModal
+        isOpen={showDeleteModal}
+        onClose={() => {
+          setShowDeleteModal(false);
+          setDeleteOwnerTarget(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        ownerToDelete={deleteOwnerTarget}
+        remainingOwners={owners.filter(o => o.id !== deleteOwnerTarget?.id)}
+        ownerStats={deleteOwnerTarget ? memberStats[deleteOwnerTarget.id] : null}
+      />
 
       {/* Delete Snapshot Confirmation Modal */}
       {deleteSnapshotId && (
@@ -1127,16 +1231,18 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         />
       )}
 
-      {/* Clear All Snapshots Confirmation Modal */}
-      {deleteAllSnapshotsConfirm && (
-        <ConfirmDialog 
-          isOpen={true}
-          title="Clear All Wealth Snapshots"
-          msg="Are you sure you want to delete all recorded wealth snapshots? Your timeline graph will reset to the current live valuation baseline."
-          onConfirm={handleDeleteAllSnapshots}
-          onCancel={() => setDeleteAllSnapshotsConfirm(false)}
-        />
-      )}
+      {/* PROFILE PHOTO CAPTURE & UPLOAD MODAL */}
+      <ProfilePhotoModal
+        isOpen={showPhotoModal}
+        onClose={() => {
+          setShowPhotoModal(false);
+          setPhotoModalTarget(null);
+        }}
+        currentPhoto={photoModalTarget?.photo || photoModalTarget?.avatar || ''}
+        memberName={photoModalTarget?.name || 'Profile'}
+        onSavePhoto={handleSaveMemberPhoto}
+      />
+
     </div>
   );
 }

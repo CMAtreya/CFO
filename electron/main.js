@@ -410,6 +410,13 @@ function initializeUserDatabase(userId, username = null) {
       relationship TEXT DEFAULT 'Self',
       is_primary INTEGER DEFAULT 0,
       age INTEGER DEFAULT 35,
+      photo TEXT,
+      avatar TEXT,
+      email TEXT,
+      phone TEXT,
+      pan TEXT,
+      aadhaar TEXT,
+      ckyc TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -628,6 +635,13 @@ function initializeUserDatabase(userId, username = null) {
   try { userDb.prepare("ALTER TABLE pms ADD COLUMN xirr REAL DEFAULT 0").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE pms ADD COLUMN status TEXT DEFAULT 'ACTIVE'").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE owners ADD COLUMN age INTEGER DEFAULT 35").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN photo TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN avatar TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN email TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN phone TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN pan TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN aadhaar TEXT").run(); } catch(e){}
+  try { userDb.prepare("ALTER TABLE owners ADD COLUMN ckyc TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN imageData TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN date_formatted TEXT").run(); } catch(e){}
   try { userDb.prepare("ALTER TABLE snapshots ADD COLUMN totals_json TEXT").run(); } catch(e){}
@@ -931,16 +945,22 @@ ipcMain.handle('db:setSetting', (event, { key, value }) => {
 
 ipcMain.handle('db:exportAll', () => {
   if (!activeSession.userDb) return {};
-  const tables = ['owners','savings','fd','stocks','mf','retirals','bonds','commodities','pms','property','loans','insurance','snapshots'];
+  const tables = ['owners','savings','fd','stocks','mf','retirals','bonds','commodities','pms','property','loans','insurance','snapshots','app_settings'];
   const result = {};
-  for (const t of tables) result[t] = queryAll(`SELECT * FROM ${t}`);
+  for (const t of tables) {
+    try {
+      result[t] = queryAll(`SELECT * FROM ${t}`);
+    } catch {
+      result[t] = [];
+    }
+  }
   return result;
 });
 
 ipcMain.handle('db:importAll', (event, data) => {
   if (!activeSession.userDb) return { success: false, error: 'Not authenticated' };
   try {
-    const tables = ['owners','savings','fd','stocks','mf','retirals','bonds','commodities','pms','property','loans','insurance','snapshots'];
+    const tables = ['owners','savings','fd','stocks','mf','retirals','bonds','commodities','pms','property','loans','insurance','snapshots','app_settings'];
     activeSession.userDb.transaction(() => {
       for (const table of tables) {
         if (!data[table]?.length) continue;
@@ -953,7 +973,7 @@ ipcMain.handle('db:importAll', (event, data) => {
         const sql = `INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES (${ph})`;
         const stmt = activeSession.userDb.prepare(sql);
         for (const row of data[table]) {
-          stmt.run(cols.map(c => row[c]));
+          stmt.run(cols.map(c => typeof row[c] === 'object' && row[c] !== null ? JSON.stringify(row[c]) : row[c]));
         }
       }
     })();

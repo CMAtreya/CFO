@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Icon } from './SharedComponents';
 import { theme } from '../utils/constants';
 import { NotificationPopover } from './NotificationPopover';
+import { DB } from '../utils/db';
+import { getFamilyAvatar } from '../utils/avatarHelper';
 
 export const SECTIONS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -176,6 +178,29 @@ export const Header = ({
   onLogout 
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
+  const [primaryOwner, setPrimaryOwner] = useState(() => {
+    const owners = (typeof DB !== 'undefined' && DB.get) ? (DB.get('owners') || []) : [];
+    return owners.find(o => o.is_primary) || owners[0] || null;
+  });
+
+  useEffect(() => {
+    const handleUpdate = () => {
+      const owners = (typeof DB !== 'undefined' && DB.get) ? (DB.get('owners') || []) : [];
+      setPrimaryOwner(owners.find(o => o.is_primary) || owners[0] || null);
+    };
+
+    window.addEventListener('mycfo:owners-updated', handleUpdate);
+    window.addEventListener('mycfo:profile-photo-updated', handleUpdate);
+    window.addEventListener('mycfo:assets-updated', handleUpdate);
+
+    return () => {
+      window.removeEventListener('mycfo:owners-updated', handleUpdate);
+      window.removeEventListener('mycfo:profile-photo-updated', handleUpdate);
+      window.removeEventListener('mycfo:assets-updated', handleUpdate);
+    };
+  }, []);
+
+  const overdueCount = DB.getPageAudit ? (DB.getPageAudit(30)?.totalOverdue || 0) : 0;
 
   const topTabs = [
     { key: 'portfolio', label: 'Portfolio' },
@@ -273,7 +298,7 @@ export const Header = ({
               if (!showNotifications) e.currentTarget.style.background = 'transparent';
               e.currentTarget.style.color = showNotifications ? theme.accent : '#6f7973';
             }}
-            title="Notifications & Monthly Data Refresh Reminder"
+            title={overdueCount > 0 ? `${overdueCount} Pages Require Data Import Update` : "All Pages Up to Date"}
             aria-label="Notifications"
             aria-expanded={showNotifications}
           >
@@ -281,33 +306,46 @@ export const Header = ({
               notifications
             </span>
 
-            {/* Glowing Pulsing Notification Dot */}
-            <span style={{
-              position: 'absolute',
-              top: '5px',
-              right: '5px',
-              display: 'flex',
-              height: '9px',
-              width: '9px'
-            }}>
-              <span className="animate-ping" style={{
-                position: 'absolute',
-                display: 'inline-flex',
-                height: '100%',
-                width: '100%',
-                borderRadius: '50%',
-                backgroundColor: '#10b981',
-                opacity: 0.75
-              }} />
+            {/* Overdue Count Badge or Green Dot */}
+            {overdueCount > 0 ? (
               <span style={{
-                position: 'relative',
-                display: 'inline-flex',
-                borderRadius: '50%',
-                height: '9px',
-                width: '9px',
-                backgroundColor: '#004532'
-              }} />
-            </span>
+                position: 'absolute',
+                top: '-2px',
+                right: '-2px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: '16px',
+                height: '16px',
+                padding: '0 3px',
+                borderRadius: '8px',
+                backgroundColor: '#ba1a1a',
+                color: '#ffffff',
+                fontSize: '9px',
+                fontWeight: 800,
+                boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+              }}>
+                {overdueCount}
+              </span>
+            ) : (
+              <span style={{
+                position: 'absolute',
+                top: '5px',
+                right: '5px',
+                display: 'flex',
+                height: '8px',
+                width: '8px'
+              }}>
+                <span style={{
+                  position: 'relative',
+                  display: 'inline-flex',
+                  borderRadius: '50%',
+                  height: '8px',
+                  width: '8px',
+                  backgroundColor: '#00674e'
+                }} />
+              </span>
+            )}
           </button>
 
           <NotificationPopover
@@ -317,6 +355,42 @@ export const Header = ({
             onNavigateToTab={onTopTabChange}
           />
         </div>
+
+        {/* Settings Icon Button */}
+        <button 
+          type="button" 
+          onClick={() => {
+            if (onNavigateToSection) onNavigateToSection('settings');
+          }}
+          style={{ 
+            position: 'relative',
+            background: 'transparent', 
+            border: 'none', 
+            color: '#6f7973', 
+            cursor: 'pointer', 
+            transition: 'all 0.2s ease',
+            width: '36px',
+            height: '36px',
+            borderRadius: '50%',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }} 
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = 'rgba(0, 69, 50, 0.06)';
+            e.currentTarget.style.color = '#181c1a';
+          }} 
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'transparent';
+            e.currentTarget.style.color = '#6f7973';
+          }}
+          title="System Settings, Data Backup & Migration"
+          aria-label="Settings"
+        >
+          <span className="material-symbols-outlined" style={{ fontSize: '22px', lineHeight: 1 }}>
+            settings
+          </span>
+        </button>
 
         {onLogout && (
           <button
@@ -352,8 +426,46 @@ export const Header = ({
           </button>
         )}
 
-        <button type="button" onClick={onProfileClick} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: 0, background: 'none', border: 'none', cursor: 'pointer' }}>
-          <span style={{ width: 32, height: 32, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: '#6f7973', border: '1px solid rgba(190, 201, 194, 0.32)', background: '#fff' }}>👤</span>
+        <button 
+          type="button" 
+          onClick={onProfileClick} 
+          style={{ 
+            display: 'flex', 
+            alignItems: 'center', 
+            gap: '8px', 
+            padding: '3px 10px 3px 4px', 
+            background: 'rgba(255, 255, 255, 0.9)', 
+            border: '1px solid rgba(190, 201, 194, 0.45)', 
+            borderRadius: '24px',
+            cursor: 'pointer',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+            transition: 'all 0.2s ease'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = '#ffffff';
+            e.currentTarget.style.borderColor = '#004532';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.9)';
+            e.currentTarget.style.borderColor = 'rgba(190, 201, 194, 0.45)';
+          }}
+          title={`Family Office Profile: ${primaryOwner?.name || 'Primary User'}`}
+          aria-label="Family Office Profile"
+        >
+          <img 
+            src={getFamilyAvatar(primaryOwner)} 
+            alt={primaryOwner?.name || 'Profile'}
+            style={{ 
+              width: 28, 
+              height: 28, 
+              borderRadius: '50%', 
+              objectFit: 'cover',
+              border: '1.5px solid #004532'
+            }} 
+          />
+          <span style={{ fontSize: '12px', fontWeight: 700, color: '#191c1a', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {primaryOwner?.name ? primaryOwner.name.split(' ')[0] : 'Profile'}
+          </span>
         </button>
       </div>
     </header>

@@ -5,6 +5,7 @@ import mycfoLogo from '../assets/ChatGPT Image May 13, 2026, 10_06_31 AM.png';
 import { theme, secretQuestions } from '../utils/constants';
 import { hashPassword, verifyPassword } from '../utils/formatters';
 import { DB } from '../utils/db';
+import MigrationRestoreModal from './MigrationRestoreModal';
 
 export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
   const [mode, setMode] = useState('signin');
@@ -18,6 +19,7 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showRestoreModal, setShowRestoreModal] = useState(false);
   const [forgotQuestion, setForgotQuestion] = useState(secretQuestions[0]);
   const [showPassword, setShowPassword] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -496,9 +498,36 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
                   </button>
                 </div>
               )}
+
+              <div style={{ textAlign: 'center', marginTop: '16px', paddingTop: '12px', borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowRestoreModal(true)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#0a422d',
+                    fontSize: '12px',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                >
+                  <span>☁️</span>
+                  <span>Migrating from another laptop? Restore Backup</span>
+                </button>
+              </div>
             </form>
           </div>
         </div>
+
+        <MigrationRestoreModal
+          isOpen={showRestoreModal}
+          onClose={() => setShowRestoreModal(false)}
+          onRestored={(user) => onAuthenticated(user)}
+        />
 
         <footer className="footer-links">
           <span>Legal</span>

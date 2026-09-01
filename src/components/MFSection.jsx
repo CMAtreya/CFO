@@ -5,23 +5,11 @@ import { genId, today } from '../utils/formatters';
 import { SectionNavigationContext } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
+import { batchUpdateMutualFundNAVs } from '../utils/priceupdater';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import ImportCASModal from './ImportCASModal';
 import { ALL_MF_CATEGORIES, resolveFundCategory, inferCategoryFromFundName, buildCategoryAllocation } from '../utils/mfCategoryEngine';
-
-const getOwnerAvatar = (ownerNameStr) => {
-  const name = (ownerNameStr || "").toLowerCase();
-  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("vikram")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
-  }
-  if (name.includes("mother") || name.includes("mom") || name.includes("mum") || name.includes("anita")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
-  }
-  if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
-  }
-  return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
-};
+import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 const getCategoryBadgeClass = (subType) => {
   const st = (subType || '').toLowerCase();
@@ -67,6 +55,9 @@ export default function MFSection({ owners = [], showToast }) {
   const [search, setSearch] = useState('');
   const [filterCap, setFilterCap] = useState('ALL');
   const [filterOwner, setFilterOwner] = useState('ALL');
+  const [isSyncingNavs, setIsSyncingNavs] = useState(false);
+  const [lastNavSyncTime, setLastNavSyncTime] = useState(() => new Date());
+  const [navSyncProgress, setNavSyncProgress] = useState({ current: 0, total: 0 });
 
   const { goBack: backFn } = useContext(SectionNavigationContext) || {};
 
@@ -99,6 +90,51 @@ export default function MFSection({ owners = [], showToast }) {
   useEffect(() => {
     loadDb();
   }, []);
+
+  // Real-Time Live NAV Sync function using official AMFI / MFAPI endpoint
+  const syncMutualFundNAVs = async (targetFunds = null, isAuto = false) => {
+    const list = targetFunds || data;
+    if (!list || list.length === 0) {
+      if (!isAuto && showToast) showToast("No mutual fund holdings found to sync", "info");
+      return;
+    }
+    setIsSyncingNavs(true);
+    try {
+      const res = await batchUpdateMutualFundNAVs(list, (curr, tot) => {
+        setNavSyncProgress({ current: curr, total: tot });
+      });
+      if (res && res.updated && res.updated.length > 0) {
+        const updatedMap = new Map(res.updated.map(u => [u.id, u]));
+        const newList = list.map(item => updatedMap.get(item.id) || item);
+        await DB.set('mf', newList);
+        setData(newList);
+        setLastNavSyncTime(new Date());
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+        }
+        if (!isAuto && showToast) {
+          showToast(`✅ Live NAVs updated for ${res.updated.length} mutual funds!`, 'success');
+        }
+      } else if (!isAuto && showToast) {
+        showToast(`Holdings already up to date with latest available NAVs`, 'info');
+      }
+    } catch (err) {
+      console.error('MF NAV sync error:', err);
+      if (!isAuto && showToast) showToast(`Failed to update live NAVs: ${err.message}`, 'error');
+    } finally {
+      setIsSyncingNavs(false);
+    }
+  };
+
+  // 5-Minute Auto-Sync Interval for Real-Time Mutual Fund NAVs
+  useEffect(() => {
+    if (!data || data.length === 0) return;
+    const autoSyncInterval = setInterval(() => {
+      const currentList = DB.get('mf') || [];
+      syncMutualFundNAVs(currentList, true);
+    }, 5 * 60 * 1000);
+    return () => clearInterval(autoSyncInterval);
+  }, [data.length]);
 
   const handleInputChange = (field, value) => {
     setForm(prev => {
@@ -376,8 +412,10 @@ export default function MFSection({ owners = [], showToast }) {
 
     const totalMarketVal = allocatedItems.reduce((s, it) => s + (Number(it.marketValue) || 0), 0);
     if (showToast) {
-      showToast(`Successfully imported ${allocatedItems.length} Mutual Funds (${fmtCurr(totalMarketVal)})!`, 'success');
+      showToast(`Successfully imported ${allocatedItems.length} Mutual Funds (${fmtCurr(totalMarketVal)})! Updating live NAVs...`, 'success');
     }
+    // Automatically fetch real-time official NAVs from AMFI / MFAPI
+    syncMutualFundNAVs(finalData, false);
   };
 
   // Handle CAS PDF Import Completion (with intelligent merge logic)
@@ -418,24 +456,24 @@ export default function MFSection({ owners = [], showToast }) {
         }
       });
     } else {
-      // Append mode
-      updatedList = [...importedSchemes, ...updatedList];
+      // Replace only this owner's funds
+      const otherOwnersFunds = updatedList.filter(item => String(item.owner_id) !== String(ownerId));
+      updatedList = [...importedSchemes, ...otherOwnersFunds];
       insertedCount = importedSchemes.length;
     }
 
     DB.set('mf', updatedList);
     setData(updatedList);
+    setShowCasModal(false);
 
-    const totalMkt = importedSchemes.reduce((s, it) => s + (Number(it.marketValue) || 0), 0);
     if (showToast) {
-      if (updatedCount > 0 && insertedCount > 0) {
-        showToast(`Updated ${updatedCount} and added ${insertedCount} Mutual Funds (${fmtCurr(totalMkt)}) for ${ownerName}!`, 'success');
-      } else if (updatedCount > 0) {
-        showToast(`Refreshed ${updatedCount} Mutual Funds (${fmtCurr(totalMkt)}) for ${ownerName}!`, 'success');
-      } else {
-        showToast(`Imported ${insertedCount} Mutual Funds (${fmtCurr(totalMkt)}) for ${ownerName}!`, 'success');
-      }
+      const msg = mergeMode === 'merge'
+        ? `CAS PDF imported: Updated ${updatedCount} and added ${insertedCount} schemes for ${ownerName || 'selected member'}! Updating live NAVs...`
+        : `CAS PDF imported: Replaced portfolio with ${insertedCount} schemes for ${ownerName || 'selected member'}! Updating live NAVs...`;
+      showToast(msg, 'success');
     }
+    // Automatically update latest NAVs
+    syncMutualFundNAVs(updatedList, false);
   };
 
   // Export Excel
@@ -695,6 +733,23 @@ export default function MFSection({ owners = [], showToast }) {
           </div>
 
           <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+            <button
+              type="button"
+              onClick={() => syncMutualFundNAVs(null, false)}
+              disabled={isSyncingNavs || data.length === 0}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 border rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0 ${
+                isSyncingNavs 
+                  ? 'bg-emerald-50 border-emerald-300 text-[#004532]' 
+                  : 'bg-white border-[#004532]/30 text-[#004532] hover:bg-[#e1f0da] hover:border-[#004532]'
+              } disabled:opacity-50`}
+              title={`Sync latest official NAVs from AMFI / MFAPI (Auto-syncs every 5 mins). Last synced: ${lastNavSyncTime.toLocaleTimeString('en-IN')}`}
+            >
+              <span className={`material-symbols-outlined text-[17px] text-[#004532] ${isSyncingNavs ? 'animate-spin' : ''}`}>
+                sync
+              </span>
+              <span>{isSyncingNavs ? "Syncing NAVs..." : "Sync Live NAVs"}</span>
+            </button>
+
             {data.length > 0 && (
               <button 
                 type="button"

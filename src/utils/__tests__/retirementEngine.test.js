@@ -332,4 +332,149 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     expect(postRetYear.rateApplied).toBe(0.07);
     expect(postRetYear.withdrawalAmount).toBeGreaterThan(retYear.withdrawalAmount); // Inflated withdrawal
   });
+
+  it('Deterministic Financial Engine: executes full deterministic protocol and calculates target required corpus and health score', async () => {
+    const { runDeterministicEngine, generateAICFOAdvisorAnalysis } = await import('../retirementEngine');
+
+    const inputs = {
+      current_age: 35,
+      retirement_age: 58,
+      life_expectancy: 95,
+      financial_assets: 8000000,
+      real_estate_assets: 5000000,
+      annual_income: 3000000,
+      savings_rate: 0.25,
+      annual_expenses: 1200000,
+      pre_ret_return: 0.11,
+      post_ret_return: 0.07,
+      inflation: 0.06,
+      med_inflation: 0.08,
+      swr: 0.04,
+      life_events: [
+        { name: 'Child Education', year: 2038, cost_today: 3000000, inflation: 0.07 }
+      ]
+    };
+
+    const output = runDeterministicEngine(inputs);
+
+    // 1. Reconcile Live Corpus
+    expect(output.reconciliation.starting_corpus).toBe(13000000);
+    expect(output.reconciliation.is_reconciled).toBe(true);
+    expect(output.mathematical_divergence_flags).toHaveLength(0);
+
+    // 2. Target Required Corpus
+    // Expense_Retirement = 1,200,000 * (1 + 0.06)^23
+    const expectedExpRet = Math.round(1200000 * Math.pow(1.06, 23));
+    const expectedTargetReq = Math.round(expectedExpRet / 0.04);
+    expect(output.target_required_metrics.expense_retirement).toBe(expectedExpRet);
+    expect(output.target_required_metrics.target_required_corpus).toBe(expectedTargetReq);
+
+    // 3. Monte Carlo 1,000 runs
+    expect(output.monte_carlo.iterations).toBe(1000);
+    expect(output.monte_carlo.success_percentage).toBeGreaterThanOrEqual(0);
+    expect(output.monte_carlo.success_percentage).toBeLessThanOrEqual(100);
+
+    // 4. Calibrated Health Score
+    expect(output.health_score.score).toBeGreaterThanOrEqual(0);
+    expect(output.health_score.score).toBeLessThanOrEqual(100);
+    expect(output.health_score.monte_carlo_weight).toBe(0.5);
+    expect(output.health_score.peak_corpus_weight).toBe(0.3);
+    expect(output.health_score.diversification_weight).toBe(0.2);
+
+    // 5. Generative AI CFO Advisor Analysis Layer
+    const advisorAnalysis = generateAICFOAdvisorAnalysis(output);
+    expect(['Surplus', 'On Track', 'Deficit']).toContain(advisorAnalysis.surplus_status);
+    expect(advisorAnalysis.peak_corpus_commentary).toContain('peaks at');
+    expect(advisorAnalysis.post_retirement_sustainability).toBeDefined();
+    expect(advisorAnalysis.asset_mix_audit).toContain('real estate assets');
+    expect(advisorAnalysis.life_events_impact).toContain('Child Education');
+    expect(Array.isArray(advisorAnalysis.critical_risk_factors)).toBe(true);
+
+    // 6. Canonical RetirementPlanResult Interface Contract
+    expect(output.status).toBeDefined();
+    expect(typeof output.healthScore).toBe('number');
+    expect(typeof output.monteCarloProbabilityPct).toBe('number');
+    expect(typeof output.confidenceLabel).toBe('string');
+    expect(output.liveCorpus).toBe(13000000);
+    expect(output.targetRequiredCorpus).toBe(expectedTargetReq);
+    expect(output.peakCorpusAge45).toBeGreaterThanOrEqual(13000000);
+    expect(typeof output.coverageRatioPct).toBe('number');
+    expect(typeof output.residualCorpusAge75).toBe('number');
+    expect(output.monthlyExpenseToday).toBe(100000);
+    expect(output.monthlyExpenseAtRetirement).toBe(Math.round(expectedExpRet / 12));
+    expect(Array.isArray(output.trajectory)).toBe(true);
+    expect(output.trajectory[0].age).toBe(35);
+    expect(output.trajectory[0].corpus).toBe(13000000); // Live base corpus identity asserted at starting age
+    expect(output.assetAllocation.liquidFinancialValue).toBe(8000000);
+    expect(output.assetAllocation.realEstateValue).toBe(5000000);
+  });
+
+  it('calculateTargetRequiredCorpus: enforces explicit guards against null, zero, and invalid horizons', async () => {
+    const { calculateTargetRequiredCorpus, runDeterministicEngine, generateAICFOAdvisorAnalysis } = await import('../retirementEngine');
+
+    // 1. Missing / Zero annual expenses -> insufficient_data
+    const res1 = calculateTargetRequiredCorpus({ annualExpenseAtRetirement: 0 });
+    expect(res1.targetRequiredCorpus).toBeNull();
+    expect(res1.status).toBe('insufficient_data');
+    expect(res1.message).toContain('Add your annual expenses');
+
+    const res2 = calculateTargetRequiredCorpus({ annualExpenseAtRetirement: null });
+    expect(res2.targetRequiredCorpus).toBeNull();
+    expect(res2.status).toBe('insufficient_data');
+
+    // 2. Invalid horizon (targetAge <= retirementAge) -> invalid_horizon
+    const res3 = calculateTargetRequiredCorpus({
+      annualExpenseAtRetirement: 1200000,
+      retirementAge: 60,
+      targetAge: 55
+    });
+    expect(res3.targetRequiredCorpus).toBeNull();
+    expect(res3.status).toBe('invalid_horizon');
+    expect(res3.message).toContain('Life expectancy must be greater');
+
+    // 3. Valid inputs with SWR
+    const res4 = calculateTargetRequiredCorpus({
+      annualExpenseAtRetirement: 6000000,
+      retirementAge: 45,
+      targetAge: 75,
+      safeWithdrawalRate: 0.04
+    });
+    expect(res4.status).toBe('ok');
+    expect(res4.targetRequiredCorpus).toBe(150000000); // 60L / 0.04 = 1.5 Cr * 10 = 15 Cr
+
+    // 4. Growing annuity formula when SWR = 0
+    const res5 = calculateTargetRequiredCorpus({
+      annualExpenseAtRetirement: 1000000,
+      postRetirementRate: 0.07,
+      healthcareInflationRate: 0.06,
+      retirementAge: 60,
+      targetAge: 70,
+      safeWithdrawalRate: 0
+    });
+    expect(res5.status).toBe('ok');
+    expect(res5.targetRequiredCorpus).toBeGreaterThan(0);
+
+    // 5. Deterministic engine with zero expenses -> NEVER claims 100% or SURPLUS
+    const zeroExpEngine = runDeterministicEngine({
+      current_age: 35,
+      retirement_age: 58,
+      life_expectancy: 95,
+      financial_assets: 238000,
+      real_estate_assets: 0,
+      annual_income: 0,
+      annual_expenses: 0,
+      pre_ret_return: 0.11,
+      post_ret_return: 0.07,
+      inflation: 0.06,
+      med_inflation: 0.08,
+      swr: 0.04
+    });
+    expect(zeroExpEngine.targetRequiredCorpus).toBeNull();
+    expect(zeroExpEngine.coverageRatioPct).toBeNull();
+    expect(zeroExpEngine.status).toBe('NEEDS_SETUP');
+
+    const zeroExpAnalysis = generateAICFOAdvisorAnalysis(zeroExpEngine);
+    expect(zeroExpAnalysis.surplus_status).toBe('Needs Setup');
+    expect(zeroExpAnalysis.peak_corpus_commentary).toContain('Add your annual expenses to calculate your required retirement corpus');
+  });
 });

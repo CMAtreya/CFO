@@ -481,13 +481,18 @@ export const batchUpdateMutualFundNAVs = async (funds, onProgress) => {
     
     if (result.success && result.data && result.data.nav > 0) {
       const units = Number(fund.unitBalance ?? fund.units ?? fund.qty ?? 0);
+      const cost = Number(fund.costValue ?? fund.investedAmount ?? 0);
       const newNav = Number(result.data.nav);
       const newMarketValue = units > 0 ? units * newNav : (Number(fund.marketValue) || 0);
+      const newGain = cost > 0 ? newMarketValue - cost : 0;
+      const newGainPct = cost > 0 ? (newGain / cost) * 100 : 0;
       
       const updatedFund = {
         ...fund,
         nav: newNav,
         marketValue: newMarketValue,
+        gain: newGain,
+        gainPct: newGainPct,
         navDate: result.data.date || new Date().toISOString().split('T')[0],
         lastNavUpdated: new Date().toISOString()
       };

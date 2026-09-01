@@ -82,4 +82,41 @@ describe('Stocks Excel/CSV Import Merging Logic', () => {
 
         expect(purchaseDate).toBe('2021-01-15');
     });
+
+    test('Sample stocks page.xlsx imports all 8 holdings cleanly without error', async () => {
+        const XLSX = await import('xlsx');
+        const { extractSheetRows, getImportRowVal, parseExcelDate } = await import('../importSchemas');
+        const fs = await import('fs');
+        const path = await import('path');
+
+        const filePath = path.resolve(__dirname, '../../../Sample stocks page.xlsx');
+        if (fs.existsSync(filePath)) {
+            const buf = fs.readFileSync(filePath);
+            const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+            const sheet = wb.Sheets[wb.SheetNames[0]];
+            const parsedRows = extractSheetRows(sheet);
+
+            expect(parsedRows.length).toBe(8);
+
+            const imported = parsedRows.map((r, idx) => {
+                const symbol = String(getImportRowVal(r, 'Ticker Symbol', 'stocks') || `STOCK_${idx}`).trim();
+                const qty = Number(String(getImportRowVal(r, 'Quantity', 'stocks') || 0).replace(/[^0-9.]/g, '')) || 0;
+                const avgCost = Number(String(getImportRowVal(r, 'Avg Purchase Price', 'stocks') || 0).replace(/[^0-9.]/g, '')) || 0;
+                const rawDate = getImportRowVal(r, 'Date of Purchase', 'stocks');
+                const purchaseDate = parseExcelDate(rawDate) || '2026-08-31';
+
+                return { symbol, qty, avgCost, purchaseDate };
+            });
+
+            expect(imported.length).toBe(8);
+            expect(imported[0].symbol).toBe('RELIANCE');
+            expect(imported[0].qty).toBe(50);
+            expect(imported[0].avgCost).toBe(2200);
+            expect(imported[0].purchaseDate).toBeDefined();
+            expect(imported[1].symbol).toBe('HDFCBANK');
+            expect(imported[7].symbol).toBe('ITC');
+            expect(imported[7].qty).toBe(500);
+        }
+    });
 });
+

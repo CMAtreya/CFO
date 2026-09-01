@@ -590,12 +590,18 @@ export function checkStockMergeOrInsert(newRecord, existingStocks) {
   const combinedCost = (existingQty * existingAvgCost) + (newQty * newAvgCost);
   const newAvgPrice = combinedQty > 0 ? Math.round((combinedCost / combinedQty) * 100) / 100 : 0;
 
+  const combinedPurchaseDate = existing.purchaseDate && newRecord.purchaseDate 
+    ? (existing.purchaseDate < newRecord.purchaseDate ? existing.purchaseDate : newRecord.purchaseDate)
+    : (existing.purchaseDate || newRecord.purchaseDate || new Date().toISOString().split('T')[0]);
+
   return {
     action: 'merge',
     existingItem: existing,
     newItem: newRecord,
     updatedQuantity: combinedQty,
-    updatedAvgPrice: newAvgPrice
+    updatedAvgPrice: newAvgPrice,
+    updatedPurchaseDate: combinedPurchaseDate
   };
 }
+
 

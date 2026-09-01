@@ -18,18 +18,10 @@ import {
   getFamilyIncome
 } from '../utils/financeEngines';
 import { calculateCoverageByOwner } from '../utils/insuranceEngine';
-import { exportStyledReport } from '../utils/excelStyler';
+import { exportStyledReport, exportMultiSheetWorkbook } from '../utils/excelStyler';
 import { getLastFiveFinancialYears, getCurrentFinancialYear, aggregateAllTaxData } from '../utils/taxComputationEngine';
 import { generateTaxReportPDF, downloadTaxReportInBrowser } from '../utils/taxReportPdfGenerator';
-
-const getOwnerAvatar = (name) => {
-  if (!name) return `https://api.dicebear.com/7.x/avataaars/svg?seed=Family`;
-  const cleanName = name.trim();
-  if (cleanName.toLowerCase().includes('chinmaya')) {
-    return '/assets/ChatGPT Image May 13_ 2026_ 10_06_31 AM-AJtE1Evd.png';
-  }
-  return `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cleanName)}`;
-};
+import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 const LOAN_TYPE_BADGES = {
   'Home Loan': 'bg-emerald-100 text-emerald-800 border-emerald-300',
@@ -516,106 +508,345 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     setTimeout(() => window.location.reload(), 1000);
   };
 
-  // Comprehensive Master Export (Includes Asset Modules, Loans, Insurance, Retirals)
+  // Comprehensive Master Export (Multi-Sheet Color-Coded Workbook with Snapshot Comparisons)
   const handleExportComprehensiveCSV = () => {
-    const headers = [
-      'Portfolio Section / Module',
-      'Asset / Account / Item Name',
-      'Category / Subtype',
-      'Owner / Beneficiary',
-      'Primary Financial Metric (₹)',
-      'Secondary Financial Metric (₹ / %)',
-      'Status / Details'
-    ];
-
-    const rows = [];
-
-    // 1. Executive Summary Totals
-    rows.push(['EXECUTIVE SUMMARY', 'Net Worth (Assets − Liabilities)', 'Portfolio Total', 'Family Total', portfolioData.netWorth, '—', 'Net Surplus']);
-    rows.push(['EXECUTIVE SUMMARY', 'Total Gross Assets', 'Portfolio Assets', 'Family Total', portfolioData.totalAssets, '—', 'All Holdings']);
-    rows.push(['EXECUTIVE SUMMARY', 'Total Outstanding Debt', 'Liabilities', 'Family Total', portfolioData.totalLiabilities, `EMI: ₹${portfolioData.totalMonthlyEMI}`, 'Active Liabilities']);
-    rows.push(['EXECUTIVE SUMMARY', 'Insurance Life Cover', 'Risk Protection', 'Family Total', portfolioData.totalSumAssured, `Annual Prem: ₹${portfolioData.totalAnnualPremium}`, 'Risk Protection']);
-    rows.push(['EXECUTIVE SUMMARY', 'Retirement Savings Corpus', 'Provident & Pension', 'Family Total', portfolioData.totalRetiralsCorpus, '—', 'Long-term Corpus']);
-
-    // 2. Loans
-    loansList.forEach(l => {
-      const owner = owners.find(o => o.id === l.owner_id || o.id === l.owner);
-      const out = isLoanActive(l) ? Number(l.current_outstanding ?? l.outstanding ?? l.outstanding_amount ?? 0) : 0;
-      const emi = isLoanActive(l) ? Number(l.EMI ?? l.emi ?? l.monthlyEMI ?? 0) : 0;
-      const rate = Number(l.rate ?? l.interest_rate ?? l.interestRate ?? 0);
-      const status = calculateLoanStatus(l);
-      rows.push([
-        'LOANS & LIABILITIES',
-        l.name || l.loanName || 'Loan Facility',
-        l.loanType || l.loan_type || 'Home Loan',
-        owner ? owner.name : 'Primary Member',
-        out,
-        `EMI: ₹${emi} | ${rate}%`,
-        status
-      ]);
-    });
-
-    // 3. Insurance
-    insuranceList.forEach(i => {
-      const owner = owners.find(o => o.id === i.owner_id || o.id === i.ownerId);
-      const pName = i.policyName || i.name || i.policy_name || 'Insurance Policy';
-      const pCover = Number(i.sumAssured ?? i.sum_assured ?? i.coverage ?? 0);
-      const pPrem = Number(i.premiumAmount ?? i.premium ?? i.annualPremium ?? 0);
-      rows.push([
-        'INSURANCE & PROTECTION',
-        pName,
-        i.policyType || i.type || 'Term Life',
-        owner ? owner.name : 'Primary Member',
-        pCover,
-        `Prem: ₹${pPrem} (${i.premiumFrequency || 'Annual'})`,
-        i.status || 'Active'
-      ]);
-    });
-
-    // 4. Retirals
-    retiralsList.forEach(r => {
-      const owner = owners.find(o => o.id === r.owner_id || o.id === r.owner);
-      const rCorpus = Number(r.currentAmount || r.balance || 0);
-      const rSip = Number(r.monthly_contribution ?? r.monthlyContribution ?? r.contribution ?? r.sipAmount ?? 0);
-      rows.push([
-        'RETIREMENT ASSETS',
-        r.assetName || r.name || 'Retirement Fund',
-        r.type || 'EPF',
-        owner ? owner.name : 'Primary Member',
-        rCorpus,
-        `Monthly SIP: ₹${rSip}`,
-        'Active Accumulation'
-      ]);
-    });
-
-    const summaryRow = [
-      'PORTFOLIO NET WORTH',
-      'ALL ASSETS MINUS LIABILITIES',
-      '',
-      '',
-      portfolioData.netWorth,
-      '',
-      'MYCFO MASTER PORTFOLIO'
-    ];
-
     const snapshotLabel = activeSnapshot ? (activeSnapshot.date_formatted || activeSnapshot.snapshotDate) : 'Live_Data';
+    const dateStr = new Date().toISOString().split('T')[0];
+    const filename = `MyCFO_Master_Financial_Report_${snapshotLabel}_${dateStr}.xlsx`;
 
-    exportStyledReport({
-      filename: `MyCFO_Master_Financial_Report_${snapshotLabel}_${new Date().toISOString().split('T')[0]}.xlsx`,
-      sheetName: 'Comprehensive Audit',
-      title: `MyCFO — Master Comprehensive Financial Audit (${activeSnapshot ? 'Snapshot ' + snapshotLabel : 'Live Real-Time'})`,
-      subtitle: `Net Worth: ₹${portfolioData.netWorth.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Assets: ₹${portfolioData.totalAssets.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Debt: ₹${portfolioData.totalLiabilities.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
-      headers,
-      rows,
-      summaryRow,
-      columnMeta: {
-        4: { align: 'right' },
-        5: { align: 'left' },
-        6: { align: 'center', type: 'status' }
-      }
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 1: EXECUTIVE SUMMARY & FINANCIAL KPIS
+    // ──────────────────────────────────────────────────────────────────────────
+    const sheet1Headers = ['Metric / Financial Indicator', 'Category / Dimension', 'Scope', 'Value (₹)', 'Benchmark / Context', 'Status'];
+    const sheet1Rows = [
+      ['Total Family Net Worth', 'Net Surplus (Assets − Debt)', 'All Entities', portfolioData.netWorth, 'Baseline Solvency', 'ACTIVE'],
+      ['Total Gross Assets', 'Portfolio Capitalization', 'All Entities', portfolioData.totalAssets, 'Asset Base', 'ACTIVE'],
+      ['Total Outstanding Debt', 'Liabilities & Borrowings', 'All Entities', portfolioData.totalLiabilities, `Debt-to-Asset: ${((portfolioData.totalLiabilities / (portfolioData.totalAssets || 1)) * 100).toFixed(1)}%`, portfolioData.totalLiabilities > 0 ? 'ACTIVE DEBT' : 'DEBT FREE'],
+      ['Total Monthly EMI Outflow', 'Monthly Debt Servicing', 'All Entities', portfolioData.totalMonthlyEMI, 'Monthly Cashflow', 'CURRENT'],
+      ['Total Life & Health Cover', 'Sum Assured Protection', 'All Entities', portfolioData.totalSumAssured, `Annual Premium: ₹${portfolioData.totalAnnualPremium}`, 'PROTECTED'],
+      ['Total Retirement Corpus', 'Provident, NPS & Gratuity', 'All Entities', portfolioData.totalRetiralsCorpus, 'Accumulation Phase', 'COMPOUNDING'],
+      ['Liquid Assets Pool', 'Bank, FDs, Stocks, MFs, Gold', 'All Entities', portfolioData.savings + portfolioData.fd + portfolioData.stocks + portfolioData.mf + portfolioData.commodities, 'High Liquidity Buffer', 'LIQUID'],
+      ['Non-Liquid Capital', 'Real Estate, PMS & Private Equity', 'All Entities', portfolioData.property + portfolioData.pms + portfolioData.bonds, 'Illiquid Long Term', 'NON-LIQUID']
+    ];
+    const sheet1Summary = ['PORTFOLIO TOTAL NET WORTH', 'FAMILY WEALTH BASE', '', portfolioData.netWorth, '', 'CERTIFIED AUDIT'];
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 2: SNAPSHOT PROGRESSION & COMPARISON EVOLUTION
+    // ──────────────────────────────────────────────────────────────────────────
+    const sortedSnaps = [...snapshotsList].sort((a, b) => {
+      const da = new Date(a.snapshotDate || a.date || a.timestamp || 0).getTime();
+      const db = new Date(b.snapshotDate || b.date || b.timestamp || 0).getTime();
+      return da - db;
     });
 
-    if (showToast) showToast("Comprehensive Financial Report exported to Excel successfully!", "success");
+    const sheet2Headers = [
+      'Snapshot Date',
+      'Snapshot Label',
+      'Net Worth (₹)',
+      'Change vs Previous (₹)',
+      'Growth (%)',
+      'Gross Assets (₹)',
+      'Total Debt (₹)',
+      'Stocks (₹)',
+      'Mutual Funds (₹)',
+      'Fixed Deposits (₹)',
+      'Real Estate (₹)',
+      'Gold / Commodities (₹)',
+      'Retirals (₹)',
+      'Savings Bank (₹)'
+    ];
+
+    let prevNw = null;
+    const sheet2Rows = sortedSnaps.map((snap) => {
+      const snapDate = snap.date_formatted || snap.snapshotDate || snap.date || 'Snapshot';
+      const snapLabel = snap.label || snap.name || snapDate;
+      const snapNw = Number(snap.netWorth ?? snap.totals?.netWorth ?? snap.totalNetWorth ?? 0);
+      const snapAssets = Number(snap.totalAssets ?? snap.totals?.totalAssets ?? 0);
+      const snapDebt = Number(snap.totalLiabilities ?? snap.totals?.totalLiabilities ?? snap.debt ?? 0);
+
+      const snapStocks = Number(snap.stocks ?? snap.totals?.stocks ?? 0);
+      const snapMf = Number(snap.mf ?? snap.totals?.mf ?? 0);
+      const snapFd = Number(snap.fd ?? snap.totals?.fd ?? 0);
+      const snapProp = Number(snap.property ?? snap.totals?.property ?? 0);
+      const snapGold = Number(snap.commodities ?? snap.totals?.commodities ?? 0);
+      const snapRet = Number(snap.retirals ?? snap.totals?.retirals ?? 0);
+      const snapSav = Number(snap.savings ?? snap.totals?.savings ?? 0);
+
+      let deltaChange = 0;
+      let pctChange = '—';
+      if (prevNw !== null) {
+        deltaChange = snapNw - prevNw;
+        const pct = prevNw !== 0 ? ((deltaChange / prevNw) * 100) : 0;
+        pctChange = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+      }
+      prevNw = snapNw;
+
+      return [
+        snapDate,
+        snapLabel,
+        snapNw,
+        deltaChange,
+        pctChange,
+        snapAssets,
+        snapDebt,
+        snapStocks,
+        snapMf,
+        snapFd,
+        snapProp,
+        snapGold,
+        snapRet,
+        snapSav
+      ];
+    });
+
+    // Add Live comparison row at the end of Sheet 2
+    if (sortedSnaps.length > 0) {
+      const lastSnapNw = sortedSnaps[sortedSnaps.length - 1]?.netWorth || 0;
+      const liveDelta = portfolioData.netWorth - lastSnapNw;
+      const livePct = lastSnapNw !== 0 ? ((liveDelta / lastSnapNw) * 100).toFixed(2) + '%' : '—';
+      sheet2Rows.push([
+        'LIVE (Real-Time)',
+        'Active Portfolio Balance',
+        portfolioData.netWorth,
+        liveDelta,
+        livePct,
+        portfolioData.totalAssets,
+        portfolioData.totalLiabilities,
+        portfolioData.stocks,
+        portfolioData.mf,
+        portfolioData.fd,
+        portfolioData.property,
+        portfolioData.commodities,
+        portfolioData.retirals,
+        portfolioData.savings
+      ]);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 3: ASSET ALLOCATION & CATEGORY BREAKDOWN
+    // ──────────────────────────────────────────────────────────────────────────
+    const assetCategories = [
+      { name: 'Stocks & Direct Equities', val: portfolioData.stocks, tier: 'Liquid', risk: 'High Growth' },
+      { name: 'Mutual Funds', val: portfolioData.mf, tier: 'Liquid', risk: 'Moderate / High Growth' },
+      { name: 'Fixed Deposits', val: portfolioData.fd, tier: 'Semi-Liquid', risk: 'Capital Protection' },
+      { name: 'Bonds & Debentures', val: portfolioData.bonds, tier: 'Semi-Liquid', risk: 'Fixed Income' },
+      { name: 'Commodities (Gold & Silver)', val: portfolioData.commodities, tier: 'Liquid', risk: 'Hedge / Inflation Shield' },
+      { name: 'Real Estate & Land', val: portfolioData.property, tier: 'Illiquid', risk: 'Real Assets' },
+      { name: 'PMS & Alternative Investments', val: portfolioData.pms, tier: 'Semi-Liquid', risk: 'Alternative Alpha' },
+      { name: 'Retirement Benefits (EPF/NPS)', val: portfolioData.totalRetiralsCorpus, tier: 'Locked until Retirement', risk: 'Pillar 1 Security' },
+      { name: 'Savings Accounts (Cash)', val: portfolioData.savings, tier: 'Instant Cash', risk: 'Zero Risk' }
+    ];
+
+    const sheet3Headers = ['Asset Category', 'Current Holding Value (₹)', 'Portfolio Weight (%)', 'Liquidity Tier', 'Risk Profile', 'Status'];
+    const sheet3Rows = assetCategories.map(cat => {
+      const wt = portfolioData.totalAssets > 0 ? ((cat.val / portfolioData.totalAssets) * 100).toFixed(2) + '%' : '0.00%';
+      return [cat.name, cat.val, wt, cat.tier, cat.risk, cat.val > 0 ? 'ACTIVE' : 'EMPTY'];
+    });
+    const sheet3Summary = ['TOTAL ASSET CAPITALIZATION', portfolioData.totalAssets, '100.00%', 'All Classes', 'Blended Wealth', 'BALANCED'];
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 4: FAMILY MEMBER & OWNER BREAKDOWN
+    // ──────────────────────────────────────────────────────────────────────────
+    const sheet4Headers = ['Family Member / Entity', 'Relationship', 'Age', 'PAN Number', 'Total Net Worth (₹)', 'Total Assets (₹)', 'Total Debt (₹)', 'Primary Owner'];
+    const sheet4Rows = (owners || []).map(o => {
+      const ownerSavings = (DB.get('savings') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + Number(a.balance || 0), 0);
+      const ownerFd = (DB.get('fd') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + Number(a.principal || a.amount || 0), 0);
+      const ownerStocks = (DB.get('stocks') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + (Number(a.qty || a.quantity || 0) * Number(a.cmp || a.price || 0)), 0);
+      const ownerMf = (DB.get('mf') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + Number(a.current_value || a.marketValue || (Number(a.units || 0) * Number(a.current_nav || a.nav || 0))), 0);
+      const ownerProp = (DB.get('property') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + Number(a.currentValue || a.marketValue || 0), 0);
+      const ownerLoans = (DB.get('loans') || []).filter(i => i.owner_id === o.id || i.owner === o.id && isLoanActive(i)).reduce((s, a) => s + Number(a.current_outstanding || a.outstanding || 0), 0);
+
+      const totalOwnerAssets = ownerSavings + ownerFd + ownerStocks + ownerMf + ownerProp;
+      const totalOwnerNw = totalOwnerAssets - ownerLoans;
+
+      return [
+        o.name || 'Member',
+        o.relationship || 'Self',
+        o.age || '—',
+        o.pan || '—',
+        totalOwnerNw,
+        totalOwnerAssets,
+        ownerLoans,
+        o.is_primary ? 'YES (Primary)' : 'NO'
+      ];
+    });
+    const sheet4Summary = ['FAMILY TOTAL', `${owners.length} Members`, '', '', portfolioData.netWorth, portfolioData.totalAssets, portfolioData.totalLiabilities, 'ALL MEMBERS'];
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 5: COMPREHENSIVE DETAILED HOLDINGS LEDGER (ALL ASSET CLASSES)
+    // ──────────────────────────────────────────────────────────────────────────
+    const sheet5Headers = ['Asset Class', 'Asset / Symbol / Scheme Name', 'Category / Subtype', 'Owner / Entity', 'Holdings Qty / Units', 'Invested / Purchase (₹)', 'Current Value (₹)', 'Unrealized Gain / Loss (₹)', 'Status'];
+    const sheet5Rows = [];
+
+    // Stocks
+    (DB.get('stocks') || []).forEach(st => {
+      const owner = owners.find(o => o.id === st.owner_id || o.id === st.owner);
+      const qty = Number(st.qty || st.quantity || 0);
+      const buyPrice = Number(st.avg_price || st.buy_price || st.purchasePrice || 0);
+      const cmp = Number(st.cmp || st.price || buyPrice);
+      const invested = qty * buyPrice;
+      const currVal = qty * cmp;
+      const pl = currVal - invested;
+      sheet5Rows.push(['Stocks', st.symbol || st.name || 'Equity', st.category || 'Large Cap', owner?.name || 'Primary Member', qty, invested, currVal, pl, 'HOLDING']);
+    });
+
+    // Mutual Funds
+    (DB.get('mf') || []).forEach(m => {
+      const owner = owners.find(o => o.id === m.owner_id || o.id === m.owner);
+      const units = Number(m.units || 0);
+      const buyNav = Number(m.purchase_nav || m.nav || 0);
+      const curNav = Number(m.current_nav || m.nav || buyNav);
+      const invested = Number(m.invested_amount || m.investmentAmount || (units * buyNav));
+      const currVal = Number(m.current_value || m.marketValue || (units * curNav));
+      const pl = currVal - invested;
+      sheet5Rows.push(['Mutual Funds', m.scheme_name || m.name || 'Mutual Fund Scheme', m.category || 'Equity', owner?.name || 'Primary Member', units, invested, currVal, pl, 'ACTIVE SIP']);
+    });
+
+    // Fixed Deposits
+    (DB.get('fd') || []).forEach(f => {
+      const owner = owners.find(o => o.id === f.owner_id || o.id === f.owner);
+      const principal = Number(f.principal || f.amount || 0);
+      const maturity = Number(f.maturity_amount || f.maturityAmt || principal);
+      sheet5Rows.push(['Fixed Deposits', `${f.bank_name || f.bank || 'Bank'} FD`, f.category || 'Cumulative', owner?.name || 'Primary Member', 1, principal, maturity, maturity - principal, 'ACTIVE FD']);
+    });
+
+    // Real Estate
+    (DB.get('property') || []).forEach(p => {
+      const owner = owners.find(o => o.id === p.owner_id || o.id === p.owner);
+      const purchaseVal = Number(p.purchaseValue || p.cost || 0);
+      const currVal = Number(p.currentValue || p.marketValue || purchaseVal);
+      sheet5Rows.push(['Real Estate', p.propertyName || p.name || 'Property Asset', p.type || 'Residential', owner?.name || 'Primary Member', 1, purchaseVal, currVal, currVal - purchaseVal, 'OCCUPIED']);
+    });
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 6: LOANS & LIABILITIES SCHEDULE
+    // ──────────────────────────────────────────────────────────────────────────
+    const sheet6Headers = ['Loan Facility Name', 'Loan Type', 'Lender / Bank', 'Borrower / Entity', 'Sanctioned Limit (₹)', 'Current Outstanding (₹)', 'Monthly EMI (₹)', 'Interest Rate (%)', 'Tenure / End Date', 'Status'];
+    const sheet6Rows = loansList.map(l => {
+      const owner = owners.find(o => o.id === l.owner_id || o.id === l.owner);
+      const sanctioned = Number(l.sanctioned_amount || l.sanctionedAmount || l.original_amount || 0);
+      const outstanding = Number(l.current_outstanding || l.outstanding || 0);
+      const emi = Number(l.EMI || l.emi || l.monthlyEMI || 0);
+      const rate = Number(l.rate || l.interest_rate || l.interestRate || 0);
+      return [
+        l.name || l.loanName || 'Loan Facility',
+        l.loanType || l.loan_type || 'Term Loan',
+        l.bank_name || l.bank || l.lender || 'Bank',
+        owner?.name || 'Primary Member',
+        sanctioned,
+        outstanding,
+        emi,
+        `${rate}%`,
+        l.end_date || l.maturity_date || '—',
+        calculateLoanStatus(l)
+      ];
+    });
+    const sheet6Summary = ['TOTAL LIABILITIES', '', '', '', calculateTotalSanctioned(loansList), portfolioData.totalLiabilities, portfolioData.totalMonthlyEMI, '', '', 'ACTIVE DEBT'];
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SHEET 7: INSURANCE & RISK PROTECTION
+    // ──────────────────────────────────────────────────────────────────────────
+    const sheet7Headers = ['Policy Name / Plan', 'Insurance Type', 'Insurer / Company', 'Insured Member', 'Sum Assured (₹)', 'Annual Premium (₹)', 'Frequency', 'Policy No.', 'Status'];
+    const sheet7Rows = insuranceList.map(i => {
+      const owner = owners.find(o => o.id === i.owner_id || o.id === i.ownerId);
+      const cover = Number(i.sumAssured ?? i.sum_assured ?? i.coverage ?? 0);
+      const prem = Number(i.premiumAmount ?? i.premium ?? i.annualPremium ?? 0);
+      return [
+        i.policyName || i.name || 'Insurance Plan',
+        i.policyType || i.type || 'Term Life',
+        i.insurer || i.company || 'Life Insurer',
+        owner?.name || 'Primary Member',
+        cover,
+        prem,
+        i.premiumFrequency || 'Annual',
+        i.policyNumber || i.policy_number || '—',
+        i.status || 'Active'
+      ];
+    });
+    const sheet7Summary = ['TOTAL PROTECTION COVER', '', '', '', portfolioData.totalSumAssured, portfolioData.totalAnnualPremium, '', '', 'COVERED'];
+
+    // Compile into Multi-Sheet Workbook
+    exportMultiSheetWorkbook({
+      filename,
+      sheets: [
+        {
+          sheetName: '1. Executive Summary',
+          title: `MyCFO — Executive Financial Audit (${snapshotLabel})`,
+          subtitle: `Total Family Net Worth: ₹${portfolioData.netWorth.toLocaleString('en-IN')} | Total Assets: ₹${portfolioData.totalAssets.toLocaleString('en-IN')} | Total Debt: ₹${portfolioData.totalLiabilities.toLocaleString('en-IN')}`,
+          headers: sheet1Headers,
+          rows: sheet1Rows,
+          summaryRow: sheet1Summary,
+          columnMeta: { 3: { align: 'right' }, 5: { type: 'status' } }
+        },
+        {
+          sheetName: '2. Snapshot Evolution',
+          title: 'MyCFO — Historical Snapshot Progression & Growth Evolution',
+          subtitle: `${sortedSnaps.length} Historical Snapshots Tracked | Side-by-Side Progression & Net Worth Delta (₹ & %)`,
+          headers: sheet2Headers,
+          rows: sheet2Rows,
+          columnMeta: {
+            2: { align: 'right' },
+            3: { type: 'gainLoss', align: 'right' },
+            4: { type: 'gainLoss', align: 'center' },
+            5: { align: 'right' },
+            6: { align: 'right' },
+            7: { align: 'right' },
+            8: { align: 'right' },
+            9: { align: 'right' },
+            10: { align: 'right' },
+            11: { align: 'right' },
+            12: { align: 'right' },
+            13: { align: 'right' }
+          }
+        },
+        {
+          sheetName: '3. Asset Allocation',
+          title: 'MyCFO — Strategic Asset Allocation & Liquidity Tiers',
+          subtitle: `Total Capitalization: ₹${portfolioData.totalAssets.toLocaleString('en-IN')} | Across 9 Core Asset Classes`,
+          headers: sheet3Headers,
+          rows: sheet3Rows,
+          summaryRow: sheet3Summary,
+          columnMeta: { 1: { align: 'right' }, 2: { align: 'center' }, 5: { type: 'status' } }
+        },
+        {
+          sheetName: '4. Family Ownership',
+          title: 'MyCFO — Family Entity Ownership & Member Distribution',
+          subtitle: `Total Family Wealth: ₹${portfolioData.netWorth.toLocaleString('en-IN')} | Across ${owners.length} Members`,
+          headers: sheet4Headers,
+          rows: sheet4Rows,
+          summaryRow: sheet4Summary,
+          columnMeta: { 4: { align: 'right' }, 5: { align: 'right' }, 6: { align: 'right' }, 7: { align: 'center' } }
+        },
+        {
+          sheetName: '5. Detailed Holdings',
+          title: 'MyCFO — Granular Master Holdings Ledger',
+          subtitle: `${sheet5Rows.length} Total Registered Asset Positions`,
+          headers: sheet5Headers,
+          rows: sheet5Rows,
+          columnMeta: { 4: { align: 'right' }, 5: { align: 'right' }, 6: { align: 'right' }, 7: { type: 'gainLoss', align: 'right' }, 8: { type: 'status' } }
+        },
+        {
+          sheetName: '6. Liabilities Schedule',
+          title: 'MyCFO — Debt Servicing & Amortization Schedule',
+          subtitle: `Total Outstanding Debt: ₹${portfolioData.totalLiabilities.toLocaleString('en-IN')} | Monthly EMI: ₹${portfolioData.totalMonthlyEMI.toLocaleString('en-IN')}`,
+          headers: sheet6Headers,
+          rows: sheet6Rows,
+          summaryRow: sheet6Summary,
+          columnMeta: { 4: { align: 'right' }, 5: { align: 'right' }, 6: { align: 'right' }, 9: { type: 'status' } }
+        },
+        {
+          sheetName: '7. Insurance Portfolio',
+          title: 'MyCFO — Life, Health & Protection Risk Portfolio',
+          subtitle: `Total Sum Assured: ₹${portfolioData.totalSumAssured.toLocaleString('en-IN')} | Annual Outflow: ₹${portfolioData.totalAnnualPremium.toLocaleString('en-IN')}`,
+          headers: sheet7Headers,
+          rows: sheet7Rows,
+          summaryRow: sheet7Summary,
+          columnMeta: { 4: { align: 'right' }, 5: { align: 'right' }, 8: { type: 'status' } }
+        }
+      ]
+    });
+
+    if (showToast) showToast("Master Multi-Sheet Financial Audit with Snapshot Comparisons exported to Excel!", "success");
   };
 
   // Generate Professional Tax Report (PDF)

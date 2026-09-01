@@ -762,6 +762,8 @@ export function calculateNetWorthByMember(owners = [], dbGetter = null) {
       relationship: member.relationship || (member.is_primary ? 'Self' : 'Family Member'),
       isPrimary: !!member.is_primary,
       age: Number(member.age) || null,
+      photo: member.photo || member.avatar || '',
+      avatar: member.avatar || member.photo || '',
       netWorth,
       assets,
       liabilities,

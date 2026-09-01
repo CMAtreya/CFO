@@ -1,18 +1,29 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { DB } from '../utils/db';
 
-const ASSET_PAGES = [
-  { id: 'stocks', label: 'Stocks', icon: '📈' },
-  { id: 'mf', label: 'Mutual Funds', icon: '📊' },
-  { id: 'fd', label: 'Fixed Deposits', icon: '💰' },
-  { id: 'bonds', label: 'Bonds', icon: '📃' },
-  { id: 'commodities', label: 'Commodities', icon: '🪙' },
-  { id: 'pms', label: 'PMS & Alternatives', icon: '💼' },
-  { id: 'property', label: 'Real Estate', icon: '🏠' },
-  { id: 'loans', label: 'Loans & EMI', icon: '🏦' },
-  { id: 'insurance', label: 'Insurance', icon: '🛡️' },
-  { id: 'retirals', label: 'Retirement Benefits', icon: '🧓' },
-  { id: 'savings', label: 'Savings Accounts', icon: '🏦' },
-];
+function formatAuditDate(isoString) {
+  if (!isoString) return 'Never updated';
+  try {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return 'Never updated';
+    
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const isYesterday = d.toDateString() === yesterday.toDateString();
+
+    const timeStr = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+    if (isToday) return `Today, ${timeStr}`;
+    if (isYesterday) return `Yesterday, ${timeStr}`;
+    
+    return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, ${timeStr}`;
+  } catch (e) {
+    return 'Never updated';
+  }
+}
 
 export const NotificationPopover = ({
   isOpen,
@@ -21,10 +32,23 @@ export const NotificationPopover = ({
   onNavigateToTab
 }) => {
   const popoverRef = useRef(null);
-  const [lastRefreshed, setLastRefreshed] = useState(() => {
-    return localStorage.getItem('mycfo_last_data_refresh') || null;
-  });
+  const [auditData, setAuditData] = useState(() => DB.getPageAudit(30));
+  const [activeTab, setActiveTab] = useState('needing_update');
   const [justUpdated, setJustUpdated] = useState(false);
+
+  const refreshAudit = () => {
+    const audit = DB.getPageAudit(30);
+    setAuditData(audit);
+    if (audit.needingUpdate.length === 0 && activeTab === 'needing_update') {
+      setActiveTab('all');
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      refreshAudit();
+    }
+  }, [isOpen]);
 
   // Close on outside click or Escape key
   useEffect(() => {
@@ -51,20 +75,25 @@ export const NotificationPopover = ({
     };
   }, [isOpen, onClose]);
 
-  const handleMarkAsUpdated = () => {
-    const nowISO = new Date().toISOString();
-    localStorage.setItem('mycfo_last_data_refresh', nowISO);
-    setLastRefreshed(nowISO);
+  const handleMarkAllUpdated = () => {
+    DB.markAllPagesUpdatedToday();
+    refreshAudit();
     setJustUpdated(true);
-    setTimeout(() => setJustUpdated(false), 4000);
+    setTimeout(() => setJustUpdated(false), 3500);
   };
 
-  const handleNavigate = (sectionId) => {
+  const handleMarkSinglePageUpdated = (e, table) => {
+    e.stopPropagation();
+    DB.markPageUpdatedToday(table);
+    refreshAudit();
+  };
+
+  const handleNavigate = (page) => {
     if (onNavigateToSection) {
-      onNavigateToSection(sectionId);
+      onNavigateToSection(page.section || page.id);
     }
     if (onNavigateToTab) {
-      onNavigateToTab('portfolio');
+      onNavigateToTab(page.tab || 'portfolio');
     }
     onClose();
   };
@@ -79,29 +108,19 @@ export const NotificationPopover = ({
     onClose();
   };
 
-  // Calculate refresh status
-  const getRefreshStatus = () => {
-    if (!lastRefreshed) {
-      return { text: 'Update Recommended', isOverdue: true, daysText: 'First import required' };
-    }
-    const days = Math.floor((Date.now() - new Date(lastRefreshed).getTime()) / (1000 * 60 * 60 * 24));
-    if (days === 0) {
-      return { text: 'Up to Date', isOverdue: false, daysText: 'Updated today' };
-    } else if (days < 30) {
-      return { text: 'Current', isOverdue: false, daysText: `Updated ${days}d ago (Next in ${30 - days}d)` };
-    } else {
-      return { text: 'Refresh Due', isOverdue: true, daysText: `Updated ${days}d ago (> 30 days)` };
-    }
-  };
-
-  const status = getRefreshStatus();
-
   if (!isOpen) return null;
+
+  const { needingUpdate, upToDate, allPages, totalOverdue } = auditData;
+  const displayedPages = activeTab === 'needing_update' 
+    ? needingUpdate 
+    : activeTab === 'up_to_date' 
+      ? upToDate 
+      : allPages;
 
   return (
     <div
       ref={popoverRef}
-      className="absolute right-0 top-full mt-2 w-[440px] max-w-[calc(100vw-32px)] bg-white rounded-2xl shadow-2xl border border-[#bec9c2]/40 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200"
+      className="absolute right-0 top-full mt-2 w-[470px] max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-2xl border border-[#bec9c2]/40 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200"
       style={{
         boxShadow: '0 20px 50px -10px rgba(0, 45, 31, 0.22), 0 0 0 1px rgba(0, 45, 31, 0.08)',
         fontFamily: 'Inter, sans-serif'
@@ -110,31 +129,31 @@ export const NotificationPopover = ({
       {/* Popover Header */}
       <div className="px-5 py-4 bg-[#f8faf6] border-b border-[#bec9c2]/30 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-[#002d1f] flex items-center justify-center text-white shadow-sm">
+          <div className="w-8 h-8 rounded-full bg-[#002d1f] flex items-center justify-center text-white shadow-xs">
             <span className="material-symbols-outlined text-[18px]">notifications</span>
           </div>
           <div>
             <h3 className="text-sm font-extrabold text-[#181c1a] leading-tight">
-              Notifications & Alerts
+              Import & Data Freshness Alerts
             </h3>
             <p className="text-[11px] text-[#6f7973] font-medium">
-              Portfolio Governance & Maintenance
+              Live Database Timestamp Monitoring
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <span className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${
-            status.isOverdue 
+            totalOverdue > 0 
               ? 'bg-[#ffebee] text-[#ba1a1a] border-[#ffcdd2]' 
               : 'bg-[#e8f5e9] text-[#00674e] border-[#c8e6c9]'
           }`}>
-            {status.text}
+            {totalOverdue > 0 ? `${totalOverdue} Pages Need Update` : 'All Pages Up to Date'}
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#6f7973] hover:text-[#181c1a] hover:bg-[#ecefeb] transition-colors"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[#6f7973] hover:text-[#181c1a] hover:bg-[#ecefeb] transition-colors cursor-pointer border-none bg-transparent"
             title="Close"
           >
             <span className="material-symbols-outlined text-[18px]">close</span>
@@ -143,74 +162,165 @@ export const NotificationPopover = ({
       </div>
 
       {/* Popover Content */}
-      <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
-        {/* Main 1-Month Update Notification Card */}
-        <div className="relative overflow-hidden rounded-xl border border-[#b3efd4] bg-gradient-to-br from-[#f0fdf4] via-[#ffffff] to-[#f8faf6] p-4 shadow-sm">
-          {/* Subtle decorative background glow */}
-          <div className="absolute -right-8 -top-8 w-24 h-24 bg-[#b3efd4]/30 rounded-full blur-xl pointer-events-none" />
-
-          <div className="flex items-start gap-3 relative z-10">
-            <div className="w-10 h-10 rounded-xl bg-[#004532] text-white flex items-center justify-center shrink-0 shadow-md">
-              <span className="material-symbols-outlined text-[22px]">published_with_changes</span>
+      <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        
+        {/* Highlight Section: Specific Pages Needing Update */}
+        {totalOverdue > 0 ? (
+          <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">warning</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="text-xs font-extrabold text-amber-950 uppercase tracking-wide m-0 mb-1">
+                  Pages That Must Be Updated ({totalOverdue})
+                </h4>
+                <p className="text-[11px] text-amber-900 leading-relaxed m-0 font-medium">
+                  Referring to your database import dates, only these <strong>{totalOverdue} pages</strong> are overdue or have not been imported in the last 30 days:
+                </p>
+              </div>
             </div>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <h4 className="text-sm font-bold text-[#002d1f]">
-                  Monthly Data Refresh Reminder
-                </h4>
-              </div>
-
-              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#e8f5e9] text-[#004532] text-[11px] font-bold mb-2 border border-[#b3efd4]/50">
-                <span className="material-symbols-outlined text-[14px]">event_repeat</span>
-                <span>Frequency: Every 1 Month</span>
-              </div>
-
-              <p className="text-xs text-[#2e312f] leading-relaxed mb-3">
-                Please <strong className="text-[#004532]">update all portfolio data every 1 month</strong> by using the <strong className="text-[#004532]">"Import Data"</strong> option across all asset pages to keep your Net Worth, CAGR returns, asset allocation, and financial health intelligence 100% accurate.
-              </p>
-
-              {/* Status info bar */}
-              <div className="bg-white/80 backdrop-blur-sm rounded-lg p-2.5 border border-[#bec9c2]/30 mb-3 flex items-center justify-between text-[11px]">
-                <span className="text-[#6f7973] font-medium flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[14px] text-[#00674e]">history</span>
-                  Last Refresh:
-                </span>
-                <span className="font-bold text-[#181c1a]">
-                  {status.daysText}
-                </span>
-              </div>
-
-              {/* Quick 1-Click Page Links */}
-              <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#6f7973] mb-2 flex items-center gap-1">
-                  <span>Import Data on These Pages:</span>
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {ASSET_PAGES.map((page) => (
-                    <button
-                      key={page.id}
-                      type="button"
-                      onClick={() => handleNavigate(page.id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white hover:bg-[#e8f5e9] text-[#2e312f] hover:text-[#004532] border border-[#bec9c2]/40 hover:border-[#b3efd4] text-[11px] font-semibold transition-all hover:scale-105 active:scale-95 shadow-xs"
-                      title={`Go to ${page.label} page to import data`}
-                    >
-                      <span className="text-xs">{page.icon}</span>
-                      <span>{page.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Compact Quick Jump Badges for Overdue Pages */}
+            <div className="mt-3 flex flex-wrap gap-1.5 pt-2 border-t border-amber-200/60">
+              {needingUpdate.map(page => (
+                <button
+                  key={page.id}
+                  type="button"
+                  onClick={() => handleNavigate(page)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-amber-100 text-[#573500] border border-amber-300 text-[11px] font-bold transition-all shadow-2xs hover:scale-102 cursor-pointer"
+                  title={`Click to open ${page.label} page to import data`}
+                >
+                  <span className="material-symbols-outlined text-[13px] text-amber-800">{page.icon}</span>
+                  <span>{page.label}</span>
+                  <span className="text-[9px] text-[#ba1a1a] bg-rose-50 px-1 rounded font-black ml-0.5">
+                    {page.daysAgo !== null ? `${page.daysAgo}d ago` : 'Empty'}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
+        ) : (
+          <div className="rounded-xl border border-[#b3efd4] bg-[#f0fdf4] p-4 flex items-start gap-3 shadow-xs">
+            <div className="w-8 h-8 rounded-lg bg-[#004532] text-white flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">verified</span>
+            </div>
+            <div>
+              <h4 className="text-xs font-extrabold text-[#002d1f] uppercase tracking-wide m-0 mb-0.5">
+                All Pages 100% Up to Date
+              </h4>
+              <p className="text-[11px] text-[#2e312f] leading-relaxed m-0">
+                All asset and liability pages have been refreshed in your database within the last 30 days. Projections and Net Worth metrics are fully synchronized.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Tab Navigation Filter */}
+        <div className="flex border-b border-[#bec9c2]/30 gap-1 pb-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('needing_update')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-t-lg transition-colors cursor-pointer border-none ${
+              activeTab === 'needing_update'
+                ? 'bg-[#004532] text-white'
+                : 'bg-transparent text-[#6f7973] hover:text-[#181c1a]'
+            }`}
+          >
+            Needs Update ({needingUpdate.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('up_to_date')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-t-lg transition-colors cursor-pointer border-none ${
+              activeTab === 'up_to_date'
+                ? 'bg-[#004532] text-white'
+                : 'bg-transparent text-[#6f7973] hover:text-[#181c1a]'
+            }`}
+          >
+            Up to Date ({upToDate.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('all')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-t-lg transition-colors cursor-pointer border-none ${
+              activeTab === 'all'
+                ? 'bg-[#004532] text-white'
+                : 'bg-transparent text-[#6f7973] hover:text-[#181c1a]'
+            }`}
+          >
+            All Pages ({allPages.length})
+          </button>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-col gap-2 pt-1">
+        {/* Page List with exact database timestamps and actions */}
+        <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+          {displayedPages.length === 0 ? (
+            <div className="text-center py-6 text-xs text-[#6f7973] font-medium bg-[#f8faf6] rounded-xl border border-dashed border-[#bec9c2]/40">
+              No pages in this view.
+            </div>
+          ) : (
+            displayedPages.map((page) => (
+              <div
+                key={page.id}
+                onClick={() => handleNavigate(page)}
+                className={`p-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                  page.isOverdue 
+                    ? 'bg-rose-50/40 border-rose-200/80 hover:bg-rose-50' 
+                    : 'bg-white border-[#bec9c2]/30 hover:bg-[#f8faf6]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    page.isOverdue ? 'bg-rose-100 text-rose-800' : 'bg-[#e1f0da] text-[#1b6b51]'
+                  }`}>
+                    <span className="material-symbols-outlined text-[17px]">{page.icon}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-[#181c1a] truncate block">
+                        {page.label}
+                      </span>
+                      <span className="text-[10px] text-[#6f7973]">
+                        ({page.recordCount} records)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 mt-0.5">
+                      <span className="material-symbols-outlined text-[11px] text-[#6f7973]">schedule</span>
+                      <span className={`text-[10px] font-semibold ${
+                        page.isOverdue ? 'text-[#ba1a1a]' : 'text-[#00674e]'
+                      }`}>
+                        {formatAuditDate(page.lastUpdated)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => handleMarkSinglePageUpdated(e, page.table)}
+                    className="p-1 rounded-md text-[#6f7973] hover:text-[#00674e] hover:bg-[#e8f5e9] text-[11px] transition-colors border-none bg-transparent cursor-pointer"
+                    title="Mark this page updated today"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">check</span>
+                  </button>
+                  <span className="px-2 py-1 rounded bg-[#004532] text-white text-[10px] font-bold hover:bg-[#002d1f] transition-colors flex items-center gap-0.5">
+                    <span>Update</span>
+                    <span className="material-symbols-outlined text-[11px]">arrow_forward</span>
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Global Action Buttons */}
+        <div className="flex flex-col gap-2 pt-2 border-t border-[#bec9c2]/30">
           <button
             type="button"
             onClick={handleOpenWorkspace}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#004532] hover:bg-[#002d1f] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-98"
+            className="w-full py-2.5 px-4 rounded-xl bg-[#004532] hover:bg-[#002d1f] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer border-none"
           >
             <span className="material-symbols-outlined text-[16px]">file_upload</span>
             <span>Go to Asset Workspace to Import</span>
@@ -218,29 +328,20 @@ export const NotificationPopover = ({
 
           <button
             type="button"
-            onClick={handleMarkAsUpdated}
-            className={`w-full py-2 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-all ${
+            onClick={handleMarkAllUpdated}
+            className={`w-full py-2 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
               justUpdated
                 ? 'bg-[#e8f5e9] text-[#00674e] border-[#b3efd4]'
                 : 'bg-white hover:bg-[#f8faf6] text-[#404944] hover:text-[#181c1a] border-[#bec9c2]/50'
             }`}
           >
             <span className="material-symbols-outlined text-[16px] text-[#00674e]">
-              {justUpdated ? 'task_alt' : 'check_circle'}
+              {justUpdated ? 'task_alt' : 'done_all'}
             </span>
-            <span>{justUpdated ? 'Marked as Updated Today!' : 'Mark as Updated Today'}</span>
+            <span>{justUpdated ? 'All 12 Pages Marked Updated Today!' : 'Mark All Pages Updated Today'}</span>
           </button>
         </div>
 
-        {/* Informative Tip */}
-        <div className="bg-[#f2f4f1] rounded-xl p-3 border border-[#bec9c2]/30 flex items-start gap-2.5 text-[11px] text-[#404944]">
-          <span className="material-symbols-outlined text-[16px] text-[#004532] shrink-0 mt-0.5">
-            lightbulb
-          </span>
-          <p className="leading-snug">
-            <strong>Pro Tip:</strong> Upload your monthly CAS statement, broker Excel exports, or bank spreadsheets using the pre-configured templates for 100% automated parsing.
-          </p>
-        </div>
       </div>
     </div>
   );

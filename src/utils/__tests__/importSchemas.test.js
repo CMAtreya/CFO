@@ -119,4 +119,41 @@ describe('Import Schemas & Template Downloads', () => {
 
     writeFileSpy.mockRestore();
   });
+
+  it('generates multi-sheet color-coded workbooks without errors with exportMultiSheetWorkbook', async () => {
+    const { exportMultiSheetWorkbook } = await import('../excelStyler');
+    const writeFileSpy = vi.spyOn(XLSX, 'writeFile').mockImplementation(() => {});
+
+    exportMultiSheetWorkbook({
+      filename: 'Master_Multi_Sheet.xlsx',
+      sheets: [
+        {
+          sheetName: '1. Executive Summary',
+          title: 'Executive Financial Audit',
+          headers: ['Metric', 'Value', 'Status'],
+          rows: [['Net Worth', 15000000, 'ACTIVE']],
+          summaryRow: ['TOTAL', 15000000, 'AUDITED']
+        },
+        {
+          sheetName: '2. Snapshot Evolution & Comparisons [Long Name]',
+          title: 'Snapshot Comparison',
+          headers: ['Date', 'Net Worth', 'Delta', 'Growth %'],
+          rows: [['2026-08-01', 14000000, 1000000, '+7.14%']]
+        }
+      ]
+    });
+
+    expect(writeFileSpy).toHaveBeenCalled();
+    const [wb, filename] = writeFileSpy.mock.calls[0];
+    expect(filename).toBe('Master_Multi_Sheet.xlsx');
+    expect(wb.SheetNames.length).toBe(2);
+    expect(wb.SheetNames[0]).toBe('1. Executive Summary');
+    // Ensure long sheet name with brackets was sanitized to under 31 chars without brackets
+    expect(wb.SheetNames[1].length).toBeLessThanOrEqual(31);
+    expect(wb.SheetNames[1]).not.toContain('[');
+    expect(wb.SheetNames[1]).not.toContain(']');
+
+    writeFileSpy.mockRestore();
+  });
 });
+

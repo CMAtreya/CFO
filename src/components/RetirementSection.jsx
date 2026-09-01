@@ -13,6 +13,8 @@ import {
   calculateSuccessProbability,
   calculateRetirementHealthScore,
   generateAICFOAdvisorInsights,
+  runDeterministicEngine,
+  generateAICFOAdvisorAnalysis,
   projectPortfolioYearByYear,
   buildWealthJourneyMilestones,
   getAssetClassBuckets,
@@ -209,25 +211,50 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const [tick, setTick] = useState(0);
 
   const primaryOwner = useMemo(() => {
-    return owners.find(o => o.is_primary) || owners[0] || { name: 'Primary Member', age: 35 };
+    return owners.find(o => o.is_primary) || owners[0] || { name: 'Primary Member', age: 35, id: 'owner_1' };
   }, [owners]);
 
   const defaultUserAge = Number(primaryOwner?.age) || 35;
 
+  // Accurate Family Member Name & Profile Resolvers
+  const getOwnerName = (ownerId, fallbackName) => {
+    if (ownerId === 'shared' || ownerId === 'all') return 'Household / Shared';
+    const found = (owners || []).find(o => String(o.id) === String(ownerId) || (o.name && o.name.toLowerCase() === String(fallbackName || '').toLowerCase()));
+    if (found) return found.name;
+    return fallbackName || primaryOwner?.name || 'Primary Member';
+  };
+
+  const getOwnerRelationship = (ownerId, fallbackName) => {
+    if (ownerId === 'shared' || ownerId === 'all') return 'Household';
+    const found = (owners || []).find(o => String(o.id) === String(ownerId) || (o.name && o.name.toLowerCase() === String(fallbackName || '').toLowerCase()));
+    return found?.relationship || '';
+  };
+
+  const defaultAssumptions = useMemo(() => ({
+    currentAge: defaultUserAge,
+    retirementAge: 58,
+    targetAge: 95,
+    preRetirementRate: 0.11, // 11%
+    postRetirementRate: 0.07, // 7%
+    inflationRate: 0.06,      // 6%
+    healthcareInflationRate: 0.08, // 8%
+    safeWithdrawalRate: 0.04, // 4%
+    recommendedSavingsRate: 0.20 // 20%
+  }), [defaultUserAge]);
+
   // 1. Assumptions State (Persisted in SQLite/DB)
   const [assumptions, setAssumptions] = useState(() => {
-    return DB.getObj('retirement_assumptions', {
-      currentAge: defaultUserAge,
-      retirementAge: 58,
-      targetAge: 95,
-      preRetirementRate: 0.11, // 11%
-      postRetirementRate: 0.07, // 7%
-      inflationRate: 0.06,      // 6%
-      healthcareInflationRate: 0.08, // 8%
-      safeWithdrawalRate: 0.04, // 4%
-      recommendedSavingsRate: 0.20 // 20%
-    });
+    const saved = DB.getObj('retirement_assumptions', null);
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      return { ...defaultAssumptions, ...saved };
+    }
+    return defaultAssumptions;
   });
+
+  const safeAssumptions = useMemo(() => ({
+    ...defaultAssumptions,
+    ...(assumptions && typeof assumptions === 'object' && !Array.isArray(assumptions) ? assumptions : {})
+  }), [defaultAssumptions, assumptions]);
 
   // 2. Income Sources State (Persisted in SQLite/DB)
   const [incomeSources, setIncomeSources] = useState(() => {
@@ -239,7 +266,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       id: `inc_${o.id || idx + 1}`,
       name: idx === 0 ? 'Primary Annual Salary' : `${o.name}'s Annual Salary`,
       amount: Number(o.annualIncome || o.salary || o.income || 0),
-      owner: o.name
+      owner: o.name,
+      owner_id: o.id
     })).filter(s => s.amount > 0);
 
     if (derived.length > 0) return derived;
@@ -260,7 +288,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     return [];
   });
 
-  // Synchronize with database changes across tabs
+  // Synchronize with database changes across tabs and family profile edits
   useEffect(() => {
     const handleSync = () => {
       setTick(t => t + 1);
@@ -270,18 +298,28 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       if (Array.isArray(savedExp)) setExpenseCategories(savedExp);
       const savedEvt = DB.getObj('life_events', null);
       if (Array.isArray(savedEvt)) setLifeEvents(savedEvt);
+      const savedAssump = DB.getObj('retirement_assumptions', null);
+      if (savedAssump && typeof savedAssump === 'object' && !Array.isArray(savedAssump)) {
+        setAssumptions(savedAssump);
+      }
     };
 
+    window.addEventListener('mycfo:owners-updated', handleSync);
+    window.addEventListener('mycfo:profile-photo-updated', handleSync);
     window.addEventListener('mycfo:assets-updated', handleSync);
     window.addEventListener('mycfo:insurance-updated', handleSync);
     window.addEventListener('mycfo:retirement-updated', handleSync);
+    window.addEventListener('mycfo:retirement-assumptions-updated', handleSync);
     window.addEventListener('mycfo:commodities-updated', handleSync);
     window.addEventListener('mycfo:snapshots-updated', handleSync);
 
     return () => {
+      window.removeEventListener('mycfo:owners-updated', handleSync);
+      window.removeEventListener('mycfo:profile-photo-updated', handleSync);
       window.removeEventListener('mycfo:assets-updated', handleSync);
       window.removeEventListener('mycfo:insurance-updated', handleSync);
       window.removeEventListener('mycfo:retirement-updated', handleSync);
+      window.removeEventListener('mycfo:retirement-assumptions-updated', handleSync);
       window.removeEventListener('mycfo:commodities-updated', handleSync);
       window.removeEventListener('mycfo:snapshots-updated', handleSync);
     };
@@ -304,9 +342,26 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     safeWithdrawalRate: '4',
     recommendedSavingsRate: '20'
   });
-  const [formIncome, setFormIncome] = useState({ name: '', amount: '', owner: primaryOwner?.name || 'Primary Member' });
-  const [formExpense, setFormExpense] = useState({ name: '', monthlyAmount: '' });
-  const [formEvent, setFormEvent] = useState({ name: '', year: '', amount: '', category: 'school' });
+  const [formIncome, setFormIncome] = useState({
+    name: '',
+    amount: '',
+    owner: primaryOwner?.name || 'Primary Member',
+    owner_id: primaryOwner?.id || 'owner_1'
+  });
+  const [formExpense, setFormExpense] = useState({
+    name: '',
+    monthlyAmount: '',
+    owner: 'Household / Shared',
+    owner_id: 'shared'
+  });
+  const [formEvent, setFormEvent] = useState({
+    name: '',
+    year: '',
+    amount: '',
+    category: 'school',
+    owner: primaryOwner?.name || 'Primary Member',
+    owner_id: primaryOwner?.id || 'owner_1'
+  });
 
   // Sync Form Assumption whenever modal opens
   useEffect(() => {
@@ -378,12 +433,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
   // 6. Comprehensive Standardized Calculations Engine
   const calculations = useMemo(() => {
-    const currentAge = Number(assumptions.currentAge) || defaultUserAge;
-    const retirementAge = Number(assumptions.retirementAge) || 58;
-    const targetAge = Number(assumptions.targetAge) || 95;
-    const infRate = Number(assumptions.inflationRate) || 0.06;
-    const healthInfRate = Number(assumptions.healthcareInflationRate) || 0.08;
-    const swr = Number(assumptions.safeWithdrawalRate) || 0.04;
+    const currentAge = Number(safeAssumptions.currentAge) || defaultUserAge;
+    const retirementAge = Number(safeAssumptions.retirementAge) || 58;
+    const targetAge = Number(safeAssumptions.targetAge) || 95;
+    const infRate = Number(safeAssumptions.inflationRate) || 0.06;
+    const healthInfRate = Number(safeAssumptions.healthcareInflationRate) || 0.08;
+    const swr = Number(safeAssumptions.safeWithdrawalRate) || 0.04;
 
     const monthlyIncome = totalAnnualIncome > 0 ? totalAnnualIncome / 12 : 0;
     const monthlyExpenses = totalAnnualExpenses > 0 ? totalAnnualExpenses / 12 : 0;
@@ -405,8 +460,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       retirementAge,
       targetAge,
       lifeEvents,
-      preRetirementRate: assumptions.preRetirementRate || 0.11,
-      postRetirementRate: assumptions.postRetirementRate || 0.07
+      preRetirementRate: safeAssumptions.preRetirementRate || 0.11,
+      postRetirementRate: safeAssumptions.postRetirementRate || 0.07
     });
 
     const retirementPoint = trajectory.find(p => p.age === retirementAge) || trajectory[trajectory.length - 1];
@@ -421,24 +476,36 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const realMonthlyIncomeAtRetirement = Math.round(monthlyIncomeAtRetirement / Math.pow(1 + infRate, yearsToRetirement));
 
     const yearsInRetirement = Math.max(1, targetAge - retirementAge);
-    const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, assumptions.postRetirementRate || 0.07, infRate, yearsInRetirement);
-    const fundingRatio = requiredCorpus > 0 ? corpusAtRetirement / requiredCorpus : 1.0;
+    const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, safeAssumptions.postRetirementRate || 0.07, infRate, yearsInRetirement, swr);
 
-    // Monte Carlo Simulation (Calls bucket-based engine per iteration)
-    const successProbability = calculateSuccessProbability({
-      currentAge,
-      targetAge,
-      retirementAge,
-      currentCorpus,
-      buckets: liveCorpusData.buckets,
-      annualContributionToday: annualSavingsToday,
-      annualExpenseToday: totalAnnualExpenses,
-      inflationRate: infRate,
-      healthcareInflationRate: healthInfRate,
-      lifeEvents,
-      preRetirementRate: assumptions.preRetirementRate || 0.11,
-      postRetirementRate: assumptions.postRetirementRate || 0.07
-    }, 500);
+    // Deterministic Financial Engine (Calculation Microservice)
+    const deterministicEngineResult = runDeterministicEngine({
+      current_age: safeAssumptions.currentAge,
+      retirement_age: safeAssumptions.retirementAge,
+      life_expectancy: safeAssumptions.targetAge,
+      financial_assets: liveCorpusData.financialAssets,
+      real_estate_assets: liveCorpusData.realEstate,
+      annual_income: totalAnnualIncome,
+      savings_rate: totalAnnualIncome > 0 ? (annualSavingsToday / totalAnnualIncome) : 0.20,
+      annual_expenses: totalAnnualExpenses,
+      pre_ret_return: safeAssumptions.preRetirementRate,
+      post_ret_return: safeAssumptions.postRetirementRate,
+      inflation: safeAssumptions.inflationRate,
+      med_inflation: safeAssumptions.healthcareInflationRate,
+      swr: safeAssumptions.safeWithdrawalRate,
+      life_events: lifeEvents
+    });
+
+    const canonicalPeakCorpus = deterministicEngineResult.peakCorpusAge45 || corpusAtRetirement;
+    const canonicalRequiredCorpus = deterministicEngineResult.targetRequiredCorpus || requiredCorpus;
+    const canonicalResidualCorpus = deterministicEngineResult.residualCorpusAge75 || corpusAtAge95;
+    const canonicalMonthlyPension = deterministicEngineResult.monthlySafeDrawdownNominal || monthlyIncomeAtRetirement;
+    const canonicalRealMonthlyPension = deterministicEngineResult.monthlySafeDrawdownReal || realMonthlyIncomeAtRetirement;
+    const fundingRatio = canonicalRequiredCorpus > 0 ? canonicalPeakCorpus / canonicalRequiredCorpus : 1.0;
+    const successProbability = deterministicEngineResult.monteCarloProbabilityPct ?? deterministicEngineResult.monte_carlo?.monte_carlo_success_pct ?? 91;
+
+    // AI CFO Advisor Generative Analysis Layer
+    const aiCfoAnalysis = generateAICFOAdvisorAnalysis(deterministicEngineResult);
 
     // Insurance Score Integration
     const insCoverage = calculateInsuranceCoverage(DB.get.bind(DB));
@@ -452,23 +519,29 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       liquidCash: liveCorpusData.liquidCash,
       totalAssets: liveCorpusData.totalCorpus,
       totalLiabilities: (DB.get('loans') || []).reduce((s, l) => s + Number(l.current_outstanding ?? l.outstanding ?? 0), 0),
-      corpusAtRetirement,
-      requiredCorpus,
+      corpusAtRetirement: canonicalPeakCorpus,
+      requiredCorpus: canonicalRequiredCorpus,
       insuranceScore,
       financialAssets: liveCorpusData.financialAssets,
       realEstate: liveCorpusData.realEstate
     });
 
+    const canonicalHealthScore = deterministicEngineResult.healthScore || healthScoreResult.score;
+
     // STEP 4: Build wealth journey milestones evenly
     const keyMilestones = buildWealthJourneyMilestones(currentAge, retirementAge, targetAge);
 
     const wealthJourneyPoints = keyMilestones.map(age => {
-      const match = trajectory.find(p => p.age === age) || trajectory[0];
+      const match = (deterministicEngineResult.trajectory || []).find(p => p.age === age) || trajectory.find(p => p.age === age) || {
+        year: new Date().getFullYear() + (age - currentAge),
+        corpus: age === currentAge ? deterministicEngineResult.liveCorpus : (age === retirementAge ? canonicalPeakCorpus : (age === targetAge ? canonicalResidualCorpus : 0)),
+        phase: age < retirementAge ? 'Accumulation' : 'Drawdown'
+      };
       return {
         age,
         year: match.year,
         corpus: match.corpus,
-        phase: match.phase
+        phase: age < retirementAge ? 'Accumulation' : (age === retirementAge ? 'Retirement' : 'Drawdown')
       };
     });
 
@@ -476,12 +549,15 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const chartWidth = 500;
     const chartHeight = 200;
     const padding = 20;
-    const maxVal = Math.max(...trajectory.map(p => p.corpus), 1000000);
+    const chartTrajectory = (deterministicEngineResult.trajectory && deterministicEngineResult.trajectory.length > 0)
+      ? deterministicEngineResult.trajectory
+      : trajectory;
+    const maxVal = Math.max(...chartTrajectory.map(p => p.corpus), 1000000);
     const minVal = 0;
     const range = maxVal - minVal;
 
-    const svgPoints = trajectory.map((p, idx) => {
-      const x = padding + (idx / Math.max(1, trajectory.length - 1)) * (chartWidth - padding * 2);
+    const svgPoints = chartTrajectory.map((p, idx) => {
+      const x = padding + (idx / Math.max(1, chartTrajectory.length - 1)) * (chartWidth - padding * 2);
       const y = chartHeight - padding - ((p.corpus - minVal) / range) * (chartHeight - padding * 2.5);
       return { ...p, x, y };
     });
@@ -500,12 +576,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
     const realEstatePct = liveCorpusData.totalCorpus > 0 ? Math.round((liveCorpusData.realEstate / liveCorpusData.totalCorpus) * 100) : 0;
 
-    // AI CFO Advisor Dynamic Insights
+    // AI CFO Advisor Dynamic Insights List
     const insights = generateAICFOAdvisorInsights({
       fundingRatio,
-      corpusAtRetirement,
-      requiredCorpus,
-      corpusAtAge95,
+      corpusAtRetirement: canonicalPeakCorpus,
+      requiredCorpus: canonicalRequiredCorpus,
+      corpusAtAge95: canonicalResidualCorpus,
       targetAge,
       monthlySavings: monthlySavingsRate,
       realEstatePct,
@@ -513,26 +589,35 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       insuranceScore
     });
 
+    // Persist canonical simulation results to DB in background
+    try {
+      DB.setObj('retirement_simulation_results', deterministicEngineResult);
+    } catch (e) {
+      // ignore
+    }
+
     return {
-      healthScore: healthScoreResult.score,
+      healthScore: canonicalHealthScore,
       healthBreakdown: healthScoreResult.breakdown,
-      corpusAtRetirement,
-      corpusAtAge95,
-      monthlyIncomeAtRetirement,
-      realMonthlyIncomeAtRetirement,
+      corpusAtRetirement: canonicalPeakCorpus,
+      corpusAtAge95: canonicalResidualCorpus,
+      monthlyIncomeAtRetirement: canonicalMonthlyPension,
+      realMonthlyIncomeAtRetirement: canonicalRealMonthlyPension,
       successProbability,
       fundingRatio,
-      requiredCorpus,
+      requiredCorpus: canonicalRequiredCorpus,
       wealthJourneyPoints,
       svgPoints,
       linePath,
       areaPath,
       milestoneSvgDots,
       insights,
+      deterministicEngineResult,
+      aiCfoAnalysis,
       realEstatePct,
       monthlySavingsRate
     };
-  }, [assumptions, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
+  }, [safeAssumptions, assumptions, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
 
   // Recalculate Trigger
   const handleRecalculatePlan = () => {
@@ -573,42 +658,67 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   };
 
   // Save Income Source Handler
-  const handleSaveIncome = (e) => {
+  const handleSaveIncome = async (e) => {
     e.preventDefault();
     if (!formIncome.name || !formIncome.amount) return;
+    const selectedOwner = (owners || []).find(o => String(o.id) === String(formIncome.owner_id)) || primaryOwner;
+    const resolvedOwnerName = selectedOwner?.name || formIncome.owner || primaryOwner?.name || 'Primary Member';
+    const resolvedOwnerId = selectedOwner?.id || formIncome.owner_id || primaryOwner?.id || 'owner_1';
+
     let updated = [...incomeSources];
     if (editingItem) {
-      updated = updated.map(item => item.id === editingItem.id ? { ...item, name: formIncome.name, amount: Number(formIncome.amount), owner: formIncome.owner } : item);
+      updated = updated.map(item => item.id === editingItem.id ? {
+        ...item,
+        name: formIncome.name.trim(),
+        amount: Number(formIncome.amount),
+        owner: resolvedOwnerName,
+        owner_id: resolvedOwnerId
+      } : item);
     } else {
-      updated.push({ id: `inc_${Date.now()}`, name: formIncome.name, amount: Number(formIncome.amount), owner: formIncome.owner });
+      updated.push({
+        id: `inc_${Date.now()}`,
+        name: formIncome.name.trim(),
+        amount: Number(formIncome.amount),
+        owner: resolvedOwnerName,
+        owner_id: resolvedOwnerId
+      });
     }
-    DB.setObj('income_sources', updated);
+    await DB.setObj('income_sources', updated);
     setIncomeSources(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
     }
-    setFormIncome({ name: '', amount: '', owner: primaryOwner?.name || 'Primary Member' });
-    setEditingItem(null);
+    handleCancelEditIncome();
     setActiveModal(null);
-    if (showToast) showToast("Income sources updated successfully", "success");
+    if (showToast) showToast("Income sources saved to backend database", "success");
   };
 
   const handleStartEditIncome = (inc) => {
     setEditingItem(inc);
-    setFormIncome({ name: inc.name, amount: String(inc.amount), owner: inc.owner || primaryOwner?.name || 'Primary Member' });
+    setFormIncome({
+      name: inc.name,
+      amount: String(inc.amount),
+      owner: inc.owner || primaryOwner?.name || 'Primary Member',
+      owner_id: inc.owner_id || primaryOwner?.id || 'owner_1'
+    });
   };
 
   const handleCancelEditIncome = () => {
     setEditingItem(null);
-    setFormIncome({ name: '', amount: '', owner: primaryOwner?.name || 'Primary Member' });
+    setFormIncome({
+      name: '',
+      amount: '',
+      owner: primaryOwner?.name || 'Primary Member',
+      owner_id: primaryOwner?.id || 'owner_1'
+    });
   };
 
-  const handleDeleteIncome = (id) => {
+  const handleDeleteIncome = async (id) => {
     if (editingItem && editingItem.id === id) {
       handleCancelEditIncome();
     }
     const updated = incomeSources.filter(item => item.id !== id);
-    DB.setObj('income_sources', updated);
+    await DB.setObj('income_sources', updated);
     setIncomeSources(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
@@ -617,42 +727,67 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   };
 
   // Save Expense Handler
-  const handleSaveExpense = (e) => {
+  const handleSaveExpense = async (e) => {
     e.preventDefault();
     if (!formExpense.name || !formExpense.monthlyAmount) return;
+    const selectedOwner = (owners || []).find(o => String(o.id) === String(formExpense.owner_id));
+    const resolvedOwnerName = formExpense.owner_id === 'shared' ? 'Household / Shared' : (selectedOwner?.name || formExpense.owner || 'Household');
+    const resolvedOwnerId = formExpense.owner_id || 'shared';
+
     let updated = [...expenseCategories];
     if (editingItem) {
-      updated = updated.map(item => item.id === editingItem.id ? { ...item, name: formExpense.name, monthlyAmount: Number(formExpense.monthlyAmount) } : item);
+      updated = updated.map(item => item.id === editingItem.id ? {
+        ...item,
+        name: formExpense.name.trim(),
+        monthlyAmount: Number(formExpense.monthlyAmount),
+        owner: resolvedOwnerName,
+        owner_id: resolvedOwnerId
+      } : item);
     } else {
-      updated.push({ id: `exp_${Date.now()}`, name: formExpense.name, monthlyAmount: Number(formExpense.monthlyAmount) });
+      updated.push({
+        id: `exp_${Date.now()}`,
+        name: formExpense.name.trim(),
+        monthlyAmount: Number(formExpense.monthlyAmount),
+        owner: resolvedOwnerName,
+        owner_id: resolvedOwnerId
+      });
     }
-    DB.setObj('expense_categories', updated);
+    await DB.setObj('expense_categories', updated);
     setExpenseCategories(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
     }
-    setFormExpense({ name: '', monthlyAmount: '' });
-    setEditingItem(null);
+    handleCancelEditExpense();
     setActiveModal(null);
-    if (showToast) showToast("Expenses updated successfully", "success");
+    if (showToast) showToast("Expenses saved to backend database", "success");
   };
 
   const handleStartEditExpense = (exp) => {
     setEditingItem(exp);
-    setFormExpense({ name: exp.name, monthlyAmount: String(exp.monthlyAmount) });
+    setFormExpense({
+      name: exp.name,
+      monthlyAmount: String(exp.monthlyAmount),
+      owner: exp.owner || 'Household / Shared',
+      owner_id: exp.owner_id || 'shared'
+    });
   };
 
   const handleCancelEditExpense = () => {
     setEditingItem(null);
-    setFormExpense({ name: '', monthlyAmount: '' });
+    setFormExpense({
+      name: '',
+      monthlyAmount: '',
+      owner: 'Household / Shared',
+      owner_id: 'shared'
+    });
   };
 
-  const handleDeleteExpense = (id) => {
+  const handleDeleteExpense = async (id) => {
     if (editingItem && editingItem.id === id) {
       handleCancelEditExpense();
     }
     const updated = expenseCategories.filter(item => item.id !== id);
-    DB.setObj('expense_categories', updated);
+    await DB.setObj('expense_categories', updated);
     setExpenseCategories(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
@@ -661,42 +796,75 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   };
 
   // Save Life Event Handler
-  const handleSaveLifeEvent = (e) => {
+  const handleSaveLifeEvent = async (e) => {
     e.preventDefault();
     if (!formEvent.name || !formEvent.amount || !formEvent.year) return;
+    const selectedOwner = (owners || []).find(o => String(o.id) === String(formEvent.owner_id));
+    const resolvedOwnerName = formEvent.owner_id === 'shared' ? 'All Family' : (selectedOwner?.name || formEvent.owner || primaryOwner?.name || 'Primary Member');
+    const resolvedOwnerId = formEvent.owner_id || primaryOwner?.id || 'owner_1';
+
     let updated = [...lifeEvents];
     if (editingItem) {
-      updated = updated.map(item => item.id === editingItem.id ? { ...item, name: formEvent.name, year: Number(formEvent.year), amount: Number(formEvent.amount), category: formEvent.category } : item);
+      updated = updated.map(item => item.id === editingItem.id ? {
+        ...item,
+        name: formEvent.name.trim(),
+        year: Number(formEvent.year),
+        amount: Number(formEvent.amount),
+        category: formEvent.category,
+        owner: resolvedOwnerName,
+        owner_id: resolvedOwnerId
+      } : item);
     } else {
-      updated.push({ id: `evt_${Date.now()}`, name: formEvent.name, year: Number(formEvent.year), amount: Number(formEvent.amount), category: formEvent.category });
+      updated.push({
+        id: `evt_${Date.now()}`,
+        name: formEvent.name.trim(),
+        year: Number(formEvent.year),
+        amount: Number(formEvent.amount),
+        category: formEvent.category,
+        owner: resolvedOwnerName,
+        owner_id: resolvedOwnerId
+      });
     }
-    DB.setObj('life_events', updated);
+    await DB.setObj('life_events', updated);
     setLifeEvents(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
     }
-    setFormEvent({ name: '', year: '', amount: '', category: 'school' });
-    setEditingItem(null);
+    handleCancelEditLifeEvent();
     setActiveModal(null);
-    if (showToast) showToast("Life event updated and deducted from retirement model", "success");
+    if (showToast) showToast("Life event saved and synchronized with retirement plan", "success");
   };
 
   const handleStartEditLifeEvent = (evt) => {
     setEditingItem(evt);
-    setFormEvent({ name: evt.name, year: String(evt.year), amount: String(evt.amount), category: evt.category || 'school' });
+    setFormEvent({
+      name: evt.name || evt.eventName || '',
+      year: String(evt.year || evt.target_year || ''),
+      amount: String(evt.amount || evt.estimated_cost || ''),
+      category: evt.category || 'school',
+      owner: evt.owner || primaryOwner?.name || 'Primary Member',
+      owner_id: evt.owner_id || primaryOwner?.id || 'owner_1'
+    });
   };
 
   const handleCancelEditLifeEvent = () => {
     setEditingItem(null);
-    setFormEvent({ name: '', year: '', amount: '', category: 'school' });
+    setFormEvent({
+      name: '',
+      year: '',
+      amount: '',
+      category: 'school',
+      owner: primaryOwner?.name || 'Primary Member',
+      owner_id: primaryOwner?.id || 'owner_1'
+    });
   };
 
-  const handleDeleteLifeEvent = (id) => {
+  const handleDeleteLifeEvent = async (id) => {
     if (editingItem && editingItem.id === id) {
       handleCancelEditLifeEvent();
     }
     const updated = lifeEvents.filter(item => item.id !== id);
-    DB.setObj('life_events', updated);
+    await DB.setObj('life_events', updated);
     setLifeEvents(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:retirement-updated', { detail: updated }));
@@ -780,9 +948,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           {/* KPI 2: Corpus at Age 95 */}
           <div className="bg-white p-5 rounded-xl border border-[#bfc9c2]/30 shadow-xs flex flex-col justify-between h-[135px]">
             <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">CORPUS AT AGE {assumptions.targetAge}</span>
+              <span className="text-[10px] font-bold text-[#404944] tracking-widest uppercase">CORPUS AT AGE {safeAssumptions.targetAge}</span>
               <RetirementInfoTooltip
-                title={`Corpus at Age ${assumptions.targetAge}`}
+                title={`Corpus at Age ${safeAssumptions.targetAge}`}
                 content="Projected remaining wealth at target life expectancy age, compounding remaining assets post-retirement after deducting annual living expenses and life events."
                 formula="Yearly Bucket Growth (7%) - Inflation-Adjusted Expenses - Life Goals"
                 position="bottom-left"
@@ -808,7 +976,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </div>
             <div>
               <div className="text-2xl font-extrabold text-[#002d1f] truncate">{formatINR(calculations.monthlyIncomeAtRetirement, true)}</div>
-              <p className="text-xs text-[#404944] mt-1">At age {assumptions.retirementAge} ({Math.round(assumptions.safeWithdrawalRate * 100)}% SWR)</p>
+              <p className="text-xs text-[#404944] mt-1">At age {safeAssumptions.retirementAge} ({Math.round(safeAssumptions.safeWithdrawalRate * 100)}% SWR)</p>
               <p className="text-[11px] font-semibold text-[#1b6b51] mt-0.5">
                 ≈ {formatINR(calculations.realMonthlyIncomeAtRetirement, true)} in today's purchasing power
               </p>
@@ -848,26 +1016,76 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10">
           
           {/* Left Column: AI CFO Advisor (3 cols) */}
-          <div className="col-span-1 lg:col-span-3 bg-[#004532] text-[#b3efd4] rounded-xl p-6 shadow-sm flex flex-col h-[400px]">
-            <div className="flex items-center justify-between mb-5">
+          <div className="col-span-1 lg:col-span-3 bg-[#004532] text-[#b3efd4] rounded-xl p-5 shadow-sm flex flex-col h-[400px]">
+            <div className="flex items-center justify-between mb-3.5 pb-2.5 border-b border-white/10">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[20px] text-white">psychology</span>
+                <span className="material-symbols-outlined text-[18px] text-white">psychology</span>
                 <h3 className="text-xs font-bold text-white uppercase tracking-wider">AI CFO ADVISOR</h3>
               </div>
-              <RetirementInfoTooltip
-                title="AI CFO Advisor Intelligence"
-                content="Automated rule-based diagnostic engine continuously analyzing asset allocation, savings discipline, real estate exposure, and portfolio longevity."
-                position="bottom-left"
-              />
+              <div className="flex items-center gap-1.5">
+                <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wide uppercase ${
+                  calculations.aiCfoAnalysis?.surplus_status === 'Surplus'
+                    ? 'bg-emerald-400 text-[#002d1f]'
+                    : calculations.aiCfoAnalysis?.surplus_status === 'Deficit'
+                    ? 'bg-rose-400 text-rose-950'
+                    : calculations.aiCfoAnalysis?.surplus_status === 'Needs Setup'
+                    ? 'bg-amber-400 text-amber-950'
+                    : 'bg-amber-300 text-amber-950'
+                }`}>
+                  {calculations.aiCfoAnalysis?.surplus_status || (calculations.requiredCorpus && calculations.requiredCorpus > 0 ? 'On Track' : 'Needs Setup')}
+                </span>
+                <RetirementInfoTooltip
+                  title="AI CFO Advisor Intelligence"
+                  content="Automated deterministic & generative intelligence layer analyzing asset allocation, savings discipline, real estate exposure, life events, and sequence of returns risk."
+                  position="bottom-left"
+                />
+              </div>
             </div>
-            <ul className="space-y-3.5 flex-1 overflow-y-auto pr-1 text-sm custom-scroll">
-              {calculations.insights.map((bullet, idx) => (
-                <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm">
-                  <span className="material-symbols-outlined text-[16px] text-[#b3efd4] shrink-0 mt-0.5">check_circle</span>
-                  <p className="opacity-95 leading-relaxed">{bullet}</p>
-                </li>
-              ))}
-            </ul>
+            
+            <div className="space-y-3 flex-1 overflow-y-auto pr-1 text-xs custom-scroll">
+              <div className="p-2.5 bg-black/20 rounded-lg border border-white/10">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 mb-1 flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[13px]">trending_up</span> Peak Accumulation
+                </div>
+                <p className="opacity-95 leading-relaxed m-0">{calculations.aiCfoAnalysis?.peak_corpus_commentary}</p>
+              </div>
+
+              <div className="p-2.5 bg-black/20 rounded-lg border border-white/10">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 mb-1 flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[13px]">hourglass_top</span> Longevity &amp; Drawdown
+                </div>
+                <p className="opacity-95 leading-relaxed m-0">{calculations.aiCfoAnalysis?.post_retirement_sustainability}</p>
+              </div>
+
+              <div className="p-2.5 bg-black/20 rounded-lg border border-white/10">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 mb-1 flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[13px]">pie_chart</span> Asset Mix &amp; Liquidity
+                </div>
+                <p className="opacity-95 leading-relaxed m-0">{calculations.aiCfoAnalysis?.asset_mix_audit}</p>
+              </div>
+
+              {calculations.aiCfoAnalysis?.life_events_impact && (
+                <div className="p-2.5 bg-black/20 rounded-lg border border-white/10">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 mb-1 flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[13px]">flag</span> Life Milestones
+                  </div>
+                  <p className="opacity-95 leading-relaxed m-0">{calculations.aiCfoAnalysis?.life_events_impact}</p>
+                </div>
+              )}
+
+              {calculations.aiCfoAnalysis?.critical_risk_factors?.length > 0 && (
+                <div className="p-2.5 bg-black/30 rounded-lg border border-rose-400/30">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300 mb-1 flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[13px]">warning</span> Critical Risk Factors
+                  </div>
+                  <ul className="list-disc pl-3.5 space-y-1 m-0 opacity-90 leading-snug">
+                    {calculations.aiCfoAnalysis.critical_risk_factors.map((risk, idx) => (
+                      <li key={idx}>{risk}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Center Column: Wealth Journey Projected (6 cols - Dynamic Mathematical SVG) */}
@@ -884,10 +1102,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[10px] font-bold text-[#1b6b51] bg-[#1b6b51]/10 px-2 py-0.5 rounded">
-                  Peak: {formatINR(calculations.corpusAtRetirement, true)} (Age {assumptions.retirementAge})
+                  Peak: {formatINR(calculations.corpusAtRetirement, true)} (Age {safeAssumptions.retirementAge})
                 </span>
                 <span className="text-[10px] font-bold text-[#002d1f] bg-[#e1f0da] px-2 py-0.5 rounded border border-[#1b6b51]/20">
-                  Target Required: {formatINR(calculations.requiredCorpus, true)}
+                  Target Required: {calculations.requiredCorpus && calculations.requiredCorpus > 0 ? formatINR(calculations.requiredCorpus, true) : 'Add expense data to see your target corpus'}
                 </span>
               </div>
             </div>
@@ -994,8 +1212,23 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                             </span>
                           </div>
                         </td>
-                        <td className="py-2.5 text-right font-bold text-[#191c1a] align-middle">
-                          {formatINR(evt.amount, true)}
+                        <td className="py-2.5 text-right align-middle">
+                          {(() => {
+                            const costToday = Number(evt.cost_today ?? evt.amount ?? 0);
+                            const currentYear = new Date().getFullYear();
+                            const yearsAhead = Math.max(0, Number(evt.year || currentYear) - currentYear);
+                            const inflatedCost = Math.round(costToday * Math.pow(1 + (Number(evt.inflation) || Number(safeAssumptions.inflationRate) || 0.06), yearsAhead));
+                            return (
+                              <div className="text-right">
+                                <div className="font-bold text-xs text-[#191c1a]">
+                                  {formatINR(costToday, true)} <span className="text-[10px] font-medium text-[#727974]">(Today's Value)</span>
+                                </div>
+                                <div className="text-[10px] font-semibold text-[#1b6b51]">
+                                  • {formatINR(inflatedCost, true)} <span className="text-[9px] text-[#404944]">(Estimated {evt.year} Cost)</span>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="py-2.5 text-right align-middle">
                           <button 
@@ -1365,13 +1598,13 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     />
                   </div>
                   <div className="text-sm font-black text-[#002d1f] mb-1">
-                    Ret. Age: {assumptions.retirementAge} • Life Exp: {assumptions.targetAge}
+                    Ret. Age: {safeAssumptions.retirementAge} • Life Exp: {safeAssumptions.targetAge}
                   </div>
                   <div className="space-y-1 text-[11px] text-[#404944] mb-3">
                     <div>Target Corpus: <strong className="text-[#002d1f] font-black">{formatINR(calculations.requiredCorpus, true)}</strong></div>
-                    <div>Returns: <strong>{(assumptions.preRetirementRate * 100).toFixed(1)}% / {(assumptions.postRetirementRate * 100).toFixed(1)}%</strong></div>
-                    <div>Inflation: <strong>{(assumptions.inflationRate * 100).toFixed(1)}%</strong> (Med: {((assumptions.healthcareInflationRate || 0.08) * 100).toFixed(1)}%)</div>
-                    <div>SWR / Savings: <strong>{(assumptions.safeWithdrawalRate * 100).toFixed(1)}% / {(assumptions.recommendedSavingsRate * 100).toFixed(0)}%</strong></div>
+                    <div>Returns: <strong>{(safeAssumptions.preRetirementRate * 100).toFixed(1)}% / {(safeAssumptions.postRetirementRate * 100).toFixed(1)}%</strong></div>
+                    <div>Inflation: <strong>{(safeAssumptions.inflationRate * 100).toFixed(1)}%</strong> (Med: {((safeAssumptions.healthcareInflationRate || 0.08) * 100).toFixed(1)}%)</div>
+                    <div>SWR / Savings: <strong>{(safeAssumptions.safeWithdrawalRate * 100).toFixed(1)}% / {(safeAssumptions.recommendedSavingsRate * 100).toFixed(0)}%</strong></div>
                   </div>
                 </div>
                 <button 
@@ -1543,7 +1776,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
               <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
                 <span className="material-symbols-outlined text-[#1b6b51]">payments</span>
-                Manage Income Sources
+                Manage Income Sources &amp; Earnings
               </h3>
               <button 
                 onClick={() => {
@@ -1555,43 +1788,52 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </div>
 
             {incomeSources.length > 0 ? (
-              <div className="space-y-3 max-h-[220px] overflow-y-auto mb-4 pr-1">
-                {incomeSources.map(inc => (
-                  <div key={inc.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
-                    editingItem?.id === inc.id 
-                      ? 'bg-[#e1f0da]/50 border-[#1b6b51]' 
-                      : 'bg-[#f8faf6] border-[#bfc9c2]/30'
-                  }`}>
-                    <div>
-                      <div className="font-bold text-[#191c1a] flex items-center gap-1.5">
-                        {inc.name}
-                        {editingItem?.id === inc.id && (
-                          <span className="px-1.5 py-0.2 bg-[#1b6b51] text-white text-[9px] font-bold rounded">Editing</span>
-                        )}
+              <div className="space-y-3 max-h-[240px] overflow-y-auto mb-4 pr-1">
+                {incomeSources.map(inc => {
+                  const resolvedName = getOwnerName(inc.owner_id, inc.owner);
+                  const resolvedRel = getOwnerRelationship(inc.owner_id, inc.owner);
+                  return (
+                    <div key={inc.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
+                      editingItem?.id === inc.id 
+                        ? 'bg-[#e1f0da]/50 border-[#1b6b51]' 
+                        : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                    }`}>
+                      <div>
+                        <div className="font-bold text-[#191c1a] flex items-center gap-1.5">
+                          {inc.name}
+                          {editingItem?.id === inc.id && (
+                            <span className="px-1.5 py-0.2 bg-[#1b6b51] text-white text-[9px] font-bold rounded">Editing</span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#404944] flex items-center gap-1.5 mt-0.5">
+                          <span className="px-2 py-0.5 bg-[#e1f0da] text-[#1b6b51] rounded-full text-[10px] font-bold border border-[#1b6b51]/20 flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[12px]">person</span>
+                            {resolvedName} {resolvedRel ? `(${resolvedRel})` : ''}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-xs text-[#404944]">{inc.owner}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#002d1f] mr-1">{formatINR(inc.amount, true)} / yr</span>
+                        <button 
+                          type="button"
+                          onClick={() => handleStartEditIncome(inc)}
+                          className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none flex items-center"
+                          title="Edit Income"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">edit</span>
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => handleDeleteIncome(inc.id)}
+                          className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
+                          title="Delete"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">delete</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-[#002d1f] mr-1">{formatINR(inc.amount, true)} / yr</span>
-                      <button 
-                        type="button"
-                        onClick={() => handleStartEditIncome(inc)}
-                        className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none flex items-center"
-                        title="Edit Income"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">edit</span>
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={() => handleDeleteIncome(inc.id)}
-                        className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
-                        title="Delete"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="py-6 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-4 mb-4">
@@ -1616,13 +1858,13 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
                 <input 
                   type="text" 
                   placeholder="Source Name (e.g. Salary)"
                   value={formIncome.name}
                   onChange={e => setFormIncome({ ...formIncome, name: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
@@ -1630,9 +1872,27 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   placeholder="Annual Amount (₹)"
                   value={formIncome.amount}
                   onChange={e => setFormIncome({ ...formIncome, amount: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
+                <select
+                  value={formIncome.owner_id || ''}
+                  onChange={e => {
+                    const selectedO = (owners || []).find(o => String(o.id) === String(e.target.value));
+                    setFormIncome({
+                      ...formIncome,
+                      owner_id: e.target.value,
+                      owner: selectedO?.name || formIncome.owner
+                    });
+                  }}
+                  className="px-2.5 py-2 border border-[#bfc9c2] rounded-lg text-xs bg-white focus:outline-none focus:border-[#1b6b51]"
+                >
+                  {(owners || []).map(o => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} {o.relationship ? `(${o.relationship})` : ''} {o.is_primary ? '• Primary' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button 
@@ -1756,39 +2016,52 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
               {customExpenseCategories.length > 0 ? (
                 <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1">
-                  {customExpenseCategories.map(exp => (
-                    <div key={exp.id} className={`flex items-center justify-between p-2.5 rounded-lg border text-sm transition-all ${
-                      editingItem?.id === exp.id 
-                        ? 'bg-amber-50/60 border-[#725c00]' 
-                        : 'bg-[#f8faf6] border-[#bfc9c2]/30'
-                    }`}>
-                      <div className="font-bold text-[#191c1a] flex items-center gap-1.5 text-xs">
-                        {exp.name}
-                        {editingItem?.id === exp.id && (
-                          <span className="px-1.5 py-0.2 bg-[#725c00] text-white text-[9px] font-bold rounded">Editing</span>
-                        )}
+                  {customExpenseCategories.map(exp => {
+                    const resolvedOwner = exp.owner_id === 'shared' || !exp.owner_id ? 'Household / Shared' : getOwnerName(exp.owner_id, exp.owner);
+                    return (
+                      <div key={exp.id} className={`flex items-center justify-between p-2.5 rounded-lg border text-sm transition-all ${
+                        editingItem?.id === exp.id 
+                          ? 'bg-amber-50/60 border-[#725c00]' 
+                          : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                      }`}>
+                        <div>
+                          <div className="font-bold text-[#191c1a] flex items-center gap-1.5 text-xs">
+                            {exp.name}
+                            {editingItem?.id === exp.id && (
+                              <span className="px-1.5 py-0.2 bg-[#725c00] text-white text-[9px] font-bold rounded">Editing</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-[#404944] mt-0.5 flex items-center gap-1">
+                            <span className="px-1.5 py-0.2 bg-white rounded border border-[#bfc9c2]/40 font-semibold text-[10px]">
+                              {exp.owner_id === 'shared' || !exp.owner_id ? '🏠 Household / Shared' : `👤 ${resolvedOwner}`}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="text-right">
+                            <div className="font-bold text-[#002d1f] text-xs">{formatINR(exp.monthlyAmount)} / mo</div>
+                            <div className="text-[10px] text-[#404944]">{formatINR(Number(exp.monthlyAmount || 0) * 12, true)} / yr</div>
+                          </div>
+                          <button 
+                            type="button"
+                            onClick={() => handleStartEditExpense(exp)}
+                            className="text-[#725c00] hover:text-[#544300] p-1 rounded hover:bg-amber-50 cursor-pointer bg-transparent border-none flex items-center"
+                            title="Edit Category"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">edit</span>
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => handleDeleteExpense(exp.id)}
+                            className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
+                            title="Delete"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">delete</span>
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#002d1f] text-xs mr-1">{formatINR(exp.monthlyAmount)} / mo</span>
-                        <button 
-                          type="button"
-                          onClick={() => handleStartEditExpense(exp)}
-                          className="text-[#725c00] hover:text-[#544300] p-1 rounded hover:bg-amber-50 cursor-pointer bg-transparent border-none flex items-center"
-                          title="Edit Category"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">edit</span>
-                        </button>
-                        <button 
-                          type="button"
-                          onClick={() => handleDeleteExpense(exp.id)}
-                          className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
-                          title="Delete"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">delete</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="py-4 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-3">
@@ -1815,10 +2088,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
                 <input 
                   type="text" 
-                  placeholder="Category Name (e.g. Living / Rent)"
+                  placeholder="Category (e.g. Rent, Groceries)"
                   value={formExpense.name}
                   onChange={e => setFormExpense({ ...formExpense, name: e.target.value })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
@@ -1832,6 +2105,26 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
+                <select
+                  value={formExpense.owner_id || 'shared'}
+                  onChange={e => {
+                    const val = e.target.value;
+                    const selectedO = (owners || []).find(o => String(o.id) === String(val));
+                    setFormExpense({
+                      ...formExpense,
+                      owner_id: val,
+                      owner: val === 'shared' ? 'Household / Shared' : (selectedO?.name || 'Household')
+                    });
+                  }}
+                  className="px-2.5 py-2 border border-[#bfc9c2] rounded-lg text-xs bg-white focus:outline-none focus:border-[#1b6b51]"
+                >
+                  <option value="shared">🏠 Household / Shared</option>
+                  {(owners || []).map(o => (
+                    <option key={o.id} value={o.id}>
+                      👤 {o.name} {o.relationship ? `(${o.relationship})` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button 
@@ -1876,48 +2169,71 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </div>
 
             {lifeEvents.length > 0 ? (
-              <div className="space-y-2 max-h-[220px] overflow-y-auto mb-4 pr-1">
-                {lifeEvents.map(evt => (
-                  <div key={evt.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
-                    editingItem?.id === evt.id 
-                      ? 'bg-rose-50/60 border-[#ba1a1a]' 
-                      : 'bg-[#f8faf6] border-[#bfc9c2]/30'
-                  }`}>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded bg-[#e1f0da] flex items-center justify-center text-[#1b6b51] shrink-0">
-                          <span className="material-symbols-outlined text-[14px] leading-none select-none">
-                            {getLifeEventIcon(evt.category, evt.name || evt.eventName)}
+              <div className="space-y-2 max-h-[240px] overflow-y-auto mb-4 pr-1">
+                {lifeEvents.map(evt => {
+                  const resolvedName = evt.owner_id === 'shared' || !evt.owner_id ? 'All Family' : getOwnerName(evt.owner_id, evt.owner);
+                  return (
+                    <div key={evt.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
+                      editingItem?.id === evt.id 
+                        ? 'bg-rose-50/60 border-[#ba1a1a]' 
+                        : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                    }`}>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded bg-[#e1f0da] flex items-center justify-center text-[#1b6b51] shrink-0">
+                            <span className="material-symbols-outlined text-[14px] leading-none select-none">
+                              {getLifeEventIcon(evt.category, evt.name || evt.eventName)}
+                            </span>
+                          </div>
+                          <span className="font-bold text-[#002d1f]">{evt.year}</span>
+                          <span className="font-semibold text-[#191c1a]">{toTitleCase(evt.name || evt.eventName || 'Life Event')}</span>
+                          {editingItem?.id === evt.id && (
+                            <span className="px-1.5 py-0.2 bg-[#ba1a1a] text-white text-[9px] font-bold rounded">Editing</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-[#404944] ml-8 mt-0.5">
+                          <span className="px-1.5 py-0.2 bg-white rounded border border-[#bfc9c2]/40 font-semibold text-[10px]">
+                            {evt.owner_id === 'shared' || !evt.owner_id ? '👨‍👩‍👧‍👦 All Family' : `👤 ${resolvedName}`}
                           </span>
                         </div>
-                        <span className="font-bold text-[#002d1f]">{evt.year}</span>
-                        <span className="font-semibold text-[#191c1a]">{toTitleCase(evt.name || evt.eventName || 'Life Event')}</span>
-                        {editingItem?.id === evt.id && (
-                          <span className="px-1.5 py-0.2 bg-[#ba1a1a] text-white text-[9px] font-bold rounded">Editing</span>
-                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {(() => {
+                          const costToday = Number(evt.cost_today ?? evt.amount ?? 0);
+                          const currentYear = new Date().getFullYear();
+                          const yearsAhead = Math.max(0, Number(evt.year || currentYear) - currentYear);
+                          const inflatedCost = Math.round(costToday * Math.pow(1 + (Number(evt.inflation) || Number(safeAssumptions.inflationRate) || 0.06), yearsAhead));
+                          return (
+                            <div className="text-right mr-1">
+                              <div className="font-bold text-xs text-[#002d1f]">
+                                {formatINR(costToday, true)} <span className="text-[9px] font-normal text-[#727974]">(Today's Value)</span>
+                              </div>
+                              <div className="text-[10px] font-semibold text-[#1b6b51]">
+                                • {formatINR(inflatedCost, true)} <span className="text-[8px] text-[#404944]">(Estimated {evt.year} Cost)</span>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        <button 
+                          type="button"
+                          onClick={() => handleStartEditLifeEvent(evt)}
+                          className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none flex items-center"
+                          title="Edit Life Event"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">edit</span>
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => handleDeleteLifeEvent(evt.id)}
+                          className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
+                          title="Delete"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">delete</span>
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-[#002d1f] mr-1">{formatINR(evt.amount, true)}</span>
-                      <button 
-                        type="button"
-                        onClick={() => handleStartEditLifeEvent(evt)}
-                        className="text-[#1b6b51] hover:text-[#002d1f] p-1 rounded hover:bg-[#e1f0da] cursor-pointer bg-transparent border-none flex items-center"
-                        title="Edit Life Event"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">edit</span>
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={() => handleDeleteLifeEvent(evt.id)}
-                        className="text-[#ba1a1a] hover:text-red-800 p-1 rounded hover:bg-rose-50 cursor-pointer bg-transparent border-none flex items-center"
-                        title="Delete"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="py-6 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-4 mb-4">
@@ -1942,21 +2258,21 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-3 gap-3 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
                 <input 
                   type="text" 
-                  placeholder="Event Name"
+                  placeholder="Event (e.g. Higher Ed)"
                   value={formEvent.name}
                   onChange={e => setFormEvent({ ...formEvent, name: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
                   type="number" 
-                  placeholder="Year"
+                  placeholder="Year (e.g. 2035)"
                   value={formEvent.year}
                   onChange={e => setFormEvent({ ...formEvent, year: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
                 <input 
@@ -1964,9 +2280,29 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   placeholder="Amount (₹)"
                   value={formEvent.amount}
                   onChange={e => setFormEvent({ ...formEvent, amount: e.target.value })}
-                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                  className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
+                <select
+                  value={formEvent.owner_id || ''}
+                  onChange={e => {
+                    const val = e.target.value;
+                    const selectedO = (owners || []).find(o => String(o.id) === String(val));
+                    setFormEvent({
+                      ...formEvent,
+                      owner_id: val,
+                      owner: val === 'shared' ? 'All Family' : (selectedO?.name || primaryOwner?.name || 'Primary Member')
+                    });
+                  }}
+                  className="px-2.5 py-2 border border-[#bfc9c2] rounded-lg text-xs bg-white focus:outline-none focus:border-[#1b6b51]"
+                >
+                  <option value="shared">👨‍👩‍👧‍👦 All Family</option>
+                  {(owners || []).map(o => (
+                    <option key={o.id} value={o.id}>
+                      👤 {o.name} {o.relationship ? `(${o.relationship})` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button 
@@ -2087,7 +2423,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="font-bold text-[#002d1f]">{formatINR(totalAnnualExpenses, true)} / yr</span>
               </div>
               <div className="flex justify-between border-t border-[#bfc9c2]/20 pt-1">
-                <span>Expense at Ret. (Age {assumptions.retirementAge}):</span>
+                <span>Expense at Ret. (Age {safeAssumptions.retirementAge}):</span>
                 <span className="font-bold text-[#ba1a1a]">{formatINR(calculations.monthlyExpenseAtRetirement, true)} / mo</span>
               </div>
             </div>

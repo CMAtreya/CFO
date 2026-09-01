@@ -30,6 +30,7 @@ import {
   filterInsurancePolicies,
   validateInsuranceData
 } from '../utils/insuranceEngine';
+import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 const TYPE_COLORS = {
   'Term Life': { bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-300', dot: '#10b981' },
@@ -41,21 +42,6 @@ const TYPE_COLORS = {
   'Property Insurance': { bg: 'bg-teal-100', text: 'text-teal-800', border: 'border-teal-300', dot: '#0d9488' },
   'Business Insurance': { bg: 'bg-slate-100', text: 'text-slate-800', border: 'border-slate-300', dot: '#475569' },
   'Others': { bg: 'bg-gray-100', text: 'text-gray-800', border: 'border-gray-300', dot: '#6b7280' }
-};
-
-// Utility for dynamic owner avatar matching
-const getOwnerAvatar = (ownerNameStr) => {
-  const name = (ownerNameStr || "").toLowerCase();
-  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("vikram")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
-  }
-  if (name.includes("mother") || name.includes("mom") || name.includes("mum") || name.includes("anita")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
-  }
-  if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
-  }
-  return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
 };
 
 // Format raw string/number into Indian numeric system (e.g. "20000000" -> "2,00,00,000")

@@ -1,35 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { theme } from '../utils/constants';
 import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
+import { formatIndianCurrency } from '../utils/numberFormat';
 import { DB } from '../utils/db';
 import { ownerName, ConfirmDialog, IndianNumberInput } from './SharedComponents';
 import { POPULAR_ASSET_TEMPLATES, customAssetsApi } from '../utils/customAssetsApi';
-
-// Format currency using Indian number system (e.g. ₹28,45,000 or -₹3,450.00)
-const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
-  const num = Number(value) || 0;
-  const absNum = Math.abs(num);
-  const formatted = absNum.toLocaleString('en-IN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  const prefix = num < 0 ? '-' : '';
-  return showSymbol ? `${prefix}₹${formatted}` : `${prefix}${formatted}`;
-};
-
-const getOwnerAvatar = (ownerNameStr) => {
-  const name = (ownerNameStr || "").toLowerCase();
-  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("vikram")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
-  }
-  if (name.includes("mother") || name.includes("mom") || name.includes("anita")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
-  }
-  if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
-  }
-  return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
-};
+import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 const getNextEmiDueDate = (startDateStr) => {
   if (!startDateStr) return null;
@@ -1583,7 +1559,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
         </header>
 
         {/* Dashboard Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* Main Area */}
           <div className="lg:col-span-8 space-y-6">
@@ -1942,8 +1918,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
           </div>
 
           {/* Sidebar Area */}
-          <aside className="lg:col-span-4 space-y-6">
-            <div className="sticky top-20 space-y-6">
+          <aside className="lg:col-span-4 space-y-6 sticky top-6 self-start">
+            <div className="space-y-6">
               
               {/* Action Required Card */}
               <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 shadow-sm overflow-hidden relative">

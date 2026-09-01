@@ -7,6 +7,7 @@ import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
+import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 // Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -38,17 +39,6 @@ const daysUntil = (dStr) => {
   now.setHours(0,0,0,0);
   const diffTime = target - now;
   return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-};
-
-const getOwnerAvatar = (ownerNameStr) => {
-  const name = (ownerNameStr || "").toLowerCase();
-  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("hari") || name.includes("sharma")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
-  }
-  if (name.includes("mother") || name.includes("mom") || name.includes("mum") || name.includes("anita") || name.includes("devi")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
-  }
-  return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
 };
 
 const getOwnerBadgeStyle = (ownerNameStr) => {

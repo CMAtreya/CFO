@@ -274,13 +274,36 @@ export function downloadStyledTemplate(schemaKey) {
  * @param {string} options.sheetName - Tab title
  * @param {string} options.title - Document Title Banner
  * @param {string} [options.subtitle] - Metadata summary
- * @param {string[]} options.headers - Array of header strings
- * @param {Array<Array<any>>} options.rows - Data row matrix
- * @param {Array<any>} [options.summaryRow] - Optional totals footer row
- * @param {Object} [options.columnMeta] - Formatting rules per column index
+ * Helper to sanitize worksheet names to meet Excel's strict specification:
+ * - Maximum 31 characters
+ * - No characters: \ / ? * [ ] :
+ * - Unique across the workbook
+ */
+function sanitizeSheetName(rawName, fallbackIndex = 1, usedNames = new Set()) {
+  let name = String(rawName || `Sheet${fallbackIndex}`).trim();
+  // Remove prohibited characters
+  name = name.replace(/[\\/?*\[\]:]/g, '_').replace(/\s+/g, ' ').trim();
+  if (name.length > 31) {
+    name = name.substring(0, 31).trim();
+  }
+  if (!name) name = `Sheet${fallbackIndex}`;
+
+  let candidate = name;
+  let counter = 1;
+  while (usedNames.has(candidate.toLowerCase())) {
+    const suffix = `_${counter}`;
+    candidate = name.substring(0, 31 - suffix.length) + suffix;
+    counter++;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+/**
+ * High-Fidelity Color-Coded Report Exporter (Single Sheet)
  */
 export function exportStyledReport({
-  filename,
+  filename = 'MyCFO_Report.xlsx',
   sheetName = 'Portfolio Report',
   title = 'MyCFO Financial Report',
   subtitle = `Generated on ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`,
@@ -289,197 +312,231 @@ export function exportStyledReport({
   summaryRow = null,
   columnMeta = {}
 }) {
-  if (!headers || headers.length === 0) return;
-
-  // Build Sheet AOA structure:
-  // Row 0: Title Banner
-  // Row 1: Subtitle Banner
-  // Row 2: Empty Spacer
-  // Row 3: Table Headers
-  // Row 4..N: Data Rows
-  // Row N+1: Summary Row (if present)
-
-  const numCols = headers.length;
-  const titleRow = [title, ...Array(numCols - 1).fill('')];
-  const subtitleRow = [subtitle, ...Array(numCols - 1).fill('')];
-  const spacerRow = Array(numCols).fill('');
-
-  const aoa = [
-    titleRow,
-    subtitleRow,
-    spacerRow,
-    headers,
-    ...rows
-  ];
-
-  if (summaryRow && summaryRow.length > 0) {
-    aoa.push(summaryRow);
-  }
-
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-
-  // Merges for Title & Subtitle banner
-  ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: numCols - 1 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: numCols - 1 } }
-  ];
-
-  // Auto-fit Column Widths
-  ws['!cols'] = headers.map((h, colIdx) => {
-    let maxLen = String(h).length;
-    rows.forEach(r => {
-      const cellVal = r[colIdx];
-      if (cellVal !== undefined && cellVal !== null) {
-        maxLen = Math.max(maxLen, String(cellVal).length);
+  exportMultiSheetWorkbook({
+    filename,
+    sheets: [
+      {
+        sheetName,
+        title,
+        subtitle,
+        headers,
+        rows,
+        summaryRow,
+        columnMeta
       }
+    ]
+  });
+}
+
+/**
+ * Multi-Sheet Excel Workbook Exporter with full palette styling per sheet
+ */
+export function exportMultiSheetWorkbook({
+  filename = 'MyCFO_Master_Financial_Report.xlsx',
+  sheets = []
+}) {
+  if (!sheets || sheets.length === 0) return;
+  const wb = XLSX.utils.book_new();
+  const usedSheetNames = new Set();
+
+  sheets.forEach((sheetConfig, sheetIdx) => {
+    const rawHeaders = Array.isArray(sheetConfig.headers) ? sheetConfig.headers : [];
+    if (rawHeaders.length === 0) return;
+
+    const numCols = rawHeaders.length;
+    const cleanHeaders = rawHeaders.map(h => (h === undefined || h === null ? '' : String(h)));
+
+    const cleanSheetName = sanitizeSheetName(sheetConfig.sheetName, sheetIdx + 1, usedSheetNames);
+    const title = String(sheetConfig.title || 'MyCFO Financial Report');
+    const subtitle = String(sheetConfig.subtitle || `Generated on ${new Date().toLocaleDateString('en-IN')}`);
+    const columnMeta = sheetConfig.columnMeta || {};
+
+    // Clean data rows (ensure proper width & types)
+    const rawRows = Array.isArray(sheetConfig.rows) ? sheetConfig.rows : [];
+    const cleanRows = rawRows.map(r => {
+      const rowArr = Array.isArray(r) ? [...r] : [r];
+      while (rowArr.length < numCols) rowArr.push('');
+      return rowArr.slice(0, numCols).map(val => {
+        if (val === undefined || val === null) return '';
+        if (typeof val === 'number') {
+          return isNaN(val) ? 0 : val;
+        }
+        return val;
+      });
     });
-    if (summaryRow && summaryRow[colIdx] !== undefined) {
-      maxLen = Math.max(maxLen, String(summaryRow[colIdx]).length);
+
+    // Clean summary row (if present)
+    let cleanSummaryRow = null;
+    if (sheetConfig.summaryRow && Array.isArray(sheetConfig.summaryRow) && sheetConfig.summaryRow.length > 0) {
+      const sumArr = [...sheetConfig.summaryRow];
+      while (sumArr.length < numCols) sumArr.push('');
+      cleanSummaryRow = sumArr.slice(0, numCols).map(val => {
+        if (val === undefined || val === null) return '';
+        if (typeof val === 'number') {
+          return isNaN(val) ? 0 : val;
+        }
+        return val;
+      });
     }
-    return { wch: Math.max(maxLen + 4, 15) };
-  });
 
-  // Style Title Row (Row 0)
-  const titleCellRef = 'A1';
-  if (ws[titleCellRef]) {
-    ws[titleCellRef].s = {
-      fill: { fgColor: { rgb: PALETTE.headerBg } },
-      font: { name: 'Segoe UI', sz: 16, bold: true, color: { rgb: 'FFFFFF' } },
-      alignment: { horizontal: 'left', vertical: 'center', indent: 1 }
-    };
-  }
+    const titleRow = [title, ...Array(numCols - 1).fill('')];
+    const subtitleRow = [subtitle, ...Array(numCols - 1).fill('')];
+    const spacerRow = Array(numCols).fill('');
 
-  // Style Subtitle Row (Row 1)
-  const subtitleCellRef = 'A2';
-  if (ws[subtitleCellRef]) {
-    ws[subtitleCellRef].s = {
-      fill: { fgColor: { rgb: '003324' } },
-      font: { name: 'Segoe UI', sz: 10, italic: true, color: { rgb: 'E0EFE8' } },
-      alignment: { horizontal: 'left', vertical: 'center', indent: 1 }
-    };
-  }
+    const aoa = [
+      titleRow,
+      subtitleRow,
+      spacerRow,
+      cleanHeaders,
+      ...cleanRows
+    ];
 
-  // Style Header Row (Row 3)
-  headers.forEach((h, colIdx) => {
-    const cellRef = XLSX.utils.encode_cell({ r: 3, c: colIdx });
-    if (!ws[cellRef]) return;
+    if (cleanSummaryRow) {
+      aoa.push(cleanSummaryRow);
+    }
 
-    ws[cellRef].s = {
-      fill: { fgColor: { rgb: PALETTE.headerBg } },
-      font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
-      alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
-      border: BORDER_STYLE
-    };
-  });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
 
-  // Style Data Rows (Row 4 to 3 + rows.length)
-  rows.forEach((row, rowIdx) => {
-    const actualRowIdx = 4 + rowIdx;
-    const isZebra = rowIdx % 2 === 1;
-    const defaultRowBg = isZebra ? PALETTE.zebraLight : PALETTE.zebraWhite;
+    // Merge banners across the full table width
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: numCols - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: numCols - 1 } }
+    ];
 
-    row.forEach((cellVal, colIdx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: actualRowIdx, c: colIdx });
-      if (!ws[cellRef]) return;
-
-      const meta = columnMeta[colIdx] || {};
-      let cellBg = defaultRowBg;
-      let cellTextColor = '191C1A';
-      let isBold = false;
-      let align = meta.align || (typeof cellVal === 'number' ? 'right' : 'left');
-
-      // Conditional Gain/Loss Color Coding
-      if (meta.type === 'gainLoss' || meta.type === 'pl') {
-        const num = Number(String(cellVal).replace(/[^0-9.-]/g, ''));
-        if (!isNaN(num)) {
-          if (num > 0) {
-            cellBg = PALETTE.gainBg;
-            cellTextColor = PALETTE.gainText;
-            isBold = true;
-          } else if (num < 0) {
-            cellBg = PALETTE.lossBg;
-            cellTextColor = PALETTE.lossText;
-            isBold = true;
-          }
+    // Compute optimal column widths
+    ws['!cols'] = cleanHeaders.map((h, colIdx) => {
+      let maxLen = String(h).length;
+      cleanRows.forEach(r => {
+        const cellVal = r[colIdx];
+        if (cellVal !== undefined && cellVal !== null) {
+          const valStr = typeof cellVal === 'number' ? cellVal.toLocaleString('en-IN') : String(cellVal);
+          maxLen = Math.max(maxLen, valStr.length);
         }
-      } else if (meta.type === 'status') {
-        align = 'center';
-        const strVal = String(cellVal).toUpperCase();
-        if (strVal.includes('ACTIVE') || strVal.includes('OUTPERFORMING') || strVal.includes('STRONG') || strVal.includes('RENTED')) {
-          cellBg = PALETTE.gainBg;
-          cellTextColor = PALETTE.gainText;
-          isBold = true;
-        } else if (strVal.includes('LOSS') || strVal.includes('UNDERPERFORMING') || strVal.includes('OVERDUE') || strVal.includes('EXPIRED')) {
-          cellBg = PALETTE.lossBg;
-          cellTextColor = PALETTE.lossText;
-          isBold = true;
-        }
+      });
+      if (cleanSummaryRow && cleanSummaryRow[colIdx] !== undefined) {
+        const sumVal = cleanSummaryRow[colIdx];
+        const sumStr = typeof sumVal === 'number' ? sumVal.toLocaleString('en-IN') : String(sumVal);
+        maxLen = Math.max(maxLen, sumStr.length);
       }
+      return { wch: Math.min(Math.max(maxLen + 4, 14), 55) };
+    });
 
+    // Style Title Row (Row 0)
+    const titleCellRef = 'A1';
+    if (ws[titleCellRef]) {
+      ws[titleCellRef].s = {
+        fill: { fgColor: { rgb: PALETTE.headerBg } },
+        font: { name: 'Segoe UI', sz: 14, bold: true, color: { rgb: 'FFFFFF' } },
+        alignment: { horizontal: 'left', vertical: 'center', indent: 1 }
+      };
+    }
+
+    // Style Subtitle Row (Row 1)
+    const subtitleCellRef = 'A2';
+    if (ws[subtitleCellRef]) {
+      ws[subtitleCellRef].s = {
+        fill: { fgColor: { rgb: '003324' } },
+        font: { name: 'Segoe UI', sz: 10, italic: true, color: { rgb: 'E0EFE8' } },
+        alignment: { horizontal: 'left', vertical: 'center', indent: 1 }
+      };
+    }
+
+    // Style Headers (Row 3)
+    const headerRowIdx = 3;
+    cleanHeaders.forEach((_, colIdx) => {
+      const cellRef = XLSX.utils.encode_cell({ r: headerRowIdx, c: colIdx });
+      if (!ws[cellRef]) return;
       ws[cellRef].s = {
-        fill: { fgColor: { rgb: cellBg } },
-        font: {
-          name: 'Segoe UI',
-          sz: 10.5,
-          bold: isBold,
-          color: { rgb: cellTextColor }
-        },
-        alignment: {
-          horizontal: align,
-          vertical: 'center'
-        },
+        fill: { fgColor: { rgb: PALETTE.requiredHeaderBg } },
+        font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
         border: BORDER_STYLE
       };
     });
+
+    // Style Data Rows (Row 4 onwards)
+    cleanRows.forEach((row, rowIdx) => {
+      const actualRowIdx = 4 + rowIdx;
+      const isEven = rowIdx % 2 === 0;
+      const rowBg = isEven ? PALETTE.zebraWhite : PALETTE.zebraLight;
+
+      row.forEach((cellVal, colIdx) => {
+        const cellRef = XLSX.utils.encode_cell({ r: actualRowIdx, c: colIdx });
+        if (!ws[cellRef]) return;
+
+        const meta = columnMeta[colIdx] || {};
+        let cellBg = rowBg;
+        let fontColor = '1F2937';
+        let isBold = false;
+        let align = meta.align || (typeof cellVal === 'number' ? 'right' : 'left');
+
+        if (meta.type === 'gainLoss' || meta.type === 'pl') {
+          const num = Number(String(cellVal).replace(/[^0-9.-]/g, ''));
+          if (!isNaN(num)) {
+            if (num > 0) {
+              cellBg = PALETTE.gainBg;
+              fontColor = PALETTE.gainText;
+              isBold = true;
+            } else if (num < 0) {
+              cellBg = PALETTE.lossBg;
+              fontColor = PALETTE.lossText;
+              isBold = true;
+            }
+          }
+        }
+
+        if (meta.type === 'status') {
+          align = 'center';
+          isBold = true;
+          const str = String(cellVal).toLowerCase();
+          if (str.includes('active') || str.includes('current') || str.includes('passed') || str.includes('yes') || str.includes('liquid') || str.includes('holding') || str.includes('covered')) {
+            cellBg = PALETTE.gainBg;
+            fontColor = PALETTE.gainText;
+          } else if (str.includes('closed') || str.includes('overdue') || str.includes('failed') || str.includes('high') || str.includes('debt')) {
+            cellBg = PALETTE.lossBg;
+            fontColor = PALETTE.lossText;
+          }
+        }
+
+        ws[cellRef].s = {
+          fill: { fgColor: { rgb: cellBg } },
+          font: { name: 'Segoe UI', sz: 10, color: { rgb: fontColor }, bold: isBold },
+          alignment: { horizontal: align, vertical: 'center' },
+          border: BORDER_STYLE
+        };
+      });
+    });
+
+    // Style Summary Row (if present)
+    if (cleanSummaryRow) {
+      const summaryRowIdx = 4 + cleanRows.length;
+      cleanSummaryRow.forEach((cellVal, colIdx) => {
+        const cellRef = XLSX.utils.encode_cell({ r: summaryRowIdx, c: colIdx });
+        if (!ws[cellRef]) return;
+        const meta = columnMeta[colIdx] || {};
+        let align = meta.align || (typeof cellVal === 'number' ? 'right' : 'left');
+        ws[cellRef].s = {
+          fill: { fgColor: { rgb: PALETTE.summaryBg } },
+          font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: PALETTE.summaryText } },
+          alignment: { horizontal: align, vertical: 'center' },
+          border: DOUBLE_BOTTOM_BORDER
+        };
+      });
+    }
+
+    // Set Row Heights
+    ws['!rows'] = [
+      { hpt: 30 },
+      { hpt: 18 },
+      { hpt: 8 },
+      { hpt: 24 },
+      ...cleanRows.map(() => ({ hpt: 20 })),
+      ...(cleanSummaryRow ? [{ hpt: 24 }] : [])
+    ];
+
+    XLSX.utils.book_append_sheet(wb, ws, cleanSheetName);
   });
 
-  // Style Summary Row (if present)
-  if (summaryRow && summaryRow.length > 0) {
-    const summaryRowIdx = 4 + rows.length;
-    summaryRow.forEach((cellVal, colIdx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: summaryRowIdx, c: colIdx });
-      if (!ws[cellRef]) return;
-
-      const meta = columnMeta[colIdx] || {};
-      let cellTextColor = PALETTE.summaryText;
-      let align = meta.align || (typeof cellVal === 'number' ? 'right' : 'left');
-
-      if (meta.type === 'gainLoss' || meta.type === 'pl') {
-        const num = Number(String(cellVal).replace(/[^0-9.-]/g, ''));
-        if (!isNaN(num)) {
-          if (num > 0) cellTextColor = PALETTE.gainText;
-          else if (num < 0) cellTextColor = PALETTE.lossText;
-        }
-      }
-
-      ws[cellRef].s = {
-        fill: { fgColor: { rgb: PALETTE.summaryBg } },
-        font: {
-          name: 'Segoe UI',
-          sz: 11,
-          bold: true,
-          color: { rgb: cellTextColor }
-        },
-        alignment: {
-          horizontal: align,
-          vertical: 'center'
-        },
-        border: DOUBLE_BOTTOM_BORDER
-      };
-    });
-  }
-
-  // Row Heights
-  ws['!rows'] = [
-    { hpt: 32 }, // Title
-    { hpt: 20 }, // Subtitle
-    { hpt: 10 }, // Spacer
-    { hpt: 26 }, // Header
-    ...rows.map(() => ({ hpt: 22 })),
-    ...(summaryRow ? [{ hpt: 26 }] : [])
-  ];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  XLSX.writeFile(wb, filename);
+  const finalFilename = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  XLSX.writeFile(wb, finalFilename);
 }

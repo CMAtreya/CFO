@@ -24,20 +24,7 @@ import {
   calculateFamilyNetWorth,
   getFamilyIncome
 } from '../utils/financeEngines';
-
-const getOwnerAvatar = (ownerNameStr) => {
-  const name = (ownerNameStr || "").toLowerCase();
-  if (name.includes("father") || name.includes("dad") || name.includes("papa") || name.includes("vikram")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A";
-  }
-  if (name.includes("mother") || name.includes("mom") || name.includes("mum") || name.includes("anita")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR";
-  }
-  if (name.includes("spouse") || name.includes("wife") || name.includes("sarah")) {
-    return "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC";
-  }
-  return "https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8";
-};
+import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 // Loan Type Colors & Donut Styling
 const LOAN_TYPE_COLORS = {
@@ -48,6 +35,41 @@ const LOAN_TYPE_COLORS = {
   'Gold Loan': { bg: 'bg-yellow-100', text: 'text-yellow-800', border: 'border-yellow-300', dot: '#eab308' },
   'Business Loan': { bg: 'bg-purple-100', text: 'text-purple-800', border: 'border-purple-300', dot: '#8b5cf6' },
   'Overdraft': { bg: 'bg-[#002d1f]/10', text: 'text-[#002d1f]', border: 'border-[#002d1f]/30', dot: '#002d1f' }
+};
+
+const bankBenchmarks = {
+  'Home Loan': [
+    { bank: 'SBI Home Loans', rate: 8.35, processingFee: '0.35%' },
+    { bank: 'HDFC Bank', rate: 8.40, processingFee: '0.50%' },
+    { bank: 'ICICI Bank', rate: 8.50, processingFee: '0.50%' },
+    { bank: 'Bank of Baroda', rate: 8.40, processingFee: '0.25%' },
+  ],
+  'Car Loan': [
+    { bank: 'SBI Auto Loan', rate: 8.65, processingFee: '0.50%' },
+    { bank: 'HDFC Car Loan', rate: 8.75, processingFee: '0.50%' },
+    { bank: 'ICICI Bank', rate: 8.85, processingFee: '0.50%' },
+  ],
+  'Personal Loan': [
+    { bank: 'HDFC Bank', rate: 10.50, processingFee: '1.00%' },
+    { bank: 'ICICI Bank', rate: 10.75, processingFee: '1.00%' },
+    { bank: 'SBI Express Credit', rate: 11.00, processingFee: '1.00%' },
+  ],
+  'Education Loan': [
+    { bank: 'SBI Student Loan', rate: 8.15, processingFee: '0.00%' },
+    { bank: 'Bank of Baroda', rate: 8.55, processingFee: '0.00%' },
+  ],
+  'Gold Loan': [
+    { bank: 'Muthoot Finance', rate: 9.50, processingFee: '0.50%' },
+    { bank: 'SBI Gold Loan', rate: 8.65, processingFee: '0.25%' },
+  ],
+  'Business Loan': [
+    { bank: 'HDFC SME', rate: 11.25, processingFee: '1.25%' },
+    { bank: 'SBI MSME', rate: 10.85, processingFee: '1.00%' },
+  ],
+  'Overdraft': [
+    { bank: 'SBI OD Facility', rate: 9.25, processingFee: '0.50%' },
+    { bank: 'HDFC SmartOD', rate: 9.50, processingFee: '0.50%' },
+  ]
 };
 
 // Standardized Currency Formatter
@@ -115,6 +137,7 @@ export default function LoansSection({ owners = [], showToast }) {
   const [filterOwner, setFilterOwner] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [customPrepayAmount, setCustomPrepayAmount] = useState(100000);
+  const [selectedCompareLoanId, setSelectedCompareLoanId] = useState(null);
 
   // Interactive Hover & Scrollable Calendar Month Popup with Dynamic getBoundingClientRect Position
   const [activeCalendarPopup, setActiveCalendarPopup] = useState(null);

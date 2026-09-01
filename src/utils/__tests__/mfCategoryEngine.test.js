@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   ALL_MF_CATEGORIES,
   CATEGORY_NORMALIZATION_MAP,
@@ -213,4 +213,55 @@ describe('Mutual Funds Category Classification Engine', () => {
       });
     });
   });
+
+  describe('STEP 8: Safe Import & Live NAV Batch Sync', () => {
+    it('parses import row with or without Purchase Date without error', async () => {
+      const { getImportRowVal, parseExcelDate } = await import('../importSchemas');
+      const rowWithDate = {
+        'Fund Name': 'Parag Parikh Flexi Cap Fund',
+        'Units': 100,
+        'Purchase Date': 44211 // Excel serial for 2021-01-15
+      };
+      const rowWithoutDate = {
+        'Fund Name': 'Quant Small Cap Fund',
+        'Units': 50
+      };
+
+      const date1 = parseExcelDate(getImportRowVal(rowWithDate, 'Purchase Date', 'mutualFunds'));
+      expect(date1).toBe('2021-01-15');
+
+      const date2 = parseExcelDate(getImportRowVal(rowWithoutDate, 'Purchase Date', 'mutualFunds'));
+      expect(typeof date2).toBe('string');
+      expect(date2.length).toBe(10);
+    });
+
+    it('batchUpdateMutualFundNAVs updates live valuations successfully', async () => {
+      const priceUpdater = await import('../priceupdater');
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = vi.fn().mockImplementation(async (url) => {
+        return {
+          ok: true,
+          text: async () => JSON.stringify({
+            meta: { scheme_code: 122639, scheme_name: 'Parag Parikh Flexi Cap Fund' },
+            data: [{ date: '31-08-2026', nav: '75.50' }]
+          })
+        };
+      });
+
+      const funds = [
+        { id: 'mf-1', schemeCode: '122639', schemeName: 'Parag Parikh Flexi Cap Fund', unitBalance: 100, costValue: 5000 }
+      ];
+
+      const res = await priceUpdater.batchUpdateMutualFundNAVs(funds);
+      expect(res.stats.total).toBe(1);
+      expect(res.updated).toHaveLength(1);
+      expect(res.updated[0].nav).toBe(75.5);
+      expect(res.updated[0].marketValue).toBe(7550);
+
+      globalThis.fetch = originalFetch;
+    });
+  });
 });
+
+
+

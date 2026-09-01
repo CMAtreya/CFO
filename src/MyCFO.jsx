@@ -17,6 +17,7 @@ import { Dashboard } from './components/Dashboard';
 import DashboardNew from './components/DashboardNew';
 import Chart from 'chart.js/auto';
 import PortfolioValueChart, { buildPortfolioTimeline } from './components/PortfolioValueChart';
+import { getFamilyAvatar } from './utils/avatarHelper';
 
 // Import modular utilities
 import { 
@@ -2417,7 +2418,7 @@ export const StocksSection = ({
     }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => localStorage.getItem("mycfo_stocks_feed_paused") !== "false"), [ct, pt] = useState({
         current: 0,
         total: 0
-    }), [xt, Nt] = useState(!1), [stockFilterTab, setStockFilterTab] = useState("all"), [stockSearchQuery, setStockSearchQuery] = useState(""), [showSearchInput, setShowSearchInput] = useState(!1), {
+    }), [xt, Nt] = useState(!1), [isSyncingPrices, setIsSyncingPrices] = useState(!1), [lastSyncTime, setLastSyncTime] = useState(() => new Date()), [stockFilterTab, setStockFilterTab] = useState("all"), [stockSearchQuery, setStockSearchQuery] = useState(""), [showSearchInput, setShowSearchInput] = useState(!1), {
         goBack: Ft
     } = useContext(SectionNavigationContext) || {}, _t = useRef(i), [ft, Tt] = useState([{
         name: "Nifty 50",
@@ -2430,20 +2431,64 @@ export const StocksSection = ({
         price: 0,
         change: 0
     }]);
+
+    const syncStockPrices = async (targetStocks = null, isAuto = false) => {
+        const list = targetStocks || _t.current || i;
+        if (!list || list.length === 0) return;
+        setIsSyncingPrices(true);
+        try {
+            const res = await batchUpdateStockPrices(list, (curr, tot) => {
+                pt({ current: curr, total: tot });
+            });
+            if (res && res.updated && res.updated.length > 0) {
+                const updatedMap = new Map(res.updated.map(u => [u.id, u]));
+                const newList = list.map(item => updatedMap.get(item.id) || item);
+                await DB.set("stocks", newList);
+                a(newList);
+                _t.current = newList;
+                setLastSyncTime(new Date());
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+                }
+                if (!isAuto && s) {
+                    s(`✅ Live NSE market prices updated for ${res.updated.length} stocks!`, "success");
+                }
+            }
+        } catch (err) {
+            console.error("Live stock sync error:", err);
+            if (!isAuto && s) s(`Failed to update live stock prices: ${err.message}`, "error");
+        } finally {
+            setIsSyncingPrices(false);
+        }
+    };
+
     useEffect(() => {
-        _t.current = i
-    }, [i]), useEffect(() => {
+        _t.current = i;
+    }, [i]);
+
+    // 5-Minute Auto-Sync Interval for Real-Time NSE Stock Market Prices
+    useEffect(() => {
+        if (!i || i.length === 0) return;
+        const autoSyncInterval = setInterval(() => {
+            syncStockPrices(_t.current, true);
+        }, 5 * 60 * 1000);
+        return () => clearInterval(autoSyncInterval);
+    }, [i.length]);
+
+    useEffect(() => {
         if (!tt || tt.trim().length < 2) {
             nt([]);
-            return
+            return;
         }
         const vt = setTimeout(async () => {
             at(!0);
             const It = await searchYahooFinanceStocks(tt);
-            nt(It), at(!1)
+            nt(It), at(!1);
         }, 400);
-        return () => clearTimeout(vt)
-    }, [tt]), useEffect(() => {
+        return () => clearTimeout(vt);
+    }, [tt]);
+
+    useEffect(() => {
         (async () => {
             try {
                 const It = await Promise.all(ft.map(async Jt => {
@@ -2452,13 +2497,13 @@ export const StocksSection = ({
                         ...Jt,
                         price: sr.data.price,
                         change: sr.data.changePercent !== void 0 ? sr.data.changePercent : Jt.change
-                    } : Jt
+                    } : Jt;
                 }));
-                Tt(It)
+                Tt(It);
             } catch (It) {
-                console.error("Indices refresh error:", It)
+                console.error("Indices refresh error:", It);
             }
-        })()
+        })();
     }, []);
     const Ct = vt => {
             const It = Number(vt.qty) || 0,
@@ -2781,6 +2826,8 @@ export const StocksSection = ({
                         const exchange = String(getImportRowVal(r, 'Exchange', 'stocks') || 'NSE').trim();
                         const fileOwner = getImportRowVal(r, 'Owner', 'stocks') || '';
                         const owner_id = findOwnerId(fileOwner);
+                        const rawDate = getImportRowVal(r, 'Date of Purchase', 'stocks') || getImportRowVal(r, 'Purchase Date', 'stocks') || getImportRowVal(r, 'Date', 'stocks');
+                        const purchaseDate = parseExcelDate(rawDate) || today();
 
                         return {
                             id: genId(),
@@ -2829,9 +2876,12 @@ export const StocksSection = ({
             if (importMode === 'replace') {
                 DB.set("stocks", allocatedItems);
                 a(allocatedItems);
+                _t.current = allocatedItems;
                 setPendingImport(null);
                 const totalVal = allocatedItems.reduce((sum, item) => sum + (Number(item.qty || 0) * Number(item.cmp || item.avgCost || 0)), 0);
-                s(`Allocated ${allocatedItems.length} Stock positions (${fmtCurr(totalVal)}) to ${targetOwnerName}!`, "success");
+                s(`Allocated ${allocatedItems.length} Stock positions (${fmtCurr(totalVal)}) to ${targetOwnerName}! Updating live prices...`, "success");
+                // Automatically fetch live market prices from NSE for all newly imported stocks
+                syncStockPrices(allocatedItems, false);
             } else {
                 // Merge/append mode
                 const mergesNeeded = [];
@@ -2858,8 +2908,11 @@ export const StocksSection = ({
                     const updatedList = [...i, ...itemsToInsert];
                     DB.set("stocks", updatedList);
                     a(updatedList);
+                    _t.current = updatedList;
                     const totalVal = itemsToInsert.reduce((sum, item) => sum + (Number(item.qty || 0) * Number(item.cmp || item.avgCost || 0)), 0);
-                    s(`Allocated ${itemsToInsert.length} new Stock positions (${fmtCurr(totalVal)}) to ${targetOwnerName}!`, "success");
+                    s(`Allocated ${itemsToInsert.length} new Stock positions (${fmtCurr(totalVal)}) to ${targetOwnerName}! Updating live prices...`, "success");
+                    // Automatically fetch live market prices from NSE
+                    syncStockPrices(updatedList, false);
                 }
             }
         },
@@ -2873,7 +2926,8 @@ export const StocksSection = ({
                         return {
                             ...item,
                             qty: m.updatedQuantity,
-                            avgCost: m.updatedAvgPrice
+                            avgCost: m.updatedAvgPrice,
+                            purchaseDate: m.updatedPurchaseDate || item.purchaseDate
                         };
                     }
                     return item;
@@ -2883,22 +2937,28 @@ export const StocksSection = ({
             const newList = [...currentList, ...newInserts];
             DB.set("stocks", newList);
             a(newList);
+            _t.current = newList;
 
             const formatInfo = stockMergeData?.brokerFormatLabel ? ` Detected format: ${stockMergeData.brokerFormatLabel}.` : '';
-            s(`Imported ${newInserts.length} new holdings, merged ${approvedMerges.length} existing positions.${formatInfo}`, "success");
+            s(`Imported ${newInserts.length} new holdings, merged ${approvedMerges.length} existing positions.${formatInfo} Updating live prices...`, "success");
             setStockMergeData(null);
+            // Automatically fetch live market prices from NSE
+            syncStockPrices(newList, false);
         },
         handleConfirmImportReplace = () => {
             if (!pendingImport) return;
             const { importedItems } = pendingImport;
             DB.set("stocks", importedItems);
             a(importedItems);
-            s(`Replaced existing entries and imported ${importedItems.length} stocks!`, "success");
+            _t.current = importedItems;
+            s(`Replaced existing entries and imported ${importedItems.length} stocks! Updating live prices...`, "success");
             setPendingImport(null);
+            syncStockPrices(importedItems, false);
         },
         handleClearAll = async () => {
             await DB.set("stocks", []);
             a([]);
+            _t.current = [];
             setConfirmClearAll(!1);
             s("All stock positions deleted successfully", "success");
         };
@@ -2932,6 +2992,26 @@ export const StocksSection = ({
             }), jsxRuntimeExports.jsxs("div", {
                 className: "flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full",
                 children: [
+                    jsxRuntimeExports.jsxs("button", {
+                        type: "button",
+                        onClick: () => syncStockPrices(null, false),
+                        disabled: isSyncingPrices || i.length === 0,
+                        className: `inline-flex items-center gap-1.5 px-3 py-2 border rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0 ${
+                            isSyncingPrices 
+                                ? 'bg-emerald-50 border-emerald-300 text-[#004532]' 
+                                : 'bg-white border-[#004532]/30 text-[#004532] hover:bg-[#e1f0da] hover:border-[#004532]'
+                        } disabled:opacity-50`,
+                        title: `Sync live market prices from NSE (Auto-syncs every 5 mins). Last synced: ${lastSyncTime.toLocaleTimeString('en-IN')}`,
+                        children: [
+                            jsxRuntimeExports.jsx("span", {
+                                className: `material-symbols-outlined text-[17px] text-[#004532] ${isSyncingPrices ? 'animate-spin' : ''}`,
+                                children: "sync"
+                            }),
+                            jsxRuntimeExports.jsx("span", { 
+                                children: isSyncingPrices ? "Syncing NSE..." : "Sync Live NSE" 
+                            })
+                        ]
+                    }),
                     i.length > 0 && jsxRuntimeExports.jsxs("button", {
                         type: "button",
                         onClick: () => setConfirmClearAll(!0),

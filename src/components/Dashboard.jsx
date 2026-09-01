@@ -58,17 +58,7 @@ const LOAN_PALETTE = [
   { bg: 'bg-[#404944]', stroke: '#404944', text: 'text-[#404944]' }       // Slate
 ];
 
-const getFamilyAvatar = (member) => {
-  const name = (member?.name || '').toLowerCase();
-  const rel = (member?.relationship || '').toLowerCase();
-  if (rel.includes('spouse') || rel.includes('wife') || name.includes('sarah') || name.includes('anita') || name.includes('priya') || name.includes('mother') || name.includes('mom')) {
-    return 'https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR';
-  }
-  if (rel.includes('child') || rel.includes('son') || rel.includes('daughter') || rel.includes('kid')) {
-    return 'https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC';
-  }
-  return 'https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A';
-};
+import { getFamilyAvatar } from '../utils/avatarHelper';
 
 export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, showToast }) {
   const [lastUpdated, setLastUpdated] = useState(new Date());
@@ -1300,13 +1290,15 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                 <span className="material-symbols-outlined text-sm text-outline cursor-help" title="Retirement readiness projection derived from your shared Retirement Intelligence model">info</span>
               </div>
               <span className={`px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                ret.status === 'ON TRACK'
+                ret.status === 'SURPLUS' || ret.status === 'ON TRACK' || ret.status === 'ON_TRACK'
                   ? 'bg-[#e1f0da] text-[#1b6b51] border border-[#1b6b51]/20'
+                  : ret.status === 'NEEDS_SETUP' || ret.status === 'NEEDS SETUP'
+                  ? 'bg-amber-50 text-amber-900 border border-amber-300'
                   : ret.status === 'MODERATE'
                   ? 'bg-amber-50 text-amber-800 border border-amber-200'
                   : 'bg-rose-50 text-rose-800 border border-rose-200'
               }`}>
-                {ret.status}
+                {ret.status === 'NEEDS_SETUP' ? 'NEEDS SETUP' : ret.status === 'ON_TRACK' ? 'ON TRACK' : ret.status}
               </span>
             </div>
 
@@ -1321,7 +1313,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                     {formatINR(ret.corpusAtRetirement || 0, true)}
                   </div>
                   <div className="text-[10px] text-on-surface-variant flex items-center gap-1.5 mt-0.5">
-                    <span>Target Required: <strong className="text-on-surface font-extrabold">{formatINR(ret.requiredCorpus || 0, true)}</strong></span>
+                    <span>Target Required: <strong className="text-on-surface font-extrabold">{ret.requiredCorpus && ret.requiredCorpus > 0 ? formatINR(ret.requiredCorpus, true) : 'Add expense data to see your target corpus'}</strong></span>
                     <span>•</span>
                     <span>Live Corpus: <strong className="text-[#1b6b51] font-extrabold">{formatINR(ret.currentCorpus || 0, true)}</strong></span>
                   </div>
@@ -1382,7 +1374,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                       cy="50" 
                       fill="transparent" 
                       r="38" 
-                      stroke={ret.status === 'ON TRACK' ? '#1b6b51' : ret.status === 'MODERATE' ? '#d97706' : '#ba1a1a'} 
+                      stroke={ret.status === 'SURPLUS' || ret.status === 'ON TRACK' || ret.status === 'ON_TRACK' ? '#1b6b51' : ret.status === 'MODERATE' ? '#d97706' : '#ba1a1a'} 
                       strokeDasharray={`${((ret.successProbability || 0) / 100) * 238.76} 238.76`} 
                       strokeWidth="8"
                       strokeLinecap="round"
@@ -1399,9 +1391,9 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                     Monte Carlo Probability
                   </div>
                   <div className={`font-black text-xs ${
-                    ret.status === 'ON TRACK' ? 'text-[#1b6b51]' : ret.status === 'MODERATE' ? 'text-amber-800' : 'text-rose-800'
+                    ret.status === 'SURPLUS' || ret.status === 'ON TRACK' || ret.status === 'ON_TRACK' ? 'text-[#1b6b51]' : ret.status === 'MODERATE' ? 'text-amber-800' : 'text-rose-800'
                   }`}>
-                    {ret.status}
+                    {ret.status === 'ON_TRACK' ? 'ON TRACK' : ret.status}
                   </div>
                   <div className="text-[10px] text-on-surface-variant font-medium pt-0.5">
                     Health Score: <strong className="text-on-surface font-extrabold">{(typeof ret.healthScore === 'object' ? ret.healthScore?.score : ret.healthScore) || 0} / 100</strong>

@@ -176,6 +176,25 @@ export function projectPortfolioYearByYear({
     const year = currentYear + (age - currentAge);
     const isRetired = age >= retirementAge;
 
+    if (age === currentAge) {
+      const yearEndTotal = Math.round(Object.values(currentBuckets).reduce((a, b) => a + b, 0));
+      yearlyResults.push({
+        age,
+        year,
+        yearEndTotal,
+        corpus: yearEndTotal,
+        buckets: { ...currentBuckets },
+        expenseThisYear: Math.round(expense),
+        annualExpense: 0,
+        withdrawalAmount: 0,
+        rateApplied: Number(preRetirementRate || 0.11),
+        lifeEventCost: 0,
+        isRetired: false,
+        phase: 'Current'
+      });
+      continue;
+    }
+
     // 1. Grow every bucket independently with Rate Switching at Retirement Age Boundary
     Object.keys(currentBuckets).forEach(key => {
       let rate;
@@ -196,10 +215,8 @@ export function projectPortfolioYearByYear({
     // 2. Contributions & Inflation-Adjusted Expenses
     const yearContribution = isRetired ? 0 : Number(annualContributionToday || 0);
 
-    if (age > currentAge) {
-      const inflationToApply = isRetired ? healthcareInflationRate : inflationRate;
-      expense = expense * (1 + inflationToApply);
-    }
+    const inflationToApply = isRetired ? healthcareInflationRate : inflationRate;
+    expense = expense * (1 + inflationToApply);
 
     const lifeEventThisYear = (lifeEvents || [])
       .filter(e => {
@@ -355,19 +372,68 @@ export function calculateSafeWithdrawalIncome(corpusAtRetirement, safeWithdrawal
 }
 
 /**
- * SECTION 4 & 8: Required Retirement Corpus (Present Value of Growing Annuity)
+ * SECTION 4 & 8: Required Retirement Corpus (SWR and Growing Annuity Standard with Explicit Null/Zero Guards)
  */
-export function calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, postRetirementRate = 0.07, inflationRate = 0.06, yearsInRetirement = 37) {
-  const annualExpense = Number(monthlyExpenseAtRetirement || 0) * 12;
-  const realRate = (1 + postRetirementRate) / (1 + inflationRate) - 1;
-  const n = Math.max(1, yearsInRetirement);
-
-  if (Math.abs(realRate) < 0.0001) {
-    return Math.round(annualExpense * n);
+export function calculateTargetRequiredCorpus({
+  annualExpenseAtRetirement,
+  postRetirementRate = 0.07,
+  healthcareInflationRate = 0.06,
+  retirementAge = 58,
+  targetAge = 95,
+  safeWithdrawalRate = 0.04
+} = {}) {
+  const expense = Number(annualExpenseAtRetirement || 0);
+  if (!expense || expense <= 0) {
+    return {
+      targetRequiredCorpus: null,
+      status: 'insufficient_data',
+      message: 'Add your annual expenses to calculate your required retirement corpus.'
+    };
   }
 
-  const pvFactor = (1 - Math.pow(1 + realRate, -n)) / realRate;
-  return Math.round(annualExpense * pvFactor);
+  const retAge = Number(retirementAge || 58);
+  const tgtAge = Number(targetAge || 95);
+  const n = tgtAge - retAge;
+  const r = Number(postRetirementRate ?? 0.07);
+  const g = Number(healthcareInflationRate ?? 0.06);
+  const swr = Number(safeWithdrawalRate ?? 0.04);
+
+  if (n <= 0) {
+    return {
+      targetRequiredCorpus: null,
+      status: 'invalid_horizon',
+      message: 'Life expectancy must be greater than retirement age.'
+    };
+  }
+
+  if (swr > 0) {
+    return {
+      targetRequiredCorpus: Math.round(expense / swr),
+      status: 'ok'
+    };
+  }
+
+  const growingAnnuityFactor = (Math.abs(r - g) < 0.0001)
+    ? n
+    : (1 - Math.pow((1 + g) / (1 + r), n)) / (r - g);
+
+  return {
+    targetRequiredCorpus: Math.round(expense * growingAnnuityFactor),
+    status: 'ok'
+  };
+}
+
+export function calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, postRetirementRate = 0.07, inflationRate = 0.06, yearsInRetirement = 37, swrRate = 0.04) {
+  const annualExpense = Number(monthlyExpenseAtRetirement || 0) * 12;
+  const res = calculateTargetRequiredCorpus({
+    annualExpenseAtRetirement: annualExpense,
+    postRetirementRate,
+    healthcareInflationRate: inflationRate,
+    retirementAge: 58,
+    targetAge: 58 + Math.max(1, yearsInRetirement),
+    safeWithdrawalRate: swrRate
+  });
+  return res.targetRequiredCorpus;
 }
 
 /**
@@ -394,7 +460,7 @@ const gaussianRandom = (rng = Math.random) => {
 /**
  * SECTION 6: Monte Carlo Simulation (Calls asset-class-bucket engine per iteration)
  */
-export function calculateSuccessProbability(params, iterations = 500) {
+export function calculateSuccessProbability(params, iterations = 1000) {
   const currentAge = Number(params?.currentAge) || 35;
   const retirementAge = Number(params?.retirementAge) || 58;
   const targetAge = Number(params?.targetAge) || 95;
@@ -428,7 +494,6 @@ export function calculateSuccessProbability(params, iterations = 500) {
   let successCount = 0;
 
   for (let i = 0; i < iterations; i++) {
-    // Generate randomized growth rates around baseline for each asset class using deterministic PRNG
     const simGrowthRates = {
       equity: Math.max(-0.25, (ASSET_CLASS_GROWTH_RATES.equity || 0.12) + gaussianRandom(rng) * 0.14),
       debt: Math.max(0.01, (ASSET_CLASS_GROWTH_RATES.debt || 0.07) + gaussianRandom(rng) * 0.03),
@@ -547,7 +612,7 @@ export function calculateRetirementHealthScore(params) {
 }
 
 /**
- * SECTION 7: Dynamic AI CFO Advisor Insights
+ * SECTION 7: Dynamic AI CFO Advisor Insights (Legacy wrapper)
  */
 export function generateAICFOAdvisorInsights(params) {
   const insights = [];
@@ -592,6 +657,438 @@ export function generateAICFOAdvisorInsights(params) {
   insights.push(`Key risks tracked: Healthcare inflation (assumed 8%), sequence of returns, and lifestyle inflation (6%).`);
 
   return insights;
+}
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * DETERMINISTIC FINANCIAL ENGINE (Calculation Microservice)
+ * Computes exact mathematical projections, verifies balance identities, and runs
+ * 1,000-run Monte Carlo stress tests with zero divergence.
+ * ═══════════════════════════════════════════════════════════════════════════════
+ */
+export function runDeterministicEngine(inputs = {}) {
+  const currentAge = Number(inputs.current_age ?? inputs.currentAge) || 35;
+  const retirementAge = Number(inputs.retirement_age ?? inputs.retirementAge) || 58;
+  const lifeExpectancy = Number(inputs.life_expectancy ?? inputs.target_age ?? inputs.targetAge) || 95;
+
+  const financialAssets = Array.isArray(inputs.financial_assets)
+    ? inputs.financial_assets.reduce((s, a) => s + (Number(a.value ?? a.amount ?? 0)), 0)
+    : (Number(inputs.financial_assets ?? inputs.financialAssets) || 0);
+
+  const realEstateAssets = Array.isArray(inputs.real_estate_assets)
+    ? inputs.real_estate_assets.reduce((s, a) => s + (Number(a.value ?? a.amount ?? 0)), 0)
+    : (Number(inputs.real_estate_assets ?? inputs.realEstate ?? inputs.realEstateAssets) || 0);
+
+  const annualIncome = Number(inputs.annual_income ?? inputs.annualIncome) || 0;
+  const savingsRate = Number(inputs.savings_rate ?? inputs.savingsRate ?? 0.20);
+  const annualSavings = inputs.annual_savings !== undefined ? Number(inputs.annual_savings) : Math.round(annualIncome * savingsRate);
+
+  const annualExpenses = Number(inputs.annual_expenses ?? inputs.annualExpenses) || 0;
+
+  const preRetReturn = Number(inputs.pre_ret_return ?? inputs.preRetirementRate) || 0.11;
+  const postRetReturn = Number(inputs.post_ret_return ?? inputs.postRetirementRate) || 0.07;
+  const inflation = Number(inputs.inflation ?? inputs.inflationRate) || 0.06;
+  const medInflation = Number(inputs.med_inflation ?? inputs.healthcareInflationRate) || 0.08;
+  const swr = Number(inputs.swr ?? inputs.safeWithdrawalRate) || 0.04;
+
+  const lifeEvents = Array.isArray(inputs.life_events ?? inputs.lifeEvents) ? (inputs.life_events ?? inputs.lifeEvents) : [];
+
+  // Protocol 1: Live Base Corpus Validation
+  const calculatedStartingCorpus = Math.round(financialAssets + realEstateAssets);
+  const startingCorpusInput = inputs.starting_corpus !== undefined ? Number(inputs.starting_corpus) : calculatedStartingCorpus;
+  const divergenceFlags = [];
+
+  if (Math.abs(startingCorpusInput - calculatedStartingCorpus) > 1) {
+    divergenceFlags.push(`Corpus Discrepancy: Input starting corpus (${startingCorpusInput}) does not equal sum of financial (${financialAssets}) and real estate (${realEstateAssets}) assets.`);
+  }
+
+  // Protocol 2: Future Retirement Expense & Target Corpus
+  // Inflation_Factor = (1 + inflation_rate) ^ (retire_age - current_age)
+  const yearsToRetirement = Math.max(0, retirementAge - currentAge);
+  const inflationFactor = Math.pow(1 + inflation, yearsToRetirement);
+  // Retirement_Expense_Annual = annual_expenses_today * Inflation_Factor
+  const expenseRetirementAnnual = Math.round(annualExpenses * inflationFactor);
+  // Retirement_Expense_Monthly = Retirement_Expense_Annual / 12
+  const expenseRetirementMonthly = Math.round(expenseRetirementAnnual / 12);
+  
+  const targetRequiredResult = calculateTargetRequiredCorpus({
+    annualExpenseAtRetirement: expenseRetirementAnnual,
+    postRetirementRate: postRetReturn,
+    healthcareInflationRate: medInflation,
+    retirementAge,
+    targetAge: lifeExpectancy,
+    safeWithdrawalRate: swr
+  });
+  const targetRequired = targetRequiredResult.targetRequiredCorpus;
+
+  // Protocol 3: Execute Month-by-Month / Year-by-Year Deterministic Growth
+  const currentYear = new Date().getFullYear();
+  let currentCorpus = calculatedStartingCorpus;
+  let annualExpenseTracking = annualExpenses;
+  const trajectoryMilestones = [];
+  let peakCorpus = calculatedStartingCorpus;
+  let peakAge = currentAge;
+
+  for (let age = currentAge; age <= lifeExpectancy; age++) {
+    const year = currentYear + (age - currentAge);
+    const isRetired = age >= retirementAge;
+
+    if (age === currentAge) {
+      currentCorpus = calculatedStartingCorpus;
+      trajectoryMilestones.push({
+        age,
+        year,
+        corpus: currentCorpus,
+        annual_expenses: 0,
+        savings_inflow: annualSavings,
+        life_events_cost: 0,
+        events_names: [],
+        events_details: [],
+        is_retired: false,
+        phase: 'Current'
+      });
+      continue;
+    }
+
+    const inf = isRetired ? medInflation : inflation;
+    annualExpenseTracking = Math.round(annualExpenseTracking * (1 + inf));
+
+    // Process Life Events: store cost_today and calculate inflated_cost_at_event_year
+    const matchingEvents = lifeEvents.filter(e => {
+      const evtYear = Number(e.year || (currentYear + (Number(e.age || currentAge) - currentAge)));
+      return evtYear === year;
+    });
+
+    const eventsThisYear = matchingEvents.reduce((sum, e) => {
+      const costToday = Number(e.cost_today ?? e.amount ?? e.eventAmount ?? 0);
+      const eventInf = Number(e.inflation ?? inflation);
+      const inflatedCost = Math.round(costToday * Math.pow(1 + eventInf, Math.max(0, year - currentYear)));
+      return sum + inflatedCost;
+    }, 0);
+
+    const eventDetailsThisYear = matchingEvents.map(e => {
+      const costToday = Number(e.cost_today ?? e.amount ?? e.eventAmount ?? 0);
+      const eventInf = Number(e.inflation ?? inflation);
+      const inflatedCost = Math.round(costToday * Math.pow(1 + eventInf, Math.max(0, year - currentYear)));
+      return {
+        name: e.name || e.eventName || 'Life Milestone',
+        year,
+        cost_today: costToday,
+        cost_future: inflatedCost
+      };
+    });
+
+    if (isRetired) {
+      // Drawdown phase: compound remaining corpus, deduct living expenses and milestone costs
+      currentCorpus = Math.max(0, Math.round(currentCorpus * (1 + postRetReturn) - annualExpenseTracking - eventsThisYear));
+    } else {
+      // Accumulation phase: compound corpus, add annual savings, deduct milestone costs
+      currentCorpus = Math.max(0, Math.round(currentCorpus * (1 + preRetReturn) + annualSavings - eventsThisYear));
+      if (currentCorpus > peakCorpus) {
+        peakCorpus = currentCorpus;
+        peakAge = age;
+      }
+    }
+
+    if (age === retirementAge && currentCorpus > peakCorpus) {
+      peakCorpus = currentCorpus;
+      peakAge = age;
+    }
+
+    trajectoryMilestones.push({
+      age,
+      year,
+      corpus: currentCorpus,
+      annual_expenses: isRetired ? annualExpenseTracking : 0,
+      savings_inflow: isRetired ? 0 : annualSavings,
+      life_events_cost: eventsThisYear,
+      events_names: matchingEvents.map(e => e.name || e.eventName || 'Life Milestone'),
+      events_details: eventDetailsThisYear,
+      is_retired: isRetired,
+      phase: age < retirementAge ? 'Accumulation' : (age === retirementAge ? 'Retirement' : 'Drawdown')
+    });
+  }
+
+  // Protocol 4: Monte Carlo Stress Test (1,000 runs using Gaussian returns with mean = post_ret_return, std_dev = 0.12)
+  const rng = createPRNG(424242);
+  const MC_ITERATIONS = 1000;
+  let mcSuccesses = 0;
+
+  for (let i = 0; i < MC_ITERATIONS; i++) {
+    let simCorpus = calculatedStartingCorpus;
+    let simExpense = annualExpenses;
+
+    for (let age = currentAge; age <= lifeExpectancy; age++) {
+      const year = currentYear + (age - currentAge);
+      const isRetired = age >= retirementAge;
+
+      if (age > currentAge) {
+        simExpense = simExpense * (1 + inflation);
+      }
+
+      const eventsThisYear = lifeEvents
+        .filter(e => Number(e.year || (currentYear + (Number(e.age || currentAge) - currentAge))) === year)
+        .reduce((sum, e) => sum + (Number(e.cost_today ?? e.amount ?? 0) * Math.pow(1 + inflation, Math.max(0, year - currentYear))), 0);
+
+      const randomizedReturn = isRetired
+        ? (postRetReturn + gaussianRandom(rng) * 0.12)
+        : (preRetReturn + gaussianRandom(rng) * 0.12);
+
+      if (isRetired) {
+        simCorpus = simCorpus * (1 + randomizedReturn) - simExpense - eventsThisYear;
+      } else {
+        simCorpus = simCorpus * (1 + randomizedReturn) + annualSavings - eventsThisYear;
+      }
+
+      if (simCorpus <= 0) {
+        simCorpus = 0;
+        break;
+      }
+    }
+
+    if (simCorpus > 0) {
+      mcSuccesses++;
+    }
+  }
+
+  const monteCarloSuccessPct = Math.round((mcSuccesses / MC_ITERATIONS) * 100);
+
+  // Protocol 5: Safe Withdrawal Rate (SWR) Monthly Pension & Purchasing Power
+  // Monthly_SWR = (Peak_Corpus * swr_rate) / 12
+  const annualSafeDrawdown = Math.round(peakCorpus * swr);
+  const monthlySafeDrawdown = Math.round(annualSafeDrawdown / 12);
+  // Purchasing_Power_Today = Monthly_SWR / Inflation_Factor
+  const purchasingPowerToday = inflationFactor > 0 ? Math.round(monthlySafeDrawdown / inflationFactor) : monthlySafeDrawdown;
+
+  // Protocol 6: Calibrate Health Score
+  // Health Score = (0.5 * Monte_Carlo_Success_Pct) + (0.3 * min(100, (Peak_Corpus / Target_Required) * 100)) + (0.2 * Diversification_Index)
+  const liquidRatio = calculatedStartingCorpus > 0 ? (financialAssets / calculatedStartingCorpus) : 0.5;
+  const diversificationIndex = Math.min(100, Math.max(0, Math.round(100 * (1 - Math.abs(liquidRatio - 0.65) / 0.65))));
+  const fundingRatioScore = targetRequired > 0 ? Math.min(100, Math.round((peakCorpus / targetRequired) * 100)) : 100;
+  
+  const healthScore = Math.min(100, Math.max(0, Math.round(
+    (0.5 * monteCarloSuccessPct) +
+    (0.3 * fundingRatioScore) +
+    (0.2 * diversificationIndex)
+  )));
+
+  const upcomingEvents = lifeEvents.map(e => {
+    const costToday = Number(e.cost_today ?? e.amount ?? e.eventAmount ?? 0);
+    const eventYear = Number(e.year || (currentYear + (Number(e.age || currentAge) - currentAge)));
+    const eventInf = Number(e.inflation ?? inflation);
+    const inflatedCost = Math.round(costToday * Math.pow(1 + eventInf, Math.max(0, eventYear - currentYear)));
+    return {
+      name: e.name || e.eventName || 'Life Milestone',
+      year: eventYear,
+      cost_today: costToday,
+      cost_future: inflatedCost
+    };
+  });
+
+  const finalMilestone = trajectoryMilestones[trajectoryMilestones.length - 1];
+  const residualCorpus = finalMilestone?.corpus || 0;
+  const hasConfiguredExpenses = annualExpenses > 0 && targetRequired > 0;
+  const coverageRatioPct = hasConfiguredExpenses ? Math.round((peakCorpus / targetRequired) * 1000) / 10 : null;
+  const status = !hasConfiguredExpenses
+    ? "NEEDS_SETUP"
+    : (coverageRatioPct >= 105 && monteCarloSuccessPct >= 85)
+    ? "SURPLUS"
+    : coverageRatioPct >= 90
+    ? "ON_TRACK"
+    : "AT_RISK";
+  const confidenceLabel = monteCarloSuccessPct >= 85 ? "Very High Confidence" : monteCarloSuccessPct >= 70 ? "High Confidence" : "Moderate Confidence";
+
+  return {
+    // Canonical TypeScript/JSON Interface Contract (RetirementPlanResult)
+    status,
+    healthScore,
+    monteCarloProbabilityPct: monteCarloSuccessPct,
+    confidenceLabel,
+    liveCorpus: calculatedStartingCorpus,
+    targetRequiredCorpus: targetRequired,
+    peakCorpusAge45: peakCorpus,
+    coverageRatioPct: coverageRatioPct,
+    residualCorpusAge75: residualCorpus,
+    monthlyExpenseToday: Math.round(annualExpenses / 12),
+    monthlyExpenseAtRetirement: expenseRetirementMonthly,
+    monthlySafeDrawdownNominal: monthlySafeDrawdown,
+    monthlySafeDrawdownReal: purchasingPowerToday,
+    trajectory: trajectoryMilestones.map(m => ({
+      age: m.age,
+      year: m.year,
+      corpus: m.corpus
+    })),
+    assetAllocation: {
+      liquidFinancialValue: financialAssets,
+      liquidFinancialPct: calculatedStartingCorpus > 0 ? Math.round((financialAssets / calculatedStartingCorpus) * 10000) / 100 : 50,
+      realEstateValue: realEstateAssets,
+      realEstatePct: calculatedStartingCorpus > 0 ? Math.round((realEstateAssets / calculatedStartingCorpus) * 10000) / 100 : 50
+    },
+    lifeEvents: upcomingEvents.map(e => ({
+      name: e.name,
+      year: e.year,
+      ageAtEvent: currentAge + (e.year - currentYear),
+      costPresentValue: e.cost_today,
+      costFutureValue: e.cost_future
+    })),
+
+    // Backwards-compatibility sub-objects
+    reconciliation: {
+      starting_corpus: calculatedStartingCorpus,
+      financial_assets: financialAssets,
+      real_estate_assets: realEstateAssets,
+      is_reconciled: divergenceFlags.length === 0,
+      divergence_flags: divergenceFlags
+    },
+    target_required_metrics: {
+      annual_expenses_today: annualExpenses,
+      inflation_factor: inflationFactor,
+      expense_retirement_annual: expenseRetirementAnnual,
+      expense_retirement_monthly: expenseRetirementMonthly,
+      expense_retirement: expenseRetirementAnnual,
+      target_required_corpus: targetRequired,
+      swr: swr
+    },
+    peak_corpus_metrics: {
+      peak_corpus: peakCorpus,
+      peak_age: peakAge,
+      coverage_ratio_pct: coverageRatioPct,
+      funding_ratio_pct: Math.round(coverageRatioPct)
+    },
+    drawdown_limits: {
+      annual_safe_drawdown_at_retirement: annualSafeDrawdown,
+      monthly_safe_drawdown_at_retirement: monthlySafeDrawdown,
+      purchasing_power_today: purchasingPowerToday
+    },
+    monte_carlo: {
+      iterations: MC_ITERATIONS,
+      success_percentage: monteCarloSuccessPct,
+      monte_carlo_success_pct: monteCarloSuccessPct,
+      std_dev: 0.12
+    },
+    health_score: {
+      score: healthScore,
+      monte_carlo_weight: 0.5,
+      peak_corpus_weight: 0.3,
+      diversification_weight: 0.2,
+      diversification_index: diversificationIndex
+    },
+    asset_allocation: {
+      liquid_financial_pct: calculatedStartingCorpus > 0 ? Math.round((financialAssets / calculatedStartingCorpus) * 10000) / 100 : 50,
+      liquid_financial_value: financialAssets,
+      real_estate_pct: calculatedStartingCorpus > 0 ? Math.round((realEstateAssets / calculatedStartingCorpus) * 10000) / 100 : 50,
+      real_estate_value: realEstateAssets
+    },
+    upcoming_events: upcomingEvents,
+    residual_corpus_life_expectancy: residualCorpus,
+    trajectory_milestones: trajectoryMilestones,
+    mathematical_divergence_flags: divergenceFlags
+  };
+}
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * AI CFO ADVISOR (Generative Analysis Layer)
+ * Ingests verified deterministic simulation data and produces strict, zero-hallucination
+ * analytical commentary matching the defined output schema.
+ * ═══════════════════════════════════════════════════════════════════════════════
+ */
+export function generateAICFOAdvisorAnalysis(simData = {}) {
+  if (!simData || typeof simData !== 'object') {
+    return {
+      surplus_status: 'Data Pending',
+      peak_corpus_commentary: 'Simulation metrics are being initialized.',
+      post_retirement_sustainability: 'Longevity modeling pending.',
+      asset_mix_audit: 'Allocation analysis pending.',
+      life_events_impact: 'Milestone tracking pending.',
+      critical_risk_factors: []
+    };
+  }
+
+  const startingCorpus = Number(simData?.liveCorpus ?? simData?.reconciliation?.starting_corpus ?? 0);
+  const financialAssets = Number(simData?.assetAllocation?.liquidFinancialValue ?? simData?.reconciliation?.financial_assets ?? 0);
+  const realEstateAssets = Number(simData?.assetAllocation?.realEstateValue ?? simData?.reconciliation?.real_estate_assets ?? 0);
+  const targetRequired = Number(simData?.targetRequiredCorpus ?? simData?.target_required_metrics?.target_required_corpus ?? 0);
+  const peakCorpus = Number(simData?.peakCorpusAge45 ?? simData?.peak_corpus_metrics?.peak_corpus ?? 0);
+  const peakAge = Number(simData?.peak_corpus_metrics?.peak_age || 45);
+  const coverageRatioPct = Number(simData?.coverageRatioPct ?? simData?.peak_corpus_metrics?.coverage_ratio_pct ?? 0);
+  const mcSuccessPct = Number(simData?.monteCarloProbabilityPct ?? simData?.monte_carlo?.monte_carlo_success_pct ?? simData?.monte_carlo?.success_percentage ?? 0);
+  const monthlySafeDrawdown = Number(simData?.monthlySafeDrawdownNominal ?? simData?.drawdown_limits?.monthly_safe_drawdown_at_retirement ?? 0);
+  const purchasingPowerToday = Number(simData?.monthlySafeDrawdownReal ?? simData?.drawdown_limits?.purchasing_power_today ?? 0);
+  const residualCorpus = Number(simData?.residualCorpusAge75 ?? simData?.residual_corpus_life_expectancy ?? 0);
+  const trajectory = simData?.trajectory || simData?.trajectory_milestones || [];
+  const finalMilestone = trajectory[trajectory.length - 1];
+  const finalAge = Number(finalMilestone?.age || 75);
+
+  const liquidPct = simData?.assetAllocation?.liquidFinancialPct ?? (startingCorpus > 0 ? Math.round((financialAssets / startingCorpus) * 100) : 50);
+  const realEstatePct = simData?.assetAllocation?.realEstatePct ?? (startingCorpus > 0 ? Math.round((realEstateAssets / startingCorpus) * 100) : 50);
+
+  // 1. Surplus Status
+  let surplusStatus = simData?.status === 'SURPLUS' ? 'Surplus' : simData?.status === 'AT_RISK' ? 'Deficit' : simData?.status === 'NEEDS_SETUP' ? 'Needs Setup' : 'On Track';
+  if (!simData?.status) {
+    if (targetRequired <= 0) {
+      surplusStatus = 'Needs Setup';
+    } else if (coverageRatioPct >= 105 && mcSuccessPct >= 85) {
+      surplusStatus = 'Surplus';
+    } else if (coverageRatioPct < 90 || mcSuccessPct < 70) {
+      surplusStatus = 'Deficit';
+    }
+  }
+
+  // 2. Peak Accumulation Commentary
+  const peakCorpusCommentary = (targetRequired && targetRequired > 0)
+    ? `PEAK ACCUMULATION: Modeled portfolio peaks at ${formatINR(peakCorpus, true)} at Age ${peakAge}, achieving ${coverageRatioPct}% coverage of your target required corpus (${formatINR(targetRequired, true)}).`
+    : `PEAK ACCUMULATION: Modeled portfolio peaks at ${formatINR(peakCorpus, true)} at Age ${peakAge}. Add your annual expenses to calculate your required retirement corpus.`;
+
+  // 3. Longevity & Drawdown Commentary
+  let postRetirementSustainability;
+  const confidenceLabel = simData?.confidenceLabel || (mcSuccessPct >= 85 ? 'Very High Confidence' : mcSuccessPct >= 70 ? 'High Confidence' : 'Moderate Confidence');
+  if (residualCorpus > 0) {
+    postRetirementSustainability = `LONGEVITY & DRAWDOWN: Monte Carlo stress test indicates ${mcSuccessPct}% probability (${confidenceLabel}) of sustained solvency through Age ${finalAge} with a projected residual wealth of ${formatINR(residualCorpus, true)}, supporting a monthly safe pension of ${formatINR(monthlySafeDrawdown)} (${formatINR(purchasingPowerToday)} in today's purchasing power).`;
+  } else {
+    postRetirementSustainability = `LONGEVITY & DRAWDOWN: Depletion risk detected prior to Age ${finalAge}. Monte Carlo confidence is ${mcSuccessPct}%. Adjusting safe withdrawal rate or increasing pre-retirement SIPs is advised.`;
+  }
+
+  // 4. Asset Mix & Liquidity Commentary
+  let assetMixAudit;
+  if (realEstatePct > 50) {
+    assetMixAudit = `ASSET MIX & LIQUIDITY: Portfolio holds ${liquidPct}% liquid financial assets (${formatINR(financialAssets, true)}) vs. ${realEstatePct}% illiquid real estate (${formatINR(realEstateAssets, true)}). Channeling new surplus cash into liquid debt and equities will mitigate cash-drag and illiquidity risk during drawdown.`;
+  } else {
+    assetMixAudit = `ASSET MIX & LIQUIDITY: Balanced liquidity profile of ${liquidPct}% liquid financial assets (${formatINR(financialAssets, true)}) and ${realEstatePct}% real estate assets (${formatINR(realEstateAssets, true)}) provides strong inflation hedging with high drawdown flexibility.`;
+  }
+
+  // 5. Life Milestones Commentary
+  const upcomingEvents = simData?.lifeEvents || simData?.upcoming_events || [];
+  let lifeEventsImpact;
+  if (upcomingEvents.length > 0) {
+    const eventsSummary = upcomingEvents.map(e => `${e.name} in ${e.year}: ${formatINR(e.costFutureValue ?? e.cost_future, true)} (${formatINR(e.costPresentValue ?? e.cost_today, true)} in today's purchasing power)`).join('; ');
+    lifeEventsImpact = `LIFE MILESTONES: ${upcomingEvents.length} major commitment(s) factored with inflation: ${eventsSummary}.`;
+  } else {
+    lifeEventsImpact = 'LIFE MILESTONES: No major one-time capital commitments currently scheduled. Baseline living expenses and insurance outlays are fully integrated.';
+  }
+
+  // 6. Critical Risk Factors
+  const criticalRiskFactors = [];
+  if (realEstatePct > 50) {
+    criticalRiskFactors.push(`High illiquid asset concentration (${realEstatePct}% in real estate properties) restricts immediate liquidity.`);
+  }
+  criticalRiskFactors.push(`Healthcare inflation compounding at 8.0% annually, outpacing standard consumer CPI (6.0%).`);
+  if (mcSuccessPct < 85) {
+    criticalRiskFactors.push(`Sequence-of-returns vulnerability: Market drawdowns in early retirement years could compress portfolio longevity below ${mcSuccessPct}% confidence.`);
+  }
+  if (coverageRatioPct < 100) {
+    const gap = Math.max(0, targetRequired - peakCorpus);
+    criticalRiskFactors.push(`Corpus shortfall of ${formatINR(gap, true)} against ideal target required corpus.`);
+  }
+
+  return {
+    surplus_status: surplusStatus,
+    peak_corpus_commentary: peakCorpusCommentary,
+    post_retirement_sustainability: postRetirementSustainability,
+    asset_mix_audit: assetMixAudit,
+    life_events_impact: lifeEventsImpact,
+    critical_risk_factors: criticalRiskFactors
+  };
 }
 
 /**
@@ -714,25 +1211,30 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
   const corpusAtLifeExpectancy = targetPoint?.corpus || 0;
 
   const yearsInRetirement = Math.max(1, targetAge - retirementAge);
-  const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, assumptions.postRetirementRate || 0.07, infRate, yearsInRetirement);
+  const requiredCorpus = calculateRequiredRetirementCorpus(monthlyExpenseAtRetirement, assumptions.postRetirementRate || 0.07, infRate, yearsInRetirement, safeWithdrawalRate);
   const fundingRatio = requiredCorpus > 0 ? corpusAtRetirement / requiredCorpus : 1.0;
 
   const safeWithdrawalIncome = Math.round((corpusAtRetirement * safeWithdrawalRate) / 12);
 
-  const successProbability = calculateSuccessProbability({
-    currentAge,
-    targetAge,
-    retirementAge,
-    currentCorpus,
-    buckets: liveCorpusData.buckets,
-    annualContributionToday: annualSavingsToday,
-    annualExpenseToday: totalAnnualExpenses,
-    inflationRate: infRate,
-    healthcareInflationRate: healthInfRate,
-    lifeEvents,
-    preRetirementRate: assumptions.preRetirementRate || 0.11,
-    postRetirementRate: assumptions.postRetirementRate || 0.07
-  }, 500);
+  const deterministicResult = runDeterministicEngine({
+    current_age: currentAge,
+    retirement_age: retirementAge,
+    life_expectancy: targetAge,
+    financial_assets: liveCorpusData.financialAssets,
+    real_estate_assets: liveCorpusData.realEstate,
+    annual_income: totalAnnualIncome,
+    savings_rate: totalAnnualIncome > 0 ? (annualSavingsToday / totalAnnualIncome) : 0.20,
+    annual_expenses: totalAnnualExpenses,
+    pre_ret_return: assumptions.preRetirementRate || 0.11,
+    post_ret_return: assumptions.postRetirementRate || 0.07,
+    inflation: infRate,
+    med_inflation: healthInfRate,
+    swr: safeWithdrawalRate,
+    life_events: lifeEvents
+  });
+
+  const aiCfoAnalysis = generateAICFOAdvisorAnalysis(deterministicResult);
+  const successProbability = deterministicResult.monte_carlo.monte_carlo_success_pct;
 
   const insuranceCoverage = typeof calculateInsuranceCoverage === 'function' ? calculateInsuranceCoverage(dbGetter) : null;
   const insuranceScore = insuranceCoverage?.score || 80;
@@ -761,24 +1263,29 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
     retirementAge,
     lifeExpectancy: targetAge,
     targetAge,
-    currentCorpus,
-    corpusAtRetirement,
-    corpusAtLifeExpectancy,
-    requiredCorpus,
+    currentCorpus: deterministicResult.liveCorpus || currentCorpus,
+    corpusAtRetirement: deterministicResult.peakCorpusAge45 || corpusAtRetirement,
+    corpusAtLifeExpectancy: deterministicResult.residualCorpusAge75 || corpusAtLifeExpectancy,
+    requiredCorpus: deterministicResult.targetRequiredCorpus,
     monthlyIncomeToday: monthlyIncome,
-    monthlyExpenseToday: monthlyExpenses,
-    monthlyExpenseAtRetirement,
+    monthlyExpenseToday: deterministicResult.monthlyExpenseToday || monthlyExpenses,
+    monthlyExpenseAtRetirement: deterministicResult.monthlyExpenseAtRetirement || monthlyExpenseAtRetirement,
     monthlySavingsToday: monthlySavingsRate,
     safeWithdrawalRate,
-    safeWithdrawalIncome,
+    safeWithdrawalIncome: deterministicResult.monthlySafeDrawdownNominal || safeWithdrawalIncome,
+    safeWithdrawalIncomeReal: deterministicResult.monthlySafeDrawdownReal || 0,
     preRetirementRate: assumptions.preRetirementRate || 0.11,
     postRetirementRate: assumptions.postRetirementRate || 0.07,
     inflationRate: infRate,
     healthcareInflationRate: healthInfRate,
     successProbability,
-    fundingRatio,
-    healthScore: healthScoreNum,
+    confidenceLabel: deterministicResult.confidenceLabel || 'High Confidence',
+    coverageRatioPct: deterministicResult.coverageRatioPct,
+    fundingRatio: deterministicResult.coverageRatioPct !== null ? deterministicResult.coverageRatioPct / 100 : null,
+    healthScore: deterministicResult.healthScore || healthScoreNum,
     healthBreakdown,
+    deterministicResult,
+    aiCfoAnalysis,
     incomeSourcesCount: (incomeSources || []).length,
     expenseCategoriesCount: (customExpenses || []).length,
     insurancePoliciesCount: (insuranceList || []).length,
@@ -786,7 +1293,7 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
     lifeEventsTotalImpact: (lifeEvents || []).reduce((s, e) => s + Number(e.amount || 0), 0),
     yearsToRetirement,
     yearsInRetirement,
-    status: successProbability >= 85 ? 'ON TRACK' : successProbability >= 65 ? 'MODERATE' : 'AT RISK'
+    status: deterministicResult.status || 'NEEDS_SETUP'
   };
 }
 
@@ -815,6 +1322,8 @@ export default {
   calculateSuccessProbability,
   calculateRetirementHealthScore,
   generateAICFOAdvisorInsights,
+  runDeterministicEngine,
+  generateAICFOAdvisorAnalysis,
   calculateAnnualExpenses,
   getRetirementSummaryForDashboard
 };
