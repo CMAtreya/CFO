@@ -114,9 +114,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
     name: '',
     relationship: 'Self',
     age: '',
-    pan: '',
-    email: '',
-    phone: '',
+    photo: '',
     is_primary: 0
   });
 
@@ -124,7 +122,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
   const handleExportCSV = () => {
     try {
-      const headers = ['Member Name', 'Relationship', 'Age', 'PAN Number', 'Phone', 'Email', 'Primary Member', 'Net Worth (₹)', 'Total Assets (₹)', 'Total Debt (₹)'];
+      const headers = ['Member Name', 'Relationship', 'Age', 'Primary Member', 'Net Worth (₹)', 'Total Assets (₹)', 'Total Debt (₹)'];
       let totalNw = 0;
       let totalAssets = 0;
       let totalLiab = 0;
@@ -142,9 +140,6 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
           o.name || 'Member',
           o.relationship || 'Self',
           o.age || '—',
-          o.pan || '—',
-          o.phone || '—',
-          o.email || '—',
           o.is_primary ? 'Yes' : 'No',
           nw,
           assets,
@@ -295,9 +290,6 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
       name: '',
       relationship: owners.length === 0 ? 'Self' : 'Spouse',
       age: '',
-      pan: '',
-      email: '',
-      phone: '',
       photo: '',
       is_primary: owners.length === 0 ? 1 : 0
     });
@@ -310,9 +302,6 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
       name: owner.name || '',
       relationship: owner.relationship || 'Self',
       age: owner.age || '',
-      pan: owner.pan || '',
-      email: owner.email || '',
-      phone: owner.phone || '',
       photo: owner.photo || owner.avatar || '',
       is_primary: owner.is_primary ? 1 : 0
     });
@@ -328,6 +317,10 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
     let updatedOwners;
     const photoVal = form.photo || (editingOwner ? (editingOwner.photo || editingOwner.avatar) : '');
+    const panVal = (editingOwner?.pan || '').trim().toUpperCase();
+    const emailVal = (editingOwner?.email || '').trim();
+    const phoneVal = (editingOwner?.phone || '').trim();
+
     if (editingOwner) {
       updatedOwners = owners.map(o => {
         if (o.id === editingOwner.id) {
@@ -336,9 +329,9 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
             name: form.name.trim(),
             relationship: form.relationship,
             age: form.age ? Number(form.age) : '',
-            pan: form.pan.trim().toUpperCase(),
-            email: form.email.trim(),
-            phone: form.phone.trim(),
+            pan: panVal,
+            email: emailVal,
+            phone: phoneVal,
             photo: photoVal,
             avatar: photoVal,
             is_primary: form.is_primary ? 1 : 0
@@ -356,9 +349,9 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         name: form.name.trim(),
         relationship: form.relationship,
         age: form.age ? Number(form.age) : '',
-        pan: form.pan.trim().toUpperCase(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
+        pan: '',
+        email: '',
+        phone: '',
         photo: photoVal,
         avatar: photoVal,
         is_primary: form.is_primary ? 1 : 0,
@@ -580,7 +573,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
               {familySummary.hufCount > 0 ? `${familySummary.hufCount} HUF Entity` : 'Individual'}
             </h3>
             <p className="text-[10px] text-growth-indicator mt-0.5">
-              {owners.length > 1 ? 'Multi-PAN tax optimized' : 'Single PAN registered'}
+              {owners.length > 1 ? 'Multi-member portfolio' : 'Individual portfolio'}
             </p>
           </div>
         </div>
@@ -594,7 +587,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
           </span>
           <input 
             type="text"
-            placeholder="Search member by name, relationship, PAN..."
+            placeholder="Search member by name, relationship..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 py-2 bg-[#f1f4f0] border-none rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#002d1f]"
@@ -1126,48 +1119,6 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                     className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f]"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[#191c1a] mb-1">
-                    PAN / Tax ID (Optional)
-                  </label>
-                  <input 
-                    type="text"
-                    maxLength="10"
-                    placeholder="e.g. ABCDE1234F"
-                    value={form.pan}
-                    onChange={(e) => setForm(prev => ({ ...prev, pan: e.target.value.toUpperCase() }))}
-                    className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f] uppercase"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#191c1a] mb-1">
-                    Phone (Optional)
-                  </label>
-                  <input 
-                    type="tel"
-                    placeholder="e.g. 9876543210"
-                    value={form.phone}
-                    onChange={(e) => setForm(prev => ({ ...prev, phone: e.target.value }))}
-                    className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#191c1a] mb-1">
-                  Email Address (Optional)
-                </label>
-                <input 
-                  type="email"
-                  placeholder="e.g. member@mycfo.family"
-                  value={form.email}
-                  onChange={(e) => setForm(prev => ({ ...prev, email: e.target.value }))}
-                  className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f]"
-                />
               </div>
 
               <div className="pt-2">

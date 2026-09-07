@@ -6,7 +6,7 @@ import * as React from 'react';
 import { useState, useRef, useEffect, useContext, Fragment } from 'react';
 import * as XLSX from 'xlsx';
 import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from './utils/formatters';
-import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates } from './utils/priceUpdater';
+import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates, isNSEMarketLive, fetchNSEIndices } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
 import { validateImportFile, detectBrokerFormat, remapBrokerRows, checkStockMergeOrInsert, BROKER_COLUMN_MAPS, extractSheetRows, getImportRowVal, parseExcelDate, downloadImportTemplate } from './utils/importSchemas';
 import { exportStyledReport } from './utils/excelStyler';
@@ -2399,7 +2399,7 @@ export const StocksSection = ({
 }) => {
     var wt, zt;
     const [i, a] = useState(() => DB.get("stocks").map(It => ({
-        exchange: "NASDAQ",
+        exchange: "NSE",
         purchaseDate: today(),
         category: "Large Cap",
         ...It
@@ -2412,7 +2412,7 @@ export const StocksSection = ({
         avgCost: "",
         cmp: "",
         realizedPL: 0,
-        exchange: "NASDAQ",
+        exchange: "NSE",
         purchaseDate: today(),
         category: "Large Cap"
     }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => localStorage.getItem("mycfo_stocks_feed_paused") !== "false"), [ct, pt] = useState({
@@ -2466,13 +2466,30 @@ export const StocksSection = ({
         _t.current = i;
     }, [i]);
 
-    // 5-Minute Auto-Sync Interval for Real-Time NSE Stock Market Prices
+    // Live Auto-Sync for Real-Time NSE Stock Market Prices (Instant mount sync + Market-aware polling)
     useEffect(() => {
         if (!i || i.length === 0) return;
-        const autoSyncInterval = setInterval(() => {
-            syncStockPrices(_t.current, true);
-        }, 5 * 60 * 1000);
-        return () => clearInterval(autoSyncInterval);
+
+        // Immediately sync on mount / stocks load
+        syncStockPrices(_t.current, true);
+
+        const getIntervalMs = () => {
+            const market = isNSEMarketLive();
+            return market.isLive ? 45 * 1000 : 5 * 60 * 1000;
+        };
+
+        let timerId;
+        const scheduleNext = () => {
+            timerId = setTimeout(async () => {
+                await syncStockPrices(_t.current, true);
+                scheduleNext();
+            }, getIntervalMs());
+        };
+
+        scheduleNext();
+        return () => {
+            if (timerId) clearTimeout(timerId);
+        };
     }, [i.length]);
 
     useEffect(() => {
@@ -2491,15 +2508,10 @@ export const StocksSection = ({
     useEffect(() => {
         (async () => {
             try {
-                const It = await Promise.all(ft.map(async Jt => {
-                    const sr = await fetchStockPrice(Jt.ticker);
-                    return sr.success && sr.data.price ? {
-                        ...Jt,
-                        price: sr.data.price,
-                        change: sr.data.changePercent !== void 0 ? sr.data.changePercent : Jt.change
-                    } : Jt;
-                }));
-                Tt(It);
+                const indices = await fetchNSEIndices();
+                if (indices && indices.length > 0) {
+                    Tt(indices);
+                }
             } catch (It) {
                 console.error("Indices refresh error:", It);
             }
@@ -2635,8 +2647,8 @@ export const StocksSection = ({
                     avgCost: Number(_e.avgCost),
                     cmp: Number(_e.cmp),
                     realizedPL: Jt,
-                    isin: _e.isin || `US${genId().toUpperCase().slice(0,10)}`,
-                    exchange: _e.exchange || "NASDAQ",
+                    isin: _e.isin || "",
+                    exchange: _e.exchange || "NSE",
                     category: _e.category || "Large Cap",
                     purchaseDate: _e.purchaseDate || today()
                 },
@@ -4262,13 +4274,13 @@ export const StocksSection = ({
                                 className: "p-3 hover:bg-surface-container-low cursor-pointer transition-colors border-b border-solid border-outline-variant/30 last:border-0",
                                 onClick: async () => {
                                     ot(""), nt([]);
-                                    let It = "NASDAQ";
-                                    vt.exchange === "NSI" || vt.symbol.includes(".NS") ? It = "NSE" : vt.exchange === "BSE" || vt.symbol.includes(".BO") ? It = "BSE" : vt.exchange === "LSE" || vt.symbol.includes(".L") ? It = "LSE" : (vt.exchange === "NYQ" || vt.exchange === "NYSE") && (It = "NYSE"), s(`Fetching real-time price for ${vt.symbol}...`, "info");
+                                    let It = "NSE";
+                                    vt.exchange === "NSI" || vt.symbol.includes(".NS") ? It = "NSE" : vt.exchange === "BSE" || vt.symbol.includes(".BO") ? It = "BSE" : vt.exchange === "LSE" || vt.symbol.includes(".L") ? It = "LSE" : (vt.exchange === "NYQ" || vt.exchange === "NYSE") ? It = "NYSE" : (vt.exchange === "NMS" || vt.exchange === "NASDAQ") ? It = "NASDAQ" : (It = "NSE"), s(`Fetching real-time price for ${vt.symbol}...`, "info");
                                     const Jt = await fetchStockPrice(vt.symbol, It);
                                     let sr = "";
                                     Jt.success && Jt.data.price ? (sr = Jt.data.price, s(`Live price fetched: ₹${sr}`, "success")) : s("Could not fetch live price, enter manually", "warning"), et(Vt => ({
                                         ...Vt,
-                                        symbol: vt.symbol,
+                                        symbol: vt.symbol.replace('.NS', '').replace('.BO', ''),
                                         companyName: vt.name,
                                         exchange: It,
                                         cmp: sr || Vt.cmp
@@ -4304,7 +4316,7 @@ export const StocksSection = ({
                                     ..._e,
                                     symbol: vt.target.value.toUpperCase()
                                 }),
-                                placeholder: "e.g. AAPL",
+                                placeholder: "e.g. RELIANCE, TCS, INFY",
                                 className: "w-full p-3 rounded-lg border border-solid border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono",
                                 required: !0
                             })]
@@ -4322,17 +4334,17 @@ export const StocksSection = ({
                                 className: "w-full p-3 rounded-lg border border-solid border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all",
                                 required: !0,
                                 children: [jsxRuntimeExports.jsx("option", {
+                                    value: "NSE",
+                                    children: "NSE (National Stock Exchange)"
+                                }), jsxRuntimeExports.jsx("option", {
+                                    value: "BSE",
+                                    children: "BSE (Bombay Stock Exchange)"
+                                }), jsxRuntimeExports.jsx("option", {
                                     value: "NASDAQ",
                                     children: "NASDAQ"
                                 }), jsxRuntimeExports.jsx("option", {
                                     value: "NYSE",
                                     children: "NYSE"
-                                }), jsxRuntimeExports.jsx("option", {
-                                    value: "NSE",
-                                    children: "NSE"
-                                }), jsxRuntimeExports.jsx("option", {
-                                    value: "BSE",
-                                    children: "BSE"
                                 }), jsxRuntimeExports.jsx("option", {
                                     value: "LSE",
                                     children: "LSE"

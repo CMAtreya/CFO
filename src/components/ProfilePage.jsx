@@ -197,11 +197,8 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     name: '',
     relationship: 'Self',
     age: 35,
-    pan: '',
     aadhaar: '',
     ckyc: '',
-    email: '',
-    phone: '',
     occupation: 'Executive / Salaried',
     riskProfile: 'Moderate',
     taxRegime: 'New Regime (Sec 115BAC)',
@@ -353,9 +350,8 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
         !searchQuery.trim() ||
         (o.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (o.relationship || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (o.pan || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (o.occupation || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (o.email || '').toLowerCase().includes(searchQuery.toLowerCase());
+        (o.riskProfile || '').toLowerCase().includes(searchQuery.toLowerCase());
 
       const matchesRel =
         relationshipFilter === 'ALL' ||
@@ -406,15 +402,9 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
       name: '',
       relationship: owners.length === 0 ? 'Self' : 'Spouse',
       age: 35,
-      pan: '',
-      aadhaar: '',
-      ckyc: '',
-      email: '',
-      phone: '',
       occupation: 'Executive / Salaried',
       riskProfile: 'Moderate',
       taxRegime: 'New Regime (Sec 115BAC)',
-      emergencyContact: '',
       nomineeName: '',
       notes: '',
       photo: '',
@@ -429,15 +419,9 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
       name: owner.name || '',
       relationship: owner.relationship || 'Self',
       age: owner.age !== undefined && owner.age !== null ? owner.age : 35,
-      pan: owner.pan || '',
-      aadhaar: owner.aadhaar || '',
-      ckyc: owner.ckyc || '',
-      email: owner.email || '',
-      phone: owner.phone || '',
       occupation: owner.occupation || 'Executive / Salaried',
       riskProfile: owner.riskProfile || 'Moderate',
       taxRegime: owner.taxRegime || 'New Regime (Sec 115BAC)',
-      emergencyContact: owner.emergencyContact || '',
       nomineeName: owner.nomineeName || '',
       notes: owner.notes || '',
       photo: owner.photo || owner.avatar || '',
@@ -455,22 +439,17 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
 
     try {
       const photoVal = memberForm.photo || (editingOwner ? (editingOwner.photo || editingOwner.avatar) : '');
+
       const memberToSave = {
         id: editingOwner ? editingOwner.id : undefined,
         name: memberForm.name.trim(),
         relationship: memberForm.relationship,
         age: Number(memberForm.age) || 35,
-        pan: memberForm.pan.trim().toUpperCase(),
-        aadhaar: memberForm.aadhaar.trim(),
-        ckyc: memberForm.ckyc.trim(),
-        email: memberForm.email.trim(),
-        phone: memberForm.phone.trim(),
         occupation: memberForm.occupation,
         riskProfile: memberForm.riskProfile,
         taxRegime: memberForm.taxRegime,
-        emergencyContact: memberForm.emergencyContact.trim(),
-        nomineeName: memberForm.nomineeName.trim(),
-        notes: memberForm.notes.trim(),
+        nomineeName: (memberForm.nomineeName || '').trim(),
+        notes: (memberForm.notes || '').trim(),
         photo: photoVal,
         avatar: photoVal,
         is_primary: memberForm.is_primary ? 1 : 0
@@ -562,16 +541,13 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
 
   const handleExportCSV = () => {
     try {
-      const headers = ['Name', 'Relationship', 'Age', 'PAN', 'Phone', 'Email', 'Occupation', 'Risk Profile', 'Tax Regime', 'Primary Holder', 'Net Worth', 'Total Assets', 'Liabilities', 'Insurance Cover', 'Nominee'];
+      const headers = ['Name', 'Relationship', 'Age', 'Occupation', 'Risk Profile', 'Tax Regime', 'Primary Holder', 'Net Worth', 'Total Assets', 'Liabilities', 'Insurance Cover', 'Nominee'];
       const rows = (owners || []).map((o) => {
         const s = memberStats[o.id] || { netWorth: 0, totalAssets: 0, totalLiabilities: 0, insurance: 0 };
         return [
           `"${o.name || ''}"`,
           `"${o.relationship || 'Self'}"`,
           o.age || '',
-          `"${o.pan || ''}"`,
-          `"${o.phone || ''}"`,
-          `"${o.email || ''}"`,
           `"${o.occupation || ''}"`,
           `"${o.riskProfile || ''}"`,
           `"${o.taxRegime || ''}"`,
@@ -842,7 +818,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
       </div>
 
       {/* Onboarding / Profile Setup Guidance Banner */}
-      {(!primaryMember?.pan || owners.length <= 1) && (
+      {owners.length <= 1 && (
         <div className="bg-gradient-to-r from-[#e1f0da]/90 via-[#f8faf6] to-white border border-[#1b6b51]/30 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="p-2.5 rounded-xl bg-[#1b6b51] text-white shadow-xs shrink-0">
@@ -851,7 +827,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
             <div>
               <h4 className="text-sm font-black text-[#002d1f] m-0">Complete Your Family Office Setup</h4>
               <p className="text-xs text-[#404944] mt-0.5 max-w-xl leading-relaxed">
-                Add your family member details, PAN, age, occupation, and co-holders (Spouse, Children, Parents, HUF) to start organizing your multi-asset portfolio.
+                Add your family member details, age, occupation, and co-holders (Spouse, Children, Parents, HUF) to start organizing your multi-asset portfolio.
               </p>
             </div>
           </div>
@@ -978,36 +954,25 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs text-[#404944] pt-3">
-                    {primaryMember?.pan && (
-                      <div className="inline-flex items-center gap-1.5 bg-[#f8faf6] px-2.5 py-1 rounded-lg font-mono text-[11px] font-extrabold text-[#002d1f] border border-[#e1e3e0]">
-                        <span>PAN: {primaryMember.pan}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(primaryMember.pan, 'primary_pan')}
-                          className="text-[#1b6b51] hover:text-[#002d1f] border-none bg-transparent cursor-pointer p-0"
-                          title="Copy PAN"
-                        >
-                          <span className="material-symbols-outlined text-[14px]">
-                            {copiedKey === 'primary_pan' ? 'check' : 'content_copy'}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-
-                    {primaryMember?.email && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#404944]">
-                        <span className="material-symbols-outlined text-[15px] text-[#002d1f]">mail</span>
-                        {primaryMember.email}
-                      </span>
-                    )}
-
-                    {primaryMember?.phone && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#404944]">
-                        <span className="material-symbols-outlined text-[15px] text-[#002d1f]">call</span>
-                        {primaryMember.phone}
-                      </span>
-                    )}
-                  </div>
+                {primaryMember?.occupation && (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#002d1f] bg-[#f8faf6] px-2.5 py-1 rounded-lg border border-[#e1e3e0]">
+                    <span className="material-symbols-outlined text-[15px] text-[#004532]">work</span>
+                    {primaryMember.occupation}
+                  </span>
+                )}
+                {primaryMember?.taxRegime && (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#404944] bg-[#f8faf6] px-2.5 py-1 rounded-lg border border-[#e1e3e0]">
+                    <span className="material-symbols-outlined text-[15px] text-[#004532]">account_balance</span>
+                    {primaryMember.taxRegime}
+                  </span>
+                )}
+                {primaryMember?.nomineeName && (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#404944] bg-[#f8faf6] px-2.5 py-1 rounded-lg border border-[#e1e3e0]">
+                    <span className="material-symbols-outlined text-[15px] text-[#004532]">how_to_reg</span>
+                    Nominee: {primaryMember.nomineeName}
+                  </span>
+                )}
+              </div>
 
               {primaryMember && (
                 <div className="grid grid-cols-3 gap-3 mt-6 pt-5 border-t border-[#e1e3e0] bg-[#f8faf6] p-4 rounded-2xl border border-[#e1e3e0]">
@@ -1249,7 +1214,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by name, PAN, email..."
+                    placeholder="Search by name, relationship, occupation..."
                     className="pl-9 pr-3 py-1.5 text-xs bg-[#f8faf6] border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f] w-60 font-medium"
                   />
                 </div>
@@ -1269,8 +1234,6 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {filteredMembers.map((owner) => {
                 const stats = memberStats[owner.id] || { netWorth: 0, totalAssets: 0, totalLiabilities: 0, insurance: 0 };
-                const isMasked = showMaskedPan[owner.id] !== true;
-                const displayPan = owner.pan ? (isMasked ? `${owner.pan.slice(0, 2)}XXXXXX${owner.pan.slice(-2)}` : owner.pan) : 'Not Provided';
                 const lifeStage = getLifeStage(owner.age);
 
                 return (
@@ -1340,63 +1303,32 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                         </div>
                       </div>
 
-                      {/* Credentials Grid */}
+                      {/* Profile Details Grid */}
                       <div className="grid grid-cols-2 gap-2.5 p-3.5 rounded-2xl bg-[#f8faf6] border border-[#e1e3e0] text-xs">
                         <div>
-                          <span className="text-[9px] uppercase font-extrabold text-[#404944] block">PAN Number</span>
-                          <div className="flex items-center gap-1.5 mt-0.5 font-mono text-[11px] font-bold text-[#002d1f]">
-                            <span>{displayPan}</span>
-                            {owner.pan && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleMaskPan(owner.id)}
-                                  className="text-[#404944] hover:text-[#002d1f] border-none bg-transparent cursor-pointer p-0"
-                                  title={isMasked ? 'Show PAN' : 'Mask PAN'}
-                                >
-                                  <span className="material-symbols-outlined text-[14px]">
-                                    {isMasked ? 'visibility' : 'visibility_off'}
-                                  </span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => copyToClipboard(owner.pan, `pan_${owner.id}`)}
-                                  className="text-[#1b6b51] hover:text-[#002d1f] border-none bg-transparent cursor-pointer p-0"
-                                  title="Copy PAN"
-                                >
-                                  <span className="material-symbols-outlined text-[14px]">
-                                    {copiedKey === `pan_${owner.id}` ? 'check' : 'content_copy'}
-                                  </span>
-                                </button>
-                              </>
-                            )}
-                          </div>
+                          <span className="text-[9px] uppercase font-extrabold text-[#404944] block">Occupation</span>
+                          <span className="text-[11px] font-bold text-[#191c1a] truncate block mt-0.5">
+                            {owner.occupation || 'Executive / Salaried'}
+                          </span>
+                        </div>
+
+                        <div>
+                          <span className="text-[9px] uppercase font-extrabold text-[#404944] block">Risk Profile</span>
+                          <span className="text-[11px] font-bold text-[#002d1f] truncate block mt-0.5">
+                            {owner.riskProfile || 'Moderate'}
+                          </span>
                         </div>
 
                         <div>
                           <span className="text-[9px] uppercase font-extrabold text-[#404944] block">Tax Filing Regime</span>
-                          <span className="text-[11px] font-bold text-[#191c1a] truncate block mt-0.5">
+                          <span className="text-[11px] font-semibold text-[#191c1a] truncate block mt-0.5">
                             {owner.taxRegime || 'New Regime (115BAC)'}
                           </span>
                         </div>
 
                         <div>
-                          <span className="text-[9px] uppercase font-extrabold text-[#404944] block">Phone Number</span>
-                          <span className="text-[11px] font-semibold text-[#191c1a] block mt-0.5">
-                            {owner.phone || '—'}
-                          </span>
-                        </div>
-
-                        <div>
-                          <span className="text-[9px] uppercase font-extrabold text-[#404944] block">Email Address</span>
-                          <span className="text-[11px] font-semibold text-[#191c1a] truncate block mt-0.5">
-                            {owner.email || '—'}
-                          </span>
-                        </div>
-
-                        <div className="col-span-2 border-t border-[#e1e3e0]/60 pt-2 flex justify-between items-center">
-                          <span className="text-[9px] uppercase font-extrabold text-[#404944]">Primary Nominee:</span>
-                          <span className="text-[11px] font-bold text-[#002d1f]">
+                          <span className="text-[9px] uppercase font-extrabold text-[#404944] block">Primary Nominee</span>
+                          <span className="text-[11px] font-semibold text-[#002d1f] truncate block mt-0.5">
                             {owner.nomineeName || 'Not Designated'}
                           </span>
                         </div>
@@ -1880,31 +1812,6 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">PAN Number (10 chars)</label>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    value={memberForm.pan}
-                    onChange={(e) => setMemberForm({ ...memberForm, pan: e.target.value.toUpperCase() })}
-                    placeholder="e.g. ABCDE1234F"
-                    className="w-full px-3.5 py-2 text-xs font-mono font-bold uppercase border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">National ID / Identifier</label>
-                  <input
-                    type="text"
-                    value={memberForm.aadhaar || memberForm.ckyc}
-                    onChange={(e) => setMemberForm({ ...memberForm, aadhaar: e.target.value, ckyc: e.target.value })}
-                    placeholder="e.g. XXXX-XXXX-1234"
-                    className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
                   <label className="block text-xs font-bold text-[#404944] mb-1">Occupation / Role</label>
                   <select
                     value={memberForm.occupation}
@@ -1928,30 +1835,6 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                       <option key={rp.label} value={rp.label}>{rp.label}</option>
                     ))}
                   </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">Phone Number</label>
-                  <input
-                    type="tel"
-                    value={memberForm.phone}
-                    onChange={(e) => setMemberForm({ ...memberForm, phone: e.target.value })}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    value={memberForm.email}
-                    onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
-                    placeholder="user@example.com"
-                    className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f]"
-                  />
                 </div>
               </div>
 

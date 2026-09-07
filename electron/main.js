@@ -1011,16 +1011,24 @@ ipcMain.handle('system:getInfo', () => {
 
 ipcMain.handle('net:fetchUrl', async (event, { url, options = {} }) => {
   try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.timeout || 15000);
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Referer': url.includes('yahoo') ? 'https://finance.yahoo.com' : (url.includes('amfiindia') ? 'https://www.amfiindia.com' : undefined),
+      ...options.headers
+    };
     const response = await fetch(url, {
       ...options,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        ...options.headers
-      }
+      headers,
+      signal: controller.signal
     });
-    if (!response.ok) throw new Error(`HTTP error ${response.status}`);
+    clearTimeout(timeout);
+    if (!response.ok) throw new Error(`HTTP error ${response.status}: ${response.statusText}`);
     const text = await response.text();
-    return { success: true, text };
+    return { success: true, text, status: response.status };
   } catch (e) {
     return { success: false, error: e.message };
   }
@@ -1353,6 +1361,509 @@ ipcMain.handle('commodities:fetchGoodReturnsRates', async (_event, params = {}) 
       return { success: true, data: goodReturnsCache[citySlug].data, cached: true, stale: true };
     }
     return { success: false, error: err.message };
+  }
+});
+
+// ─── Stocks & NSE Real-Time Market Data ───────────────────────────────────────
+async function fetchYahooSearch(query) {
+  if (!query || String(query).trim().length < 2) return { quotes: [] };
+  const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      'Accept': 'application/json',
+      'Referer': 'https://finance.yahoo.com'
+    }
+  });
+  if (!res.ok) return { quotes: [] };
+  return await res.json();
+}
+
+async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
+  if (!symbol || !String(symbol).trim()) {
+    return { success: false, error: 'Symbol is required' };
+  }
+
+  let clean = String(symbol).trim().toUpperCase();
+  const ex = String(exchange || 'NSE').trim().toUpperCase();
+
+  // If ISIN provided (e.g. INE002A01018), resolve ticker via search
+  if (/^IN[E|F|A-Z0-9]{10}\d$/i.test(clean)) {
+    try {
+      const searchRes = await fetchYahooSearch(clean);
+      if (searchRes.quotes && searchRes.quotes.length > 0) {
+        clean = searchRes.quotes[0].symbol;
+      }
+    } catch {}
+  }
+
+  // Build candidate ticker suffixes
+  const candidates = [];
+  if (clean.includes('.') || clean.includes('=') || clean.startsWith('^')) {
+    candidates.push(clean);
+  } else if (ex === 'BSE' || ex === 'BOM') {
+    candidates.push(`${clean}.BO`, `${clean}.NS`, clean);
+  } else if (ex === 'NASDAQ' || ex === 'NYSE' || ex === 'NYQ' || ex === 'NMS') {
+    candidates.push(clean, `${clean}.NS`, `${clean}.BO`);
+  } else {
+    // Default to NSE first (.NS), then BSE (.BO), then raw
+    candidates.push(`${clean}.NS`, `${clean}.BO`, clean);
+  }
+
+  let lastError = null;
+  for (const sym of candidates) {
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`;
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          'Accept': 'application/json',
+          'Referer': 'https://finance.yahoo.com'
+        }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const result = json.chart?.result?.[0];
+        if (result && result.meta) {
+          const meta = result.meta;
+          let latestPrice = meta.regularMarketPrice;
+          if (!latestPrice || latestPrice === 0) {
+            const quote = result.indicators?.quote?.[0];
+            if (quote?.close) {
+              const validPrices = quote.close.filter(p => p !== null && p !== undefined);
+              if (validPrices.length > 0) latestPrice = validPrices[validPrices.length - 1];
+            }
+          }
+          if (!latestPrice || latestPrice === 0) {
+            latestPrice = meta.chartPreviousClose || meta.previousClose;
+          }
+          if (latestPrice && Number(latestPrice) > 0) {
+            const prevClose = Number(meta.chartPreviousClose ?? meta.previousClose ?? latestPrice);
+            const dayChange = Math.round((Number(latestPrice) - prevClose) * 100) / 100;
+            const dayChangePercent = prevClose > 0 ? Math.round(((Number(latestPrice) - prevClose) / prevClose) * 10000) / 100 : 0;
+            return {
+              success: true,
+              data: {
+                symbol: meta.symbol || sym,
+                cleanSymbol: (meta.symbol || sym).replace('.NS', '').replace('.BO', ''),
+                name: meta.longName || meta.shortName || symbol,
+                price: Number(latestPrice),
+                previousClose: prevClose,
+                dayChange,
+                dayChangePercent,
+                dayHigh: Number(meta.regularMarketDayHigh || meta.dayHigh || latestPrice),
+                dayLow: Number(meta.regularMarketDayLow || meta.dayLow || latestPrice),
+                currency: meta.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') ? 'INR' : 'USD'),
+                exchange: meta.exchangeName || ex || 'NSE',
+                marketState: meta.marketState || 'REGULAR',
+                lastUpdated: new Date(meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now()).toISOString()
+              }
+            };
+          }
+        }
+      }
+    } catch (err) {
+      lastError = err.message;
+    }
+  }
+
+  // Fallback: If direct candidates failed, query search for matching NSE/BSE ticker
+  try {
+    const searchRes = await fetchYahooSearch(symbol);
+    if (searchRes.quotes && searchRes.quotes.length > 0) {
+      const topQuote = searchRes.quotes.find(q => q.symbol && (q.symbol.endsWith('.NS') || q.symbol.endsWith('.BO'))) || searchRes.quotes[0];
+      if (topQuote && topQuote.symbol && !candidates.includes(topQuote.symbol)) {
+        return await resolveAndFetchStockPrice(topQuote.symbol, topQuote.exchange || exchange);
+      }
+    }
+  } catch {}
+
+  return { success: false, error: lastError || `No price data available for ${symbol}` };
+}
+
+ipcMain.handle('stocks:fetchPrice', async (_event, { symbol, exchange = 'NSE' }) => {
+  return await resolveAndFetchStockPrice(symbol, exchange);
+});
+
+ipcMain.handle('stocks:batchUpdate', async (_event, { stocks = [] }) => {
+  if (!Array.isArray(stocks) || stocks.length === 0) {
+    return { updated: [], failed: [], stats: { total: 0, successCount: 0, failedCount: 0 } };
+  }
+
+  const updated = [];
+  const failed = [];
+
+  for (let i = 0; i < stocks.length; i++) {
+    const stock = stocks[i];
+    const sym = stock.symbol || stock.isin || '';
+    const ex = stock.exchange || 'NSE';
+    const res = await resolveAndFetchStockPrice(sym, ex);
+
+    if (res.success && res.data && res.data.price > 0) {
+      updated.push({
+        ...stock,
+        cmp: Number(res.data.price),
+        previousClose: res.data.previousClose ? Number(res.data.previousClose) : stock.previousClose,
+        dayChange: res.data.dayChange !== undefined ? Number(res.data.dayChange) : stock.dayChange,
+        dayChangePercent: res.data.dayChangePercent !== undefined ? Number(res.data.dayChangePercent) : stock.dayChangePercent,
+        dayHigh: res.data.dayHigh ? Number(res.data.dayHigh) : stock.dayHigh,
+        dayLow: res.data.dayLow ? Number(res.data.dayLow) : stock.dayLow,
+        lastPriceUpdated: new Date().toISOString()
+      });
+    } else {
+      failed.push({
+        ...stock,
+        error: res.error || 'Failed to fetch live price'
+      });
+    }
+
+    if (i < stocks.length - 1) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
+
+  return {
+    updated,
+    failed,
+    stats: {
+      total: stocks.length,
+      successCount: updated.length,
+      failedCount: failed.length
+    }
+  };
+});
+
+ipcMain.handle('stocks:fetchIndices', async () => {
+  const indexConfigs = [
+    { name: "Nifty 50", ticker: "^NSEI", defaultPrice: 24800 },
+    { name: "Sensex", ticker: "^BSESN", defaultPrice: 81500 },
+    { name: "Nifty Bank", ticker: "^NSEBANK", defaultPrice: 51200 },
+    { name: "Nifty IT", ticker: "^CNXIT", defaultPrice: 41800 }
+  ];
+
+  const results = await Promise.all(
+    indexConfigs.map(async (idx) => {
+      try {
+        const res = await resolveAndFetchStockPrice(idx.ticker);
+        if (res.success && res.data && res.data.price > 0) {
+          return {
+            name: idx.name,
+            ticker: idx.ticker,
+            price: res.data.price,
+            change: res.data.dayChangePercent || 0,
+            dayChange: res.data.dayChange || 0,
+            previousClose: res.data.previousClose || res.data.price
+          };
+        }
+      } catch (err) {}
+      return {
+        name: idx.name,
+        ticker: idx.ticker,
+        price: idx.defaultPrice,
+        change: 0,
+        dayChange: 0,
+        previousClose: idx.defaultPrice
+      };
+    })
+  );
+
+  return results;
+});
+
+ipcMain.handle('stocks:search', async (_event, { query }) => {
+  try {
+    const res = await fetchYahooSearch(query);
+    return res.quotes
+      ? res.quotes
+          .filter(q => q.quoteType === 'EQUITY' || q.typeDisp === 'Equity' || (q.symbol && (q.symbol.includes('.NS') || q.symbol.includes('.BO'))))
+          .map(q => ({
+            symbol: q.symbol,
+            name: q.longname || q.shortname || q.symbol,
+            exchange: q.exchange,
+            typeDisp: q.typeDisp || 'Equity'
+          }))
+      : [];
+  } catch (err) {
+    return [];
+  }
+});
+
+// ─── Mutual Funds & AMFI Master Daily NAV ────────────────────────────────────
+let amfiNavCache = {
+  dataByCode: new Map(),
+  dataByIsin: new Map(),
+  dataByName: [],
+  timestamp: 0
+};
+const AMFI_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+async function loadAmfiMasterNavs() {
+  const now = Date.now();
+  if (amfiNavCache.dataByCode.size > 0 && (now - amfiNavCache.timestamp) < AMFI_CACHE_TTL_MS) {
+    return amfiNavCache;
+  }
+
+  try {
+    const res = await fetch('https://www.amfiindia.com/spages/NAVAll.txt', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      }
+    });
+    if (res.ok) {
+      const text = await res.text();
+      const lines = text.split('\n');
+      const byCode = new Map();
+      const byIsin = new Map();
+      const byName = [];
+
+      for (const line of lines) {
+        const parts = line.split(';');
+        if (parts.length >= 8) {
+          const schemeCode = parts[0].trim();
+          const isinGrowth = parts[1].trim();
+          const isinDiv = parts[2].trim();
+          const schemeName = parts[3].trim();
+          const plan = parts[4] ? parts[4].trim() : '';
+          const option = parts[5] ? parts[5].trim() : '';
+          const fullName = [schemeName, plan, option].filter(Boolean).join(' - ');
+          const navStr = parts[6].trim();
+          const dateStr = parts[7].trim();
+          const nav = parseFloat(navStr);
+
+          if (!isNaN(nav) && nav > 0 && schemeCode) {
+            const entry = { schemeCode, schemeName: fullName, baseName: schemeName, nav, date: dateStr, isinGrowth, isinDiv };
+            byCode.set(schemeCode, entry);
+            if (isinGrowth && isinGrowth !== '-') byIsin.set(isinGrowth.toUpperCase(), entry);
+            if (isinDiv && isinDiv !== '-') byIsin.set(isinDiv.toUpperCase(), entry);
+            byName.push(entry);
+          }
+        }
+      }
+
+      if (byCode.size > 0) {
+        amfiNavCache = {
+          dataByCode: byCode,
+          dataByIsin: byIsin,
+          dataByName: byName,
+          timestamp: now
+        };
+        console.log(`[AMFI] Master NAV feed loaded: ${byCode.size} schemes, ${byIsin.size} ISINs.`);
+      }
+    }
+  } catch (err) {
+    console.warn('[AMFI] Master NAV fetch fallback:', err.message);
+  }
+
+  return amfiNavCache;
+}
+
+async function resolveAndFetchMfNav(identifier) {
+  if (!identifier) return { success: false, error: 'Scheme identifier is required' };
+  const cleanId = String(identifier).trim();
+
+  // 1. Check AMFI Cache first
+  const amfi = await loadAmfiMasterNavs();
+
+  // Match by numeric Scheme Code
+  if (/^\d+$/.test(cleanId) && amfi.dataByCode.has(cleanId)) {
+    const item = amfi.dataByCode.get(cleanId);
+    return {
+      success: true,
+      data: {
+        schemeCode: item.schemeCode,
+        schemeName: item.schemeName,
+        nav: item.nav,
+        date: item.date
+      }
+    };
+  }
+
+  // Match by ISIN
+  const upperClean = cleanId.toUpperCase();
+  if (amfi.dataByIsin.has(upperClean)) {
+    const item = amfi.dataByIsin.get(upperClean);
+    return {
+      success: true,
+      data: {
+        schemeCode: item.schemeCode,
+        schemeName: item.schemeName,
+        nav: item.nav,
+        date: item.date
+      }
+    };
+  }
+
+  // 2. Direct query to MFAPI.in if numeric code
+  if (/^\d+$/.test(cleanId)) {
+    try {
+      const mfUrl = `https://api.mfapi.in/mf/${cleanId}`;
+      const res = await fetch(mfUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.meta && json.data && json.data.length > 0) {
+          return {
+            success: true,
+            data: {
+              schemeCode: json.meta.scheme_code,
+              schemeName: json.meta.scheme_name,
+              nav: Number(json.data[0].nav),
+              date: json.data[0].date
+            }
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // 3. Name matching in AMFI master list
+  if (amfi.dataByName.length > 0) {
+    const qTokens = cleanId.toLowerCase().replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(t => t.length > 1 && !['fund', 'plan', 'option', 'scheme'].includes(t));
+    let best = null;
+    let bestScore = 0;
+
+    for (const item of amfi.dataByName) {
+      const itemLower = item.schemeName.toLowerCase();
+      let matchCount = 0;
+      for (const t of qTokens) {
+        if (itemLower.includes(t)) matchCount++;
+      }
+      const score = matchCount / Math.max(qTokens.length, 1);
+      if (score > bestScore) {
+        bestScore = score;
+        best = item;
+      }
+    }
+
+    if (best && bestScore >= 0.6) {
+      return {
+        success: true,
+        data: {
+          schemeCode: best.schemeCode,
+          schemeName: best.schemeName,
+          nav: best.nav,
+          date: best.date
+        }
+      };
+    }
+  }
+
+  // 4. MFAPI search fallback
+  try {
+    const searchTerms = cleanId.replace(/[-–]/g, ' ').replace(/\s+/g, ' ').trim();
+    const sUrl = `https://api.mfapi.in/mf/search?q=${encodeURIComponent(searchTerms.split(' ').slice(0, 4).join(' '))}`;
+    const sRes = await fetch(sUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (sRes.ok) {
+      const sJson = await sRes.json();
+      if (Array.isArray(sJson) && sJson.length > 0 && sJson[0].schemeCode) {
+        const topCode = sJson[0].schemeCode;
+        const dRes = await fetch(`https://api.mfapi.in/mf/${topCode}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (dRes.ok) {
+          const dJson = await dRes.json();
+          if (dJson.meta && dJson.data && dJson.data.length > 0) {
+            return {
+              success: true,
+              data: {
+                schemeCode: dJson.meta.scheme_code,
+                schemeName: dJson.meta.scheme_name,
+                nav: Number(dJson.data[0].nav),
+                date: dJson.data[0].date
+              }
+            };
+          }
+        }
+      }
+    }
+  } catch {}
+
+  return { success: false, error: `Unable to fetch NAV for ${cleanId}` };
+}
+
+ipcMain.handle('mf:fetchNav', async (_event, { identifier }) => {
+  return await resolveAndFetchMfNav(identifier);
+});
+
+ipcMain.handle('mf:batchUpdate', async (_event, { funds = [] }) => {
+  if (!Array.isArray(funds) || funds.length === 0) {
+    return { updated: [], failed: [], stats: { total: 0, successCount: 0, failedCount: 0 } };
+  }
+
+  // Warm up AMFI master table
+  await loadAmfiMasterNavs();
+
+  const updated = [];
+  const failed = [];
+
+  for (let i = 0; i < funds.length; i++) {
+    const fund = funds[i];
+    const identifier = fund.schemeCode || fund.isin || fund.schemeName;
+    const res = await resolveAndFetchMfNav(identifier);
+
+    if (res.success && res.data && res.data.nav > 0) {
+      const units = Number(fund.unitBalance ?? fund.units ?? fund.qty ?? 0);
+      const cost = Number(fund.costValue ?? fund.investedAmount ?? 0);
+      const newNav = Number(res.data.nav);
+      const newMarketValue = units > 0 ? units * newNav : (Number(fund.marketValue) || 0);
+      const newGain = cost > 0 ? newMarketValue - cost : 0;
+      const newGainPct = cost > 0 ? (newGain / cost) * 100 : 0;
+
+      updated.push({
+        ...fund,
+        nav: newNav,
+        marketValue: newMarketValue,
+        gain: newGain,
+        gainPct: newGainPct,
+        navDate: res.data.date || new Date().toISOString().split('T')[0],
+        lastNavUpdated: new Date().toISOString()
+      });
+    } else {
+      failed.push({
+        ...fund,
+        error: res.error || 'Failed to fetch live NAV'
+      });
+    }
+
+    if (i < funds.length - 1) {
+      await new Promise(r => setTimeout(r, 50));
+    }
+  }
+
+  return {
+    updated,
+    failed,
+    stats: {
+      total: funds.length,
+      successCount: updated.length,
+      failedCount: failed.length
+    }
+  };
+});
+
+ipcMain.handle('mf:search', async (_event, { query }) => {
+  try {
+    const amfi = await loadAmfiMasterNavs();
+    if (amfi.dataByName.length > 0 && query && query.length >= 2) {
+      const qLower = query.toLowerCase();
+      const matches = amfi.dataByName
+        .filter(item => item.schemeName.toLowerCase().includes(qLower))
+        .slice(0, 15)
+        .map(item => ({
+          schemeCode: item.schemeCode,
+          schemeName: item.schemeName,
+          nav: item.nav,
+          date: item.date
+        }));
+      if (matches.length > 0) return matches;
+    }
+
+    const url = `https://api.mfapi.in/mf/search?q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (res.ok) {
+      const json = await res.json();
+      return Array.isArray(json) ? json.map(item => ({ schemeCode: item.schemeCode, schemeName: item.schemeName })) : [];
+    }
+    return [];
+  } catch (err) {
+    return [];
   }
 });
 

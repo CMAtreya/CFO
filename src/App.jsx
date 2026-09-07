@@ -13,6 +13,7 @@ import InterestCalculator from './components/InterestCalculator';
 import ProfilePage from './components/ProfilePage';
 import FinancialHealthScore from './components/FinancialHealthScore';
 import { EdgeBackButton, SectionNavigationContext, Toast } from './components/SharedComponents';
+import OnboardingWalkthrough from './components/OnboardingWalkthrough';
 import { useToast } from './hooks/useToast';
 import { DB, isElectronApp } from './utils/db';
 import { theme } from './utils/constants';
@@ -65,6 +66,51 @@ export default function App() {
   const [authPage, setAuthPage] = useState('login');
   const [isLocked, setIsLocked] = useState(false);
   const [currentUser, setCurrentUser] = useState(localStorage.getItem('mycfo_current_user') || '');
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  // Check and trigger one-time onboarding walkthrough (strictly on new user sign up, never on regular login)
+  const checkAndTriggerOnboarding = (username, isExplicitNewSignup = false) => {
+    try {
+      // Walkthrough only launches automatically on new signup, not on login
+      if (!isExplicitNewSignup) {
+        return;
+      }
+      const user = username || currentUser || 'guest';
+      const userKey = user.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      const localCompleted = typeof localStorage !== 'undefined' && localStorage.getItem(`mycfo_u_${userKey}_onboarding_completed`) === 'true';
+      const dbStatus = DB.getObj('onboarding_walkthrough_status', null);
+
+      if (!localCompleted && !dbStatus?.completed) {
+        setShowOnboarding(true);
+      }
+    } catch (e) {
+      console.error('Error evaluating onboarding status:', e);
+    }
+  };
+
+  const handleCompleteOnboarding = ({ skipped } = {}) => {
+    const user = DB.getCurrentUser() || currentUser || 'guest';
+    const userKey = user.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    
+    // Save completion state permanently in local storage & DB
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(`mycfo_u_${userKey}_onboarding_completed`, 'true');
+    }
+    DB.setObj('onboarding_walkthrough_status', {
+      completed: true,
+      completedAt: new Date().toISOString(),
+      skipped: !!skipped,
+      user: user
+    });
+    
+    setShowOnboarding(false);
+    showToast(
+      skipped 
+        ? 'Onboarding tour dismissed. You can relaunch anytime from Settings.' 
+        : 'Onboarding completed! Welcome to your Private Family Office.', 
+      'success'
+    );
+  };
 
   // Activity reporting throttler
   const reportActivity = () => {
@@ -95,6 +141,7 @@ export default function App() {
             setIsAuthenticated(true);
             setDbReady(true);
             setCheckingAuth(false);
+            checkAndTriggerOnboarding(username, false);
             return;
           } else {
             sessionStorage.removeItem('mycfo_session');
@@ -119,6 +166,7 @@ export default function App() {
           }
           setOwners(ownersData);
           setIsAuthenticated(true);
+          checkAndTriggerOnboarding(savedUser, false);
         } else {
           setIsAuthenticated(false);
         }
@@ -144,6 +192,12 @@ export default function App() {
     };
     window.addEventListener('mycfo:owners-updated', handleOwnersUpdate);
 
+    // Listen for manual onboarding trigger
+    const handleStartOnboarding = () => {
+      setShowOnboarding(true);
+    };
+    window.addEventListener('mycfo:start-onboarding', handleStartOnboarding);
+
     // Listen for session expiry from main process
     if (window.api && window.api.onSessionExpired) {
       const removeListener = window.api.onSessionExpired(() => {
@@ -165,6 +219,7 @@ export default function App() {
 
       return () => {
         window.removeEventListener('mycfo:owners-updated', handleOwnersUpdate);
+        window.removeEventListener('mycfo:start-onboarding', handleStartOnboarding);
         if (typeof removeListener === 'function') removeListener();
         events.forEach(ev => window.removeEventListener(ev, handleActivityEvent));
       };
@@ -172,10 +227,11 @@ export default function App() {
 
     return () => {
       window.removeEventListener('mycfo:owners-updated', handleOwnersUpdate);
+      window.removeEventListener('mycfo:start-onboarding', handleStartOnboarding);
     };
   }, []);
 
-  const handleAuthenticated = async (username, targetSection = null) => {
+  const handleAuthenticated = async (username, targetSection = null, isNewSignup = false) => {
     const finalUsername = username || 'CFO Executive';
     setCurrentUser(finalUsername);
     sessionStorage.setItem('mycfo_session', 'true');
@@ -192,6 +248,7 @@ export default function App() {
     }
     setDbReady(true);
     setIsAuthenticated(true);
+    checkAndTriggerOnboarding(finalUsername, isNewSignup);
   };
 
   // Loading splash
@@ -239,11 +296,11 @@ export default function App() {
         {authPage === 'register' ? (
           <RegisterScreen 
             onNavigateToLogin={() => setAuthPage('login')} 
-            onAuthenticated={(user, section = 'profile') => handleAuthenticated(user, section)}
+            onAuthenticated={(user, section = 'dashboard', isNew = true) => handleAuthenticated(user, section, isNew)}
           />
         ) : (
           <AuthScreen
-            onAuthenticated={handleAuthenticated}
+            onAuthenticated={(user, section = 'dashboard', isNew = false) => handleAuthenticated(user, section, isNew)}
             onNavigateToRegister={() => setAuthPage('register')}
           />
         )}
@@ -422,6 +479,14 @@ export default function App() {
       </div>
       {toast && <Toast key={toast.key} msg={toast.msg} type={toast.type} onDone={hideToast} />}
       {isLocked && <LockScreen username={currentUser} onUnlock={() => setIsLocked(false)} />}
+      <OnboardingWalkthrough
+        isOpen={showOnboarding}
+        onComplete={handleCompleteOnboarding}
+        onNavigateToSection={setActive}
+        onNavigateToTab={setTopTab}
+        currentSection={active}
+        currentTab={topTab}
+      />
     </div>
     </SectionNavigationContext.Provider>
   );

@@ -59,9 +59,6 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
     name: '',
     relationship: 'Self',
     age: '',
-    pan: '',
-    phone: '',
-    email: '',
     photo: '',
     is_primary: false
   });
@@ -203,9 +200,6 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
       name: '',
       relationship: 'Child',
       age: '',
-      pan: '',
-      phone: '',
-      email: '',
       photo: '',
       is_primary: false
     });
@@ -829,11 +823,6 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                         <div className="text-[11px] text-[#6f7973] font-medium mt-0.5">
                           {member.relationship || 'Self'} {member.age ? `• ${member.age} yrs` : ''}
                         </div>
-                        {member.pan && (
-                          <div className="text-[10px] text-[#004532] font-mono font-bold mt-0.5">
-                            PAN: {member.pan}
-                          </div>
-                        )}
                       </div>
                     </div>
 
@@ -872,6 +861,38 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                 if (setOwners) setOwners(fresh);
               }}
             />
+
+            {/* Interactive Application Onboarding Walkthrough Banner */}
+            <div className="w-full bg-gradient-to-r from-[#002d1f] via-[#004532] to-[#046147] rounded-3xl border border-[#00e599]/30 shadow-md p-6 sm:p-8 text-white relative overflow-hidden">
+              <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 bg-[#00e599]/10 rounded-full blur-2xl pointer-events-none" />
+              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div className="space-y-2 max-w-2xl">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00e599]/20 border border-[#00e599]/40 text-[#00e599] text-[11px] font-black uppercase tracking-wider">
+                    <span>✨ Interactive Guide</span>
+                  </div>
+                  <h3 className="text-xl sm:text-2xl font-black m-0 text-white tracking-tight flex items-center gap-2.5">
+                    <span className="material-symbols-outlined text-2xl text-[#00e599]">explore</span>
+                    MyCFO Platform Onboarding Walkthrough
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#d1ded8] m-0 leading-relaxed">
+                    Take an interactive step-by-step guided tour across all 22 modules of MyCFO. Discover what each button and feature does across liquid assets, equities, mutual funds, real estate, liabilities, and executive reporting.
+                  </p>
+                </div>
+                <div className="shrink-0 flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent('mycfo:start-onboarding'));
+                      if (showToast) showToast('🚀 Launching interactive onboarding walkthrough...', 'info');
+                    }}
+                    className="px-6 py-3.5 bg-[#00e599] hover:bg-[#00ffaa] text-[#002d1f] text-xs font-black rounded-xl transition-all shadow-lg hover:shadow-xl hover:scale-105 flex items-center gap-2 cursor-pointer border-none"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">play_circle</span>
+                    <span>Replay Onboarding Tour</span>
+                  </button>
+                </div>
+              </div>
+            </div>
 
           </div>
         )}
@@ -1442,41 +1463,6 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                     value={memberForm.age}
                     onChange={(e) => setMemberForm(p => ({ ...p, age: e.target.value }))}
                     placeholder="e.g. 35"
-                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold text-[#181c1a]">PAN Number</label>
-                <input
-                  type="text"
-                  value={memberForm.pan}
-                  onChange={(e) => setMemberForm(p => ({ ...p, pan: e.target.value.toUpperCase() }))}
-                  placeholder="ABCDE1234F"
-                  className="w-full px-3.5 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold font-mono text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="font-bold text-[#181c1a]">Phone Number</label>
-                  <input
-                    type="text"
-                    value={memberForm.phone}
-                    onChange={(e) => setMemberForm(p => ({ ...p, phone: e.target.value }))}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="font-bold text-[#181c1a]">Email Address</label>
-                  <input
-                    type="email"
-                    value={memberForm.email}
-                    onChange={(e) => setMemberForm(p => ({ ...p, email: e.target.value }))}
-                    placeholder="sarah@example.com"
                     className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
                   />
                 </div>

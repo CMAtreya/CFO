@@ -26,18 +26,27 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
     onClose();
   };
 
-  // 1. Handle File Selection
+  // 1. Handle File Selection (PDF, Excel, CSV)
   const handleFileChange = async (selectedFile) => {
     if (!selectedFile) return;
-    if (!selectedFile.name.toLowerCase().endsWith('.pdf')) {
-      setError('Please select a valid PDF file (.pdf)');
+    const name = selectedFile.name.toLowerCase();
+    const isPdf = name.endsWith('.pdf');
+    const isExcelOrCsv = name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv');
+
+    if (!isPdf && !isExcelOrCsv) {
+      setError('Please select a valid CAS statement file (.pdf, .xlsx, .xls, .csv)');
       return;
     }
 
     setFile(selectedFile);
     setError(null);
     setStep('processing');
-    setProcessingStatus('Checking PDF security...');
+    setProcessingStatus('Checking document...');
+
+    if (isExcelOrCsv) {
+      await executeParse(selectedFile, '');
+      return;
+    }
 
     try {
       const isEncrypted = await checkPdfEncrypted(selectedFile);
@@ -55,7 +64,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
   // 2. Execute CAS Parsing
   const executeParse = async (targetFile, targetPassword) => {
     setStep('processing');
-    setProcessingStatus(targetPassword ? 'Decrypting statement...' : 'Reading statement...');
+    setProcessingStatus(targetPassword ? 'Decrypting and analyzing statement...' : 'Reading and extracting statement...');
     setError(null);
 
     try {
@@ -177,6 +186,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
         purchaseDate: s.firstPurchaseDate || '',
         fundType: s.fundType || 'Equity',
         fundSubType: s.fundSubType || 'Flexi Cap',
+        category: s.fundSubType || 'Flexi Cap',
         investmentType: s.investmentType || (s.transactionCount > 1 ? 'SIP' : 'Lumpsum'),
         sipAmount: Number(s.sipAmount) || 0,
         gain: Math.round(gain * 100) / 100,
@@ -206,10 +216,10 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
             </div>
             <div>
               <h2 className="text-lg font-bold text-[#181c1a] m-0 font-syne tracking-tight">
-                Import CAS Statement (PDF)
+                Import CAS Statement (PDF / Excel)
               </h2>
               <p className="text-xs text-[#404944] mt-0.5">
-                CAMS, KFintech, CDSL, NSDL &amp; MFCentral Consolidated Account Statements
+                MFCentral, myCAMS, KFinKart (Karvy), CDSL &amp; NSDL Consolidated Account Statements
               </p>
             </div>
           </div>
@@ -242,7 +252,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                 <input
                   id={fileInputId}
                   type="file"
-                  accept=".pdf,application/pdf"
+                  accept=".pdf,application/pdf,.xlsx,.xls,.csv"
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files?.[0]) handleFileChange(e.target.files[0]);
@@ -252,14 +262,14 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                   <span className="material-symbols-outlined text-3xl">upload_file</span>
                 </div>
                 <h3 className="text-base font-bold text-[#181c1a] mb-1">
-                  Click to select or drag &amp; drop your CAS PDF
+                  Click to select or drag &amp; drop your CAS Statement
                 </h3>
                 <p className="text-xs text-[#6f7973] max-w-md mx-auto mb-3">
-                  Upload your monthly or summary CAS statement downloaded from CAMS Online, KFintech, CDSL, NSDL, or MFCentral.
+                  Upload your CAS statement downloaded from <strong>MFCentral, myCAMS, KFinKart, CDSL, or NSDL</strong> (.pdf, .xlsx, .xls, .csv).
                 </p>
                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#e8f5e9] text-[#004532] text-xs font-semibold">
                   <span className="material-symbols-outlined text-sm">lock</span>
-                  Password-protected PDFs supported
+                  Password-protected statements supported
                 </div>
               </div>
 
@@ -273,12 +283,13 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
               <div className="bg-[#f7faf8] p-4 rounded-xl border border-[#e1e3e0] text-xs text-[#404944] space-y-2">
                 <div className="font-bold text-[#181c1a] flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-sm text-[#004532]">verified</span>
-                  How to download your CAS Statement:
+                  Supported CAS Statement Providers:
                 </div>
                 <p className="m-0 leading-relaxed">
-                  1. Visit <strong className="text-[#004532]">camsonline.com</strong>, <strong className="text-[#004532]">kfintech.com</strong>, or <strong className="text-[#004532]">mfcentral.com</strong> &rarr; Statements &rarr; Consolidated Account Statement (CAS).<br/>
-                  2. Choose <em>"Detailed"</em> or <em>"Summary"</em> statement.<br/>
-                  3. Enter the unlock password when prompted (usually your PAN in UPPERCASE or Date of Birth).
+                  &bull; <strong className="text-[#004532]">MFCentral</strong>: Detailed CAS PDF or Summary Statement Excel/PDF.<br/>
+                  &bull; <strong className="text-[#004532]">myCAMS (CAMS Online)</strong>: Consolidated Account Statement (Detailed or Summary).<br/>
+                  &bull; <strong className="text-[#004532]">KFinKart / KFintech (Karvy)</strong>: Mutual Fund CAS Statement.<br/>
+                  &bull; <strong className="text-[#004532]">CDSL &amp; NSDL Demat eCAS</strong>: Monthly or Consolidated Demat CAS.
                 </p>
               </div>
             </div>
@@ -301,7 +312,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
               </div>
 
               <div className="bg-[#f0f8f4] p-3.5 rounded-xl border border-[#004532]/15 text-xs text-[#004532] leading-relaxed">
-                <span className="font-bold">Password Hint:</span> Most CAS files use your <strong>PAN in UPPERCASE</strong> (e.g. <code>ABCDE1234F</code>) or your <strong>Date of Birth</strong> (<code>DDMMYYYY</code>) or the custom password you specified during statement generation.
+                <span className="font-bold">Password Hint:</span> Most CAS files use your <strong>PAN in UPPERCASE</strong> (e.g. <code>ABCDE1234F</code>) or your <strong>Date of Birth</strong> (<code>DDMMYYYY</code>) or the custom password you specified during statement download.
               </div>
 
               {error && (
@@ -320,7 +331,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter PAN or CAS password"
+                    placeholder="Enter PAN (e.g. ABCDE1234F) or CAS password"
                     autoFocus
                     required
                     className="w-full px-4 py-3 rounded-xl border border-[#bec9c2] focus:border-[#004532] focus:ring-1 focus:ring-[#004532] text-sm text-[#181c1a] outline-hidden bg-[#fbfdfa]"
@@ -564,4 +575,3 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
     </div>
   );
 }
-

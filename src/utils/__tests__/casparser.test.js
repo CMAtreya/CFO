@@ -150,6 +150,87 @@ describe('casParser - extractCASData & Classifications', () => {
     expect(s.gain).toBe(7750);
   });
 
+  test('accurately parses MFCentral Detailed CAS format', () => {
+    const rawMFCentral = `
+    MFCentral Consolidated Account Statement
+    Investor Name: Ananya Sharma
+    PAN: FGHIJ5678K
+    Statement Period: 01-Jan-2026 to 28-Feb-2026
+
+    HDFC Mutual Fund
+    Folio No: 12345678 / 90
+    Scheme Name: HDFC Flexi Cap Fund - Direct Plan - Growth Option
+    ISIN: INF179K01BE2 Registrar: CAMS
+    Closing Unit Balance : 450.325
+    Current NAV : 1,620.4500 (as on 28-Feb-2026)
+    Cost Value : 5,00,000.00
+    Total Valuation : 7,29,729.14
+    `;
+
+    const result = extractCASData(rawMFCentral);
+    expect(result.isValidCAS).toBe(true);
+    expect(result.investorName).toBe('Ananya Sharma');
+    expect(result.pan).toBe('FGHIJ5678K');
+    expect(result.schemes.length).toBe(1);
+
+    const s = result.schemes[0];
+    expect(s.schemeName).toContain('HDFC Flexi Cap Fund');
+    expect(s.fundHouse).toBe('HDFC Mutual Fund');
+    expect(s.folioNo).toBe('12345678/90');
+    expect(s.isin).toBe('INF179K01BE2');
+    expect(s.unitBalance).toBe(450.325);
+    expect(s.costValue).toBe(500000.00);
+    expect(s.marketValue).toBe(729729.14);
+    expect(s.nav).toBe(1620.45);
+  });
+
+  test('accurately parses KFinKart / Karvy CAS format with multiple schemes', () => {
+    const rawKarvy = `
+    KFintech Mutual Fund Consolidated Statement
+    Client Name: Rajesh Kumar
+    PAN: KLMNO9012P
+    Valuation as on: 28-Feb-2026
+
+    Folio No: 987654321 / 0
+    UTI Nifty 50 Index Fund - Direct Plan - Growth
+    ISIN: INF789F01010
+    Registrar: KFintech
+    Balance Units: 540.231
+    NAV as on 28-Feb-2026: 180.2000
+    Cost of Investment (INR): 75,000.00
+    Market Value (INR): 97,349.63
+
+    Folio No: 876543210 / 0
+    Mirae Asset Large Cap Fund - Direct Plan - Growth
+    ISIN: INF769K01010
+    Registrar: KFintech
+    Balance Units: 1,542.890
+    NAV as on 28-Feb-2026: 112.4500
+    Cost of Investment (INR): 1,20,000.00
+    Market Value (INR): 1,73,498.98
+    `;
+
+    const result = extractCASData(rawKarvy);
+    expect(result.isValidCAS).toBe(true);
+    expect(result.investorName).toBe('Rajesh Kumar');
+    expect(result.pan).toBe('KLMNO9012P');
+    expect(result.schemes.length).toBe(2);
+
+    const uti = result.schemes.find(s => s.isin === 'INF789F01010');
+    expect(uti).toBeDefined();
+    expect(uti.schemeName).toContain('UTI Nifty 50 Index Fund');
+    expect(uti.fundHouse).toBe('UTI Mutual Fund');
+    expect(uti.unitBalance).toBe(540.231);
+    expect(uti.costValue).toBe(75000);
+    expect(uti.marketValue).toBe(97349.63);
+
+    const mirae = result.schemes.find(s => s.isin === 'INF769K01010');
+    expect(mirae).toBeDefined();
+    expect(mirae.schemeName).toContain('Mirae Asset Large Cap Fund');
+    expect(mirae.fundHouse).toBe('Mirae Asset Mutual Fund');
+    expect(mirae.unitBalance).toBe(1542.89);
+  });
+
   test('correctly infers AMCs across fund houses', () => {
     expect(inferAMCOrFundHouse('HDFC Top 100 Fund')).toBe('HDFC Mutual Fund');
     expect(inferAMCOrFundHouse('ICICI Prudential Bluechip Fund')).toBe('ICICI Prudential Mutual Fund');
@@ -157,6 +238,8 @@ describe('casParser - extractCASData & Classifications', () => {
     expect(inferAMCOrFundHouse('Kotak Emerging Equity Fund')).toBe('Kotak Mahindra Mutual Fund');
     expect(inferAMCOrFundHouse('PPFAS Flexi Cap Fund')).toBe('PPFAS Mutual Fund');
     expect(inferAMCOrFundHouse('Quant Small Cap Fund')).toBe('Quant Mutual Fund');
+    expect(inferAMCOrFundHouse('Tata Digital India Fund')).toBe('Tata Mutual Fund');
+    expect(inferAMCOrFundHouse('Bandhan Sterling Value Fund')).toBe('Bandhan Mutual Fund');
   });
 
   test('correctly infers categories and fund types', () => {
@@ -166,10 +249,12 @@ describe('casParser - extractCASData & Classifications', () => {
     expect(inferCategoryFromName('HDFC Liquid Fund Direct Plan')).toEqual({ fundType: 'Debt', fundSubType: 'Liquid' });
     expect(inferCategoryFromName('ICICI Prudential Balanced Advantage Fund')).toEqual({ fundType: 'Hybrid', fundSubType: 'Balanced Advantage' });
     expect(inferCategoryFromName('Nippon India Silver ETF')).toEqual({ fundType: 'Commodity', fundSubType: 'Silver ETF / Fund' });
+    expect(inferCategoryFromName('Motilal Oswal Nasdaq 100 FOF')).toEqual({ fundType: 'International', fundSubType: 'International / Global Feeder' });
   });
 
   test('cleans and normalizes folios', () => {
     expect(cleanFolioNumber('Folio No: 12345678/90')).toBe('12345678/90');
+    expect(cleanFolioNumber('Account No: 91029384/0')).toBe('91029384/0');
     expect(cleanFolioNumber('  /9102938472/ ')).toBe('9102938472');
     expect(cleanFolioNumber('')).toBe('N/A');
   });
@@ -182,4 +267,3 @@ describe('casParser - extractCASData & Classifications', () => {
     expect(list).toContain('ABCDE1234F19031990');
   });
 });
-

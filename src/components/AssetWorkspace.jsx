@@ -1058,9 +1058,11 @@ export default function AssetWorkspace({ onNavigateToSection }) {
   ];
 
   const renderTabContent = () => {
-    const tableHeaderClass = "px-6 py-4 font-label-sm text-label-sm text-on-surface-variant";
+    const tableHeaderClass = "px-6 py-4 font-label-sm text-label-sm text-on-surface-variant text-left";
+    const numHeaderClass = "px-6 py-4 font-label-sm text-label-sm text-on-surface-variant text-right";
     const tableRowClass = "hover:bg-surface-container-low transition-colors group cursor-pointer text-xs font-semibold";
     const cellClass = "px-6 py-4 text-left";
+    const numCellClass = "px-6 py-4 text-right font-numeric-data tabular-nums";
 
     switch (activeTab) {
       case 'savings':
@@ -1071,7 +1073,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <th className={tableHeaderClass}>Bank Name</th>
                 <th className={tableHeaderClass}>Account No</th>
                 <th className={tableHeaderClass}>Owner</th>
-                <th className={tableHeaderClass}>Balance</th>
+                <th className={numHeaderClass}>Balance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1089,7 +1091,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         </div>
                       ) : 'N/A'}
                     </td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.balance)}</td>
+                    <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.balance)}</td>
                   </tr>
                 );
               })}
@@ -1108,10 +1110,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Bank Name</th>
                 <th className={tableHeaderClass}>FD Number</th>
-                <th className={tableHeaderClass}>Principal</th>
-                <th className={tableHeaderClass}>Interest Rate</th>
+                <th className={numHeaderClass}>Principal</th>
+                <th className={numHeaderClass}>Interest Rate</th>
                 <th className={tableHeaderClass}>Maturity Date</th>
-                <th className={tableHeaderClass}>Maturity Amount</th>
+                <th className={numHeaderClass}>Maturity Amount</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1119,10 +1121,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <tr key={row.id} onClick={() => navigate('fd')} className={tableRowClass}>
                   <td className={cellClass}>{row.bankName}</td>
                   <td className={cellClass}>{row.fdNo || 'N/A'}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.principal)}</td>
-                  <td className={cellClass}>{row.interestRate}%</td>
+                  <td className={numCellClass}>{formatIndianCurrency(row.principal)}</td>
+                  <td className={numCellClass}>{row.interestRate}%</td>
                   <td className={cellClass}>{row.maturityDate}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.maturityAmt)}</td>
+                  <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.maturityAmt)}</td>
                 </tr>
               ))}
               {filteredData.fd.length === 0 && (
@@ -1140,10 +1142,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Stock Name</th>
                 <th className={tableHeaderClass}>Symbol</th>
-                <th className={tableHeaderClass}>Quantity</th>
-                <th className={tableHeaderClass}>Avg Cost</th>
-                <th className={tableHeaderClass}>CMP</th>
-                <th className={tableHeaderClass}>Current Value</th>
+                <th className={numHeaderClass}>Quantity</th>
+                <th className={numHeaderClass}>Avg Cost</th>
+                <th className={numHeaderClass}>CMP</th>
+                <th className={numHeaderClass}>Current Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1156,10 +1158,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   <tr key={row.id} onClick={() => navigate('stocks')} className={tableRowClass}>
                     <td className={cellClass}>{row.companyName || row.name || row.symbol}</td>
                     <td className={`${cellClass} uppercase font-bold`}>{row.symbol}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{qty.toLocaleString('en-IN')}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(avgCost)}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(cmp, true, 2)}</td>
-                    <td className={`${cellClass} font-numeric-data font-bold`}>{formatIndianCurrency(valueAtMarket)}</td>
+                    <td className={numCellClass}>{qty.toLocaleString('en-IN')}</td>
+                    <td className={numCellClass}>{formatIndianCurrency(avgCost)}</td>
+                    <td className={numCellClass}>{formatIndianCurrency(cmp, true, 2)}</td>
+                    <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(valueAtMarket)}</td>
                   </tr>
                 );
               })}
@@ -1178,9 +1180,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Scheme Name</th>
                 <th className={tableHeaderClass}>Folio No</th>
-                <th className={tableHeaderClass}>Units</th>
-                <th className={tableHeaderClass}>NAV</th>
-                <th className={tableHeaderClass}>Current Value</th>
+                <th className={numHeaderClass}>Units</th>
+                <th className={numHeaderClass}>NAV</th>
+                <th className={numHeaderClass}>Current Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1192,9 +1194,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   <tr key={row.id} onClick={() => navigate('mf')} className={tableRowClass}>
                     <td className={cellClass}>{row.schemeName || row.name}</td>
                     <td className={cellClass}>{row.folioNo || 'N/A'}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{units.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(nav, true, 4)}</td>
-                    <td className={`${cellClass} font-numeric-data font-bold`}>{formatIndianCurrency(valueAtMarket)}</td>
+                    <td className={numCellClass}>{units.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</td>
+                    <td className={numCellClass}>{formatIndianCurrency(nav, true, 4)}</td>
+                    <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(valueAtMarket)}</td>
                   </tr>
                 );
               })}
@@ -1214,8 +1216,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <th className={tableHeaderClass}>Scheme Name</th>
                 <th className={tableHeaderClass}>Category</th>
                 <th className={tableHeaderClass}>Owner</th>
-                <th className={tableHeaderClass}>Current Amount</th>
-                <th className={tableHeaderClass}>Interest Rate</th>
+                <th className={numHeaderClass}>Current Amount</th>
+                <th className={numHeaderClass}>Interest Rate</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1233,8 +1235,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         </div>
                       ) : 'N/A'}
                     </td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.currentAmount)}</td>
-                    <td className={cellClass}>{row.interestRate || 'N/A'}%</td>
+                    <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.currentAmount)}</td>
+                    <td className={numCellClass}>{row.interestRate || 'N/A'}%</td>
                   </tr>
                 );
               })}
@@ -1253,10 +1255,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Bond Name</th>
                 <th className={tableHeaderClass}>Bond Type</th>
-                <th className={tableHeaderClass}>Principal</th>
-                <th className={tableHeaderClass}>Coupon Rate</th>
+                <th className={numHeaderClass}>Principal</th>
+                <th className={numHeaderClass}>Coupon Rate</th>
                 <th className={tableHeaderClass}>Maturity Date</th>
-                <th className={tableHeaderClass}>Current Value</th>
+                <th className={numHeaderClass}>Current Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1264,10 +1266,10 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <tr key={row.id} onClick={() => navigate('bonds')} className={tableRowClass}>
                   <td className={cellClass}>{row.name}</td>
                   <td className={cellClass}>{row.bondType}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.principal)}</td>
-                  <td className={cellClass}>{row.interestRate}%</td>
+                  <td className={numCellClass}>{formatIndianCurrency(row.principal)}</td>
+                  <td className={numCellClass}>{row.interestRate}%</td>
                   <td className={cellClass}>{row.maturityDate}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.valueAtMarket)}</td>
+                  <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.valueAtMarket)}</td>
                 </tr>
               ))}
               {filteredData.bonds.length === 0 && (
@@ -1286,9 +1288,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <th className={tableHeaderClass}>Name</th>
                 <th className={tableHeaderClass}>Category</th>
                 <th className={tableHeaderClass}>Commodity Type</th>
-                <th className={tableHeaderClass}>Weight</th>
-                <th className={tableHeaderClass}>Rate/Gram</th>
-                <th className={tableHeaderClass}>Current Value</th>
+                <th className={numHeaderClass}>Weight</th>
+                <th className={numHeaderClass}>Rate/Gram</th>
+                <th className={numHeaderClass}>Current Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1301,9 +1303,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     <td className={cellClass}>{row.name}</td>
                     <td className={cellClass}>{row.category}</td>
                     <td className={cellClass}>{row.commodityType}</td>
-                    <td className={`${cellClass} font-numeric-data`}>{grams} g</td>
-                    <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(rate)}/g</td>
-                    <td className={`${cellClass} font-numeric-data font-bold`}>{formatIndianCurrency(currentVal)}</td>
+                    <td className={numCellClass}>{grams} g</td>
+                    <td className={numCellClass}>{formatIndianCurrency(rate)}/g</td>
+                    <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(currentVal)}</td>
                   </tr>
                 );
               })}
@@ -1323,9 +1325,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <th className={tableHeaderClass}>Fund Name</th>
                 <th className={tableHeaderClass}>Manager</th>
                 <th className={tableHeaderClass}>Category</th>
-                <th className={tableHeaderClass}>Invested Capital</th>
-                <th className={tableHeaderClass}>Current Value</th>
-                <th className={tableHeaderClass}>XIRR</th>
+                <th className={numHeaderClass}>Invested Capital</th>
+                <th className={numHeaderClass}>Current Value</th>
+                <th className={numHeaderClass}>XIRR</th>
                 <th className={tableHeaderClass}>Status</th>
               </tr>
             </thead>
@@ -1335,9 +1337,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   <td className={cellClass}>{row.name}</td>
                   <td className={cellClass}>{row.manager || row.company || 'N/A'}</td>
                   <td className={cellClass}>{row.investmentType}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.investedAmount)}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.currentAmount)}</td>
-                  <td className={cellClass}>{row.xirr}%</td>
+                  <td className={numCellClass}>{formatIndianCurrency(row.investedAmount)}</td>
+                  <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.currentAmount)}</td>
+                  <td className={numCellClass}>{row.xirr}%</td>
                   <td className={cellClass}>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                       row.status === 'ACTIVE' 
@@ -1364,8 +1366,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Property Name</th>
                 <th className={tableHeaderClass}>Type</th>
-                <th className={tableHeaderClass}>Market Value</th>
-                <th className={tableHeaderClass}>Outstanding Loan</th>
+                <th className={numHeaderClass}>Market Value</th>
+                <th className={numHeaderClass}>Outstanding Loan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1373,8 +1375,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <tr key={row.id} onClick={() => navigate('property')} className={tableRowClass}>
                   <td className={cellClass}>{row.propertyName}</td>
                   <td className={cellClass}>{row.propertyType}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.marketValue)}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{row.outstandingLoan ? formatIndianCurrency(row.outstandingLoan) : 'None'}</td>
+                  <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.marketValue)}</td>
+                  <td className={numCellClass}>{row.outstandingLoan ? formatIndianCurrency(row.outstandingLoan) : 'None'}</td>
                 </tr>
               ))}
               {filteredData.property.length === 0 && (
@@ -1392,9 +1394,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Lender</th>
                 <th className={tableHeaderClass}>Loan Type</th>
-                <th className={tableHeaderClass}>Outstanding</th>
-                <th className={tableHeaderClass}>EMI</th>
-                <th className={tableHeaderClass}>Interest Rate</th>
+                <th className={numHeaderClass}>Outstanding</th>
+                <th className={numHeaderClass}>EMI</th>
+                <th className={numHeaderClass}>Interest Rate</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/20">
@@ -1402,9 +1404,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <tr key={row.id} onClick={() => navigate('loans')} className={tableRowClass}>
                   <td className={cellClass}>{row.lender}</td>
                   <td className={cellClass}>{row.loanType}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.outstanding)}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.emi)}</td>
-                  <td className={cellClass}>{row.interestRate}%</td>
+                  <td className={`${numCellClass} font-bold text-[#ba1a1a]`}>{formatIndianCurrency(row.outstanding)}</td>
+                  <td className={numCellClass}>{formatIndianCurrency(row.emi)}</td>
+                  <td className={numCellClass}>{row.interestRate}%</td>
                 </tr>
               ))}
               {filteredData.loans.length === 0 && (
@@ -1422,8 +1424,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <tr className="bg-surface-container-low border-b border-outline-variant/30">
                 <th className={tableHeaderClass}>Insurer</th>
                 <th className={tableHeaderClass}>Plan Name</th>
-                <th className={tableHeaderClass}>Premium</th>
-                <th className={tableHeaderClass}>Sum Assured</th>
+                <th className={numHeaderClass}>Premium</th>
+                <th className={numHeaderClass}>Sum Assured</th>
                 <th className={tableHeaderClass}>Premium Freq</th>
               </tr>
             </thead>
@@ -1432,8 +1434,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <tr key={row.id} onClick={() => navigate('insurance')} className={tableRowClass}>
                   <td className={cellClass}>{row.insurer}</td>
                   <td className={cellClass}>{row.planName}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.premium)}</td>
-                  <td className={`${cellClass} font-numeric-data`}>{formatIndianCurrency(row.sumAssured)}</td>
+                  <td className={numCellClass}>{formatIndianCurrency(row.premium)}</td>
+                  <td className={`${numCellClass} font-bold text-[#002d1f]`}>{formatIndianCurrency(row.sumAssured)}</td>
                   <td className={`${cellClass} capitalize`}>{row.premiumFreq}</td>
                 </tr>
               ))}
@@ -1565,37 +1567,66 @@ export default function AssetWorkspace({ onNavigateToSection }) {
           <div className="lg:col-span-8 space-y-6">
             
             {/* KPI Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               
               {/* Total Assets Card */}
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
-                <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Assets</p>
-                <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">{formatIndianCurrency(aggregates.totalAssets)}</h3>
-                <p className="text-[#404944] text-[10px] mt-2">{aggregates.categoryCount} Categories</p>
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between overflow-hidden min-w-0 min-h-[128px]">
+                <div>
+                  <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Assets</p>
+                  <h3 className="text-xl sm:text-2xl font-black text-[#191c1a] tracking-tight font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.totalAssets)}>
+                    {formatIndianCurrency(aggregates.totalAssets)}
+                  </h3>
+                </div>
+                <p className="text-[#404944] text-[10px] mt-2 font-medium flex items-center gap-1">
+                  <span className="font-bold font-numeric-data tabular-nums">{aggregates.categoryCount}</span>
+                  <span>Categories Active</span>
+                </p>
               </div>
 
               {/* Net Worth Card */}
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
-                <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Net Worth</p>
-                <h3 className="text-2xl font-black text-[#002d1f] tracking-tight">{formatIndianCurrency(aggregates.netWorth)}</h3>
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between overflow-hidden min-w-0 min-h-[128px]">
+                <div>
+                  <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Net Worth</p>
+                  <h3 className="text-xl sm:text-2xl font-black text-[#002d1f] tracking-tight font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.netWorth)}>
+                    {formatIndianCurrency(aggregates.netWorth)}
+                  </h3>
+                </div>
+                <p className="text-[#004532] text-[10px] mt-2 font-medium">Assets minus Liabilities</p>
               </div>
 
               {/* Liabilities Card */}
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
-                <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Liabilities</p>
-                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">{formatIndianCurrency(aggregates.liabilities)}</h3>
-                <p className="text-[#404944] text-[10px] mt-2">LTV Ratio: {aggregates.ltvRatio.toFixed(1)}%</p>
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300 flex flex-col justify-between overflow-hidden min-w-0 min-h-[128px]">
+                <div>
+                  <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Liabilities</p>
+                  <h3 className="text-xl sm:text-2xl font-black text-[#ba1a1a] tracking-tight font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.liabilities)}>
+                    {formatIndianCurrency(aggregates.liabilities)}
+                  </h3>
+                </div>
+                <p className="text-[#ba1a1a] text-[10px] mt-2 font-medium flex items-center gap-1">
+                  <span>LTV Ratio:</span>
+                  <span className="font-bold font-numeric-data tabular-nums">{aggregates.ltvRatio.toFixed(1)}%</span>
+                </p>
               </div>
 
               {/* Liquid Cash Card */}
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#725c00]/30 transition-all duration-300">
-                <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Liquid Cash</p>
-                <h3 className="text-2xl font-black text-[#725c00] tracking-tight">{formatIndianCurrency(aggregates.liquidCash)}</h3>
-                <div className="mt-3 h-1 w-full bg-[#edeeeb] rounded-full overflow-hidden">
-                  <div 
-                    className="h-full bg-[#e2c466] rounded-full transition-all duration-500" 
-                    style={{ width: `${liquidFillPercent}%` }}
-                  />
+              <div className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#725c00]/30 transition-all duration-300 flex flex-col justify-between overflow-hidden min-w-0 min-h-[128px]">
+                <div>
+                  <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Liquid Cash</p>
+                  <h3 className="text-xl sm:text-2xl font-black text-[#725c00] tracking-tight font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.liquidCash)}>
+                    {formatIndianCurrency(aggregates.liquidCash)}
+                  </h3>
+                </div>
+                <div className="mt-2 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-[#725c00] font-medium">
+                    <span>Ratio</span>
+                    <span className="font-bold font-numeric-data tabular-nums">{liquidFillPercent.toFixed(1)}%</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-[#edeeeb] rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-[#e2c466] rounded-full transition-all duration-500" 
+                      style={{ width: `${liquidFillPercent}%` }}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1608,7 +1639,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   <span className="material-symbols-outlined text-[#002d1f]">water_drop</span>
                   Liquid Assets
                 </h2>
-                <span className="text-[#002d1f] font-bold text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full">
+                <span className="text-[#002d1f] font-bold text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full font-numeric-data tabular-nums">
                   Total: {formatIndianCurrency(aggregates.liquidTotal)}
                 </span>
               </div>
@@ -1619,14 +1650,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Savings */}
                 <button
                   onClick={() => navigate('savings')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     account_balance
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Savings</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">Savings</h4>
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.savingsTotal)}>
                       {formatIndianCurrency(aggregates.savingsTotal)}
                     </p>
                   </div>
@@ -1635,14 +1666,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Fixed Deposits */}
                 <button
                   onClick={() => navigate('fd')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     timer
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Fixed Deposits</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">Fixed Deposits</h4>
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.fdTotal)}>
                       {formatIndianCurrency(aggregates.fdTotal)}
                     </p>
                   </div>
@@ -1651,16 +1682,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Stocks */}
                 <button
                   onClick={() => navigate('stocks')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     show_chart
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">
                       Stocks
                     </h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.stocksTotal)}>
                       {formatIndianCurrency(aggregates.stocksTotal)}
                     </p>
                   </div>
@@ -1669,16 +1700,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Mutual Funds */}
                 <button
                   onClick={() => navigate('mf')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     pie_chart
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">
                       Mutual Funds
                     </h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.mfTotal)}>
                       {formatIndianCurrency(aggregates.mfTotal)}
                     </p>
                   </div>
@@ -1687,14 +1718,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Retirals */}
                 <button
                   onClick={() => navigate('retirals')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     elderly
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Retirals</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">Retirals</h4>
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.retiralsTotal)}>
                       {formatIndianCurrency(aggregates.retiralsTotal)}
                     </p>
                   </div>
@@ -1703,14 +1734,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Bonds */}
                 <button
                   onClick={() => navigate('bonds')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     confirmation_number
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">Bonds</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">Bonds</h4>
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.bondsTotal)}>
                       {formatIndianCurrency(aggregates.bondsTotal)}
                     </p>
                   </div>
@@ -1719,16 +1750,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* Commodities */}
                 <button
                   onClick={() => navigate('commodities')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     table_bar
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">
                       Commodities
                     </h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.commoditiesTotal)}>
                       {formatIndianCurrency(aggregates.commoditiesTotal)}
                     </p>
                   </div>
@@ -1737,14 +1768,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 {/* PMS / Others */}
                 <button
                   onClick={() => navigate('pms')}
-                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer"
+                  className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow premium-shadow-hover hover:border-[#002d1f] active:scale-95 transition-all text-left group flex flex-col justify-between h-32 cursor-pointer overflow-hidden min-w-0"
                 >
-                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                     more_horiz
                   </span>
-                  <div>
-                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors">PMS / Others</h4>
-                    <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                  <div className="w-full min-w-0">
+                    <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate">PMS / Others</h4>
+                    <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(aggregates.pmsTotal)}>
                       {formatIndianCurrency(aggregates.pmsTotal)}
                     </p>
                   </div>
@@ -1755,14 +1786,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   <div
                     key={asset.id}
                     onClick={() => onNavigateToSection ? onNavigateToSection(`custom_asset_${asset.id}`) : setSelectedCustomAsset(asset)}
-                    className="bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-4 premium-shadow premium-shadow-hover active:scale-[0.98] transition-all text-left flex flex-col justify-between h-32 cursor-pointer group relative overflow-hidden"
+                    className="bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-4 premium-shadow premium-shadow-hover active:scale-[0.98] transition-all text-left flex flex-col justify-between h-32 cursor-pointer group relative overflow-hidden min-w-0"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-2 rounded-lg group-hover:bg-[#b3efd4]/60 transition-colors w-9 h-9 flex items-center justify-center">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-2 rounded-lg group-hover:bg-[#b3efd4]/60 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                         {asset.icon || 'category'}
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full truncate max-w-[80px]">
                           {asset.assetType?.split(' ')[0] || 'Custom'}
                         </span>
                         <button
@@ -1778,11 +1809,11 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         </button>
                       </div>
                     </div>
-                    <div>
+                    <div className="w-full min-w-0">
                       <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate" title={asset.name}>
                         {asset.name}
                       </h4>
-                      <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                      <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(asset.currentValue)}>
                         {formatIndianCurrency(asset.currentValue)}
                       </p>
                     </div>
@@ -1808,7 +1839,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   <span className="material-symbols-outlined text-[#002d1f]">location_city</span>
                   Non-Liquid Assets
                 </h2>
-                <span className="text-[#002d1f] font-bold text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full">
+                <span className="text-[#002d1f] font-bold text-xs px-3 py-1 bg-[#b3efd4]/30 rounded-full font-numeric-data tabular-nums">
                   Total: {formatIndianCurrency(aggregates.nonLiquidTotal)}
                 </span>
               </div>
@@ -1816,11 +1847,11 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               {/* Property Card */}
               <div 
                 onClick={() => navigate('property')}
-                className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow hover:border-[#002d1f] hover:shadow-md cursor-pointer active:scale-[0.99] transition-all duration-300 group"
+                className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow hover:border-[#002d1f] hover:shadow-md cursor-pointer active:scale-[0.99] transition-all duration-300 group overflow-hidden"
               >
                 <div className="flex items-center justify-between mb-6">
                   <div className="flex items-center gap-3">
-                    <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[#002d1f] bg-[#b3efd4]/20 p-2 rounded-lg group-hover:bg-[#b3efd4]/40 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                       home
                     </span>
                     <h3 className="font-bold text-lg text-[#191c1a] group-hover:text-[#002d1f] transition-colors">Property Assets</h3>
@@ -1834,15 +1865,17 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   {filteredData.property.map((prop) => (
                     <div
                       key={prop.id}
-                      className="flex items-center justify-between p-3 hover:bg-[#f2f4f1] rounded-lg transition-colors text-sm"
+                      className="flex items-center justify-between gap-4 p-3 hover:bg-[#f2f4f1] rounded-lg transition-colors text-sm overflow-hidden"
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-[#404944]">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="material-symbols-outlined text-[#404944] shrink-0">
                           {prop.propertyName?.includes('Cabin') ? 'bungalow' : 'apartment'}
                         </span>
-                        <span className="text-[#191c1a] font-medium">{prop.propertyName}</span>
+                        <span className="text-[#191c1a] font-medium truncate">{prop.propertyName}</span>
                       </div>
-                      <span className="font-bold text-[#191c1a] font-numeric-data">{formatIndianCurrency(prop.marketValue)}</span>
+                      <span className="font-bold text-[#191c1a] font-numeric-data tabular-nums shrink-0 text-right min-w-[100px]">
+                        {formatIndianCurrency(prop.marketValue)}
+                      </span>
                     </div>
                   ))}
                   
@@ -1861,14 +1894,14 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     <div
                       key={asset.id}
                       onClick={() => onNavigateToSection ? onNavigateToSection(`custom_asset_${asset.id}`) : setSelectedCustomAsset(asset)}
-                      className="bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-4 premium-shadow hover:shadow-md active:scale-[0.98] transition-all text-left flex flex-col justify-between h-36 cursor-pointer group relative overflow-hidden"
+                      className="bg-white border border-[#004532]/30 hover:border-[#002d1f] rounded-xl p-4 premium-shadow hover:shadow-md active:scale-[0.98] transition-all text-left flex flex-col justify-between h-36 cursor-pointer group relative overflow-hidden min-w-0"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-2 rounded-lg group-hover:bg-[#b3efd4]/60 transition-colors w-9 h-9 flex items-center justify-center">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="material-symbols-outlined text-[#004532] bg-[#b3efd4]/30 p-2 rounded-lg group-hover:bg-[#b3efd4]/60 transition-colors w-9 h-9 flex items-center justify-center shrink-0">
                           {asset.icon || 'domain'}
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#004532] bg-[#eef8f2] border border-[#004532]/20 px-2 py-0.5 rounded-full truncate max-w-[90px]">
                             {asset.assetType?.split(' ')[0] || 'Real Asset'}
                           </span>
                           <button
@@ -1884,11 +1917,11 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                           </button>
                         </div>
                       </div>
-                      <div>
+                      <div className="w-full min-w-0">
                         <h4 className="text-xs font-semibold text-[#404944] group-hover:text-[#002d1f] transition-colors truncate" title={asset.name}>
                           {asset.name}
                         </h4>
-                        <p className="text-base font-bold text-[#191c1a] mt-1 font-numeric-data">
+                        <p className="text-sm sm:text-base font-bold text-[#191c1a] mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(asset.currentValue)}>
                           {formatIndianCurrency(asset.currentValue)}
                         </p>
                       </div>
@@ -1938,15 +1971,15 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                       <div 
                         className={`absolute -left-[10px] top-0 w-4 h-4 rounded-full border-4 border-white group-hover:scale-125 transition-transform ${item.bulletColor}`} 
                       />
-                      <p className={`text-[10px] uppercase tracking-wider font-extrabold mb-1 ${item.labelColor}`}>
+                      <p className={`text-[10px] uppercase tracking-wider font-extrabold mb-1 font-numeric-data tabular-nums ${item.labelColor}`}>
                         {item.dateText}
                       </p>
-                      <h4 className="font-bold text-[#191c1a] text-sm">{item.title}</h4>
-                      <p className="text-xs text-[#404944] mt-1">{item.amountText}</p>
+                      <h4 className="font-bold text-[#191c1a] text-sm truncate">{item.title}</h4>
+                      <p className="text-xs text-[#404944] mt-1 font-numeric-data tabular-nums font-semibold">{item.amountText}</p>
                       
                       {item.type === 'loan' ? (
                         <div className="mt-3 flex">
-                          <span className="bg-[#f2f4f1] text-[#404944] px-3 py-1 rounded-full text-[10px] font-bold flex items-center gap-1.5 border border-[#bfc9c2]/50">
+                          <span className="bg-[#f2f4f1] text-[#404944] px-3 py-1 rounded-full text-[10px] font-bold flex items-center gap-1.5 border border-[#bfc9c2]/50 font-numeric-data tabular-nums">
                             <span className="material-symbols-outlined text-[14px] text-[#002d1f]">check_circle</span>
                             Auto-pay Scheduled
                           </span>
@@ -2032,16 +2065,21 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         key={segment.id} 
                         onMouseEnter={() => setHoveredRiskSegment(segment.id)}
                         onMouseLeave={() => setHoveredRiskSegment(null)}
-                        className={`flex items-center gap-1.5 p-1.5 rounded-lg cursor-pointer transition-all ${
-                          isHovered ? 'bg-[#f1f4f0] font-bold ring-1 ring-[#002d1f]' : 'hover:bg-[#f8faf6]'
+                        className={`flex items-center justify-between gap-1.5 p-2 rounded-lg cursor-pointer transition-all min-w-0 ${
+                          isHovered ? 'bg-[#f1f4f0] font-bold ring-1 ring-[#002d1f]' : 'bg-[#f8faf6]/80 hover:bg-[#f1f4f0]'
                         }`}
                       >
-                        <span 
-                          className="w-2.5 h-2.5 rounded-full shrink-0" 
-                          style={{ backgroundColor: segment.color }}
-                        />
-                        <span className="truncate text-[11px] font-semibold text-[#191c1a]">
-                          {segment.label} <span className="text-[#404944] font-bold">({segment.pct}%)</span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span 
+                            className="w-2.5 h-2.5 rounded-full shrink-0" 
+                            style={{ backgroundColor: segment.color }}
+                          />
+                          <span className="truncate text-[11px] font-semibold text-[#191c1a]">
+                            {segment.label}
+                          </span>
+                        </div>
+                        <span className="text-[#404944] font-bold tabular-nums font-numeric-data text-[11px] shrink-0">
+                          {segment.pct}%
                         </span>
                       </div>
                     );
@@ -2056,18 +2094,18 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                       if (!seg) return null;
                       return (
                         <>
-                          <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-1.5">
-                            <div>
-                              <span className="font-extrabold text-[#b3efd4] uppercase text-[11px]">{seg.label} ({seg.pct}%)</span>
-                              <p className="text-[9px] text-gray-300 font-medium m-0">{seg.subtitle}</p>
+                          <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-1.5 gap-2">
+                            <div className="min-w-0">
+                              <span className="font-extrabold text-[#b3efd4] uppercase text-[11px] truncate block">{seg.label} ({seg.pct}%)</span>
+                              <p className="text-[9px] text-gray-300 font-medium m-0 truncate">{seg.subtitle}</p>
                             </div>
-                            <span className="font-black text-[#b3efd4] text-xs">{formatIndianCurrency(seg.val)}</span>
+                            <span className="font-black text-[#b3efd4] text-xs font-numeric-data tabular-nums shrink-0 text-right min-w-[90px]">{formatIndianCurrency(seg.val)}</span>
                           </div>
-                          <div className="space-y-1 pt-1">
+                          <div className="space-y-1.5 pt-1">
                             {seg.assets.map(asset => (
-                              <div key={asset.name} className="flex justify-between items-center text-[10px]">
-                                <span className="text-gray-300 font-medium">{asset.name}</span>
-                                <span className="font-bold text-white">{formatIndianCurrency(asset.val)}</span>
+                              <div key={asset.name} className="flex justify-between items-center gap-2 text-[10px]">
+                                <span className="text-gray-300 font-medium truncate">{asset.name}</span>
+                                <span className="font-bold text-white font-numeric-data tabular-nums shrink-0 text-right min-w-[90px]">{formatIndianCurrency(asset.val)}</span>
                               </div>
                             ))}
                           </div>
@@ -2085,6 +2123,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
             </div>
           </aside>
+
+
 
         </div>
 
@@ -2443,31 +2483,31 @@ export default function AssetWorkspace({ onNavigateToSection }) {
             </div>
 
             {/* Financial Summary Metric Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 p-4 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl">
-              <div>
-                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Current Valuation</span>
-                <p className="text-xl font-black text-[#002d1f] m-0 mt-1 font-numeric-data">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 p-4 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl overflow-hidden">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block truncate">Current Valuation</span>
+                <p className="text-lg sm:text-xl font-black text-[#002d1f] m-0 mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(selectedCustomAsset.currentValue)}>
                   {formatIndianCurrency(selectedCustomAsset.currentValue)}
                 </p>
               </div>
 
-              <div>
-                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Invested Capital</span>
-                <p className="text-lg font-bold text-[#191c1a] m-0 mt-1 font-numeric-data">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block truncate">Invested Capital</span>
+                <p className="text-base sm:text-lg font-bold text-[#191c1a] m-0 mt-1 font-numeric-data tabular-nums truncate" title={formatIndianCurrency(selectedCustomAsset.investedValue)}>
                   {formatIndianCurrency(selectedCustomAsset.investedValue)}
                 </p>
               </div>
 
-              <div>
-                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Unrealized Gain / ROI</span>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block truncate">Unrealized Gain / ROI</span>
                 {(() => {
                   const gain = Number(selectedCustomAsset.currentValue || 0) - Number(selectedCustomAsset.investedValue || 0);
                   const roi = selectedCustomAsset.investedValue > 0 ? ((gain / selectedCustomAsset.investedValue) * 100).toFixed(1) : 0;
                   const isPositive = gain >= 0;
                   return (
-                    <p className={`text-base font-extrabold m-0 mt-1 flex items-center gap-1 ${isPositive ? 'text-[#1b6b51]' : 'text-rose-600'}`}>
-                      <span>{isPositive ? '+' : ''}{formatIndianCurrency(gain)}</span>
-                      <span className="text-xs opacity-90">({isPositive ? '+' : ''}{roi}%)</span>
+                    <p className={`text-sm sm:text-base font-extrabold m-0 mt-1 flex items-center gap-1 font-numeric-data tabular-nums truncate ${isPositive ? 'text-[#1b6b51]' : 'text-rose-600'}`} title={`${isPositive ? '+' : ''}${formatIndianCurrency(gain)} (${isPositive ? '+' : ''}${roi}%)`}>
+                      <span className="truncate">{isPositive ? '+' : ''}{formatIndianCurrency(gain)}</span>
+                      <span className="text-xs opacity-90 shrink-0">({isPositive ? '+' : ''}{roi}%)</span>
                     </p>
                   );
                 })()}
@@ -2505,20 +2545,20 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold">
-                      <th className="p-2.5">Asset / Holding Item</th>
-                      <th className="p-2.5">Quantity / Units</th>
-                      <th className="p-2.5">Buy Price (₹)</th>
-                      <th className="p-2.5">Current Value (₹)</th>
+                      <th className="p-2.5 text-left">Asset / Holding Item</th>
+                      <th className="p-2.5 text-right">Quantity / Units</th>
+                      <th className="p-2.5 text-right">Buy Price (₹)</th>
+                      <th className="p-2.5 text-right">Current Value (₹)</th>
                       <th className="p-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#e1e3e0]/60">
                     {(selectedCustomAsset.items || []).map(item => (
                       <tr key={item.id} className="hover:bg-[#f8faf6]/80 transition-colors">
-                        <td className="p-2.5 font-bold text-[#191c1a]">{item.name}</td>
-                        <td className="p-2.5 text-[#404944]">{item.qty || '—'}</td>
-                        <td className="p-2.5 font-numeric-data">{formatIndianCurrency(item.buyPrice)}</td>
-                        <td className="p-2.5 font-bold font-numeric-data text-[#002d1f]">{formatIndianCurrency(item.currentValue)}</td>
+                        <td className="p-2.5 font-bold text-[#191c1a] text-left">{item.name}</td>
+                        <td className="p-2.5 text-[#404944] text-right font-numeric-data tabular-nums">{item.qty || '—'}</td>
+                        <td className="p-2.5 font-numeric-data tabular-nums text-right">{formatIndianCurrency(item.buyPrice)}</td>
+                        <td className="p-2.5 font-bold font-numeric-data tabular-nums text-[#002d1f] text-right">{formatIndianCurrency(item.currentValue)}</td>
                         <td className="p-2.5 text-right">
                           <button
                             type="button"

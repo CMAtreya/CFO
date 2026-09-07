@@ -44,6 +44,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
   const [generatingTaxPdf, setGeneratingTaxPdf] = useState(false);
   const [selectedTaxFY, setSelectedTaxFY] = useState(getCurrentFinancialYear());
   const [selectedTaxOwner, setSelectedTaxOwner] = useState('ALL');
+  const [taxViewMode, setTaxViewMode] = useState('STATUTORY'); // 'STATUTORY' (Realized FY Sales) vs 'PROJECTED' (Full Portfolio)
   const [taxPreview, setTaxPreview] = useState(null);
 
   useEffect(() => {
@@ -1094,7 +1095,9 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                   </span>
                 </div>
                 <p className="text-xs text-[#404944] m-0 mt-1.5 font-medium leading-relaxed max-w-xl">
-                  Aggregates capital gains, interest, rental income, and Chapter VI-A deductions per post-July 2024 Budget rules.
+                  {taxViewMode === 'STATUTORY'
+                    ? `Statutory FY Filing: Taxes apply strictly to realized trades sold in FY ${selectedTaxFY} and interest earned (FD/Savings principal is 100% exempt).`
+                    : `Projected Planning: Showing notional tax liability if all active holdings in the portfolio were liquidated today.`}
                 </p>
               </div>
             </div>
@@ -1102,6 +1105,34 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
             {/* Right Controls Toolbar */}
             <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap shrink-0">
               
+              {/* Statutory vs Projected Mode Toggle */}
+              <div className="inline-flex items-center bg-[#ecefeb] p-1 rounded-xl border border-[#bec9c2]/60">
+                <button
+                  type="button"
+                  onClick={() => setTaxViewMode('STATUTORY')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
+                    taxViewMode === 'STATUTORY'
+                      ? 'bg-[#002d1f] text-white shadow-xs'
+                      : 'bg-transparent text-[#404944] hover:text-[#002d1f]'
+                  }`}
+                  title="Actual tax payable for FY filing (trades sold in FY only)"
+                >
+                  Statutory FY Filing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTaxViewMode('PROJECTED')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
+                    taxViewMode === 'PROJECTED'
+                      ? 'bg-[#002d1f] text-white shadow-xs'
+                      : 'bg-transparent text-[#404944] hover:text-[#002d1f]'
+                  }`}
+                  title="Projected tax liability if all current holdings were sold today"
+                >
+                  Projected Portfolio
+                </button>
+              </div>
+
               {/* Financial Year Selector */}
               <div className="inline-flex items-center gap-2.5 bg-white border border-[#bec9c2] hover:border-[#002d1f]/50 h-11 px-3.5 rounded-xl text-xs shadow-2xs transition-all">
                 <span className="material-symbols-outlined text-[18px] text-[#004532] shrink-0">calendar_today</span>
@@ -1159,36 +1190,52 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
           {/* Quick Metrics Strip */}
           {taxPreview && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5">
+              {/* Card 1: Equity STCG */}
               <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
                 <div>
-                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Equity STCG (@20%)</p>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">
+                    {taxViewMode === 'STATUTORY' ? 'Realized STCG (@20%)' : 'Unrealized STCG (@20%)'}
+                  </p>
                   <h4 className="text-base font-black text-[#191c1a] m-0 mt-1 tracking-tight">
-                    {formatINR(taxPreview.summaryTotals?.stcgEquity || 0)}
+                    {formatINR(taxViewMode === 'STATUTORY' ? (taxPreview.realizedSummary?.stcgNet || 0) : (taxPreview.unrealizedSummary?.stcgNet || 0))}
                   </h4>
                 </div>
-                <span className="text-[9px] text-[#404944] font-semibold mt-1">Section 111A</span>
+                <span className="text-[9px] text-[#404944] font-semibold mt-1">
+                  {taxViewMode === 'STATUTORY' ? 'Sales in FY u/s 111A' : 'Active <12m Holdings'}
+                </span>
               </div>
 
+              {/* Card 2: Equity LTCG */}
               <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
                 <div>
-                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Equity LTCG (@12.5%)</p>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">
+                    {taxViewMode === 'STATUTORY' ? 'Realized LTCG (@12.5%)' : 'Unrealized LTCG (@12.5%)'}
+                  </p>
                   <h4 className="text-base font-black text-[#191c1a] m-0 mt-1 tracking-tight">
-                    {formatINR(taxPreview.summaryTotals?.ltcgEquity || 0)}
+                    {formatINR(taxViewMode === 'STATUTORY' ? (taxPreview.realizedSummary?.ltcgNet || 0) : (taxPreview.unrealizedSummary?.ltcgNet || 0))}
                   </h4>
                 </div>
-                <span className="text-[9px] text-[#004532] font-semibold mt-1">Exempt up to ₹1.25L</span>
+                <span className="text-[9px] text-[#004532] font-semibold mt-1">
+                  {taxViewMode === 'STATUTORY' ? 'Exempt up to ₹1.25L u/s 112A' : 'Active ≥12m Holdings'}
+                </span>
               </div>
 
+              {/* Card 3: Debt Fund Gains or Total Unrealized Gains */}
               <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
                 <div>
-                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Debt Fund Gains</p>
+                  <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">
+                    {taxViewMode === 'STATUTORY' ? 'Debt Fund Gains' : 'Total Unrealized Gains'}
+                  </p>
                   <h4 className="text-base font-black text-[#725c00] m-0 mt-1 tracking-tight">
-                    {formatINR(taxPreview.summaryTotals?.debtGainsTotal || 0)}
+                    {formatINR(taxViewMode === 'STATUTORY' ? (taxPreview.realizedSummary?.debtGains || 0) : (taxPreview.unrealizedSummary?.totalUnrealizedGains || 0))}
                   </h4>
                 </div>
-                <span className="text-[9px] text-[#725c00] font-semibold mt-1">Taxed at Slab Rate</span>
+                <span className="text-[9px] text-[#725c00] font-semibold mt-1">
+                  {taxViewMode === 'STATUTORY' ? 'Taxed at Slab u/s 50AA' : 'Across Active Portfolio'}
+                </span>
               </div>
 
+              {/* Card 4: Interest Income */}
               <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
                 <div>
                   <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Interest Income</p>
@@ -1196,9 +1243,10 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                     {formatINR(taxPreview.summaryTotals?.interestTotal || 0)}
                   </h4>
                 </div>
-                <span className="text-[9px] text-[#404944] font-semibold mt-1">FD, Savings, Bonds</span>
+                <span className="text-[9px] text-[#404944] font-semibold mt-1">Interest Only (Principal Exempt)</span>
               </div>
 
+              {/* Card 5: Eligible Deductions */}
               <div className="bg-white/90 border border-[#e1e3e0] hover:border-[#002d1f]/30 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
                 <div>
                   <p className="text-[10px] font-bold text-[#404944] uppercase tracking-wider m-0">Eligible Deductions</p>
@@ -1209,14 +1257,19 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                 <span className="text-[9px] text-[#404944] font-semibold mt-1">80C, 80D, 80E, 24b</span>
               </div>
 
+              {/* Card 6: Tax Liability */}
               <div className="bg-rose-50/90 border border-rose-200 hover:border-rose-300 rounded-xl p-3.5 shadow-2xs transition-all flex flex-col justify-between">
                 <div>
-                  <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider m-0">Est. Tax Liability</p>
+                  <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider m-0">
+                    {taxViewMode === 'STATUTORY' ? 'Statutory FY Tax' : 'Projected Total Tax'}
+                  </p>
                   <h4 className="text-base font-black text-rose-700 m-0 mt-1 tracking-tight">
-                    {formatINR(taxPreview.summaryTotals?.totalTaxLiability || 0)}
+                    {formatINR(taxViewMode === 'STATUTORY' ? (taxPreview.realizedTaxLiability?.totalTaxLiability || 0) : (taxPreview.projectedTaxLiability?.totalTaxLiability || 0))}
                   </h4>
                 </div>
-                <span className="text-[9px] text-rose-600 font-semibold mt-1">Incl. 4% Cess</span>
+                <span className="text-[9px] text-rose-600 font-semibold mt-1">
+                  {taxViewMode === 'STATUTORY' ? 'Actual Tax for FY Filing' : 'If Portfolio Liquidated'}
+                </span>
               </div>
             </div>
           )}

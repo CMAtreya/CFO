@@ -280,11 +280,13 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
     if (val === undefined || val === null || val === '') return '—';
     switch (field.type) {
       case 'currency':
-        return <span className="font-bold font-numeric-data text-[#002d1f]">{formatIndianCurrency(val)}</span>;
+        return <span className="font-bold font-numeric-data tabular-nums text-[#002d1f]">{formatIndianCurrency(val)}</span>;
       case 'percentage':
-        return <span className="font-bold font-numeric-data text-[#1b6b51]">{val}%</span>;
+        return <span className="font-bold font-numeric-data tabular-nums text-[#1b6b51]">{val}%</span>;
+      case 'number':
+        return <span className="font-bold font-numeric-data tabular-nums text-[#191c1a]">{Number(val).toLocaleString('en-IN')}</span>;
       case 'date':
-        return <span>{String(val)}</span>;
+        return <span className="font-numeric-data tabular-nums text-[#404944]">{String(val)}</span>;
       case 'owner':
         return <span className="font-semibold">{ownerName(owners, val || holding?.owner)}</span>;
       default:
@@ -379,43 +381,51 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
       {/* 3. KPI Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {/* Total Current Value */}
-        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs">
-          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Current Value</p>
-          <h3 className="text-2xl font-black text-[#002d1f] font-numeric-data tracking-tight m-0">
-            {formatIndianCurrency(totalCurrentValue)}
-          </h3>
-          <span className="text-[11px] text-[#1b6b51] font-bold mt-1 inline-block">Real-time Valuation</span>
+        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs overflow-hidden min-w-0 flex flex-col justify-between min-h-[128px]">
+          <div>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Current Value</p>
+            <h3 className="text-xl sm:text-2xl font-black text-[#002d1f] font-numeric-data tabular-nums tracking-tight m-0 truncate" title={formatIndianCurrency(totalCurrentValue)}>
+              {formatIndianCurrency(totalCurrentValue)}
+            </h3>
+          </div>
+          <span className="text-[11px] text-[#1b6b51] font-bold mt-2 inline-block">Real-time Valuation</span>
         </div>
 
         {/* Total Invested */}
-        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs">
-          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested / Cost</p>
-          <h3 className="text-2xl font-black text-[#191c1a] font-numeric-data tracking-tight m-0">
-            {formatIndianCurrency(totalInvested)}
-          </h3>
-          <span className="text-[11px] text-[#404944] font-medium mt-1 inline-block">Acquisition Basis</span>
+        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs overflow-hidden min-w-0 flex flex-col justify-between min-h-[128px]">
+          <div>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested / Cost</p>
+            <h3 className="text-xl sm:text-2xl font-black text-[#191c1a] font-numeric-data tabular-nums tracking-tight m-0 truncate" title={formatIndianCurrency(totalInvested)}>
+              {formatIndianCurrency(totalInvested)}
+            </h3>
+          </div>
+          <span className="text-[11px] text-[#404944] font-medium mt-2 inline-block">Acquisition Basis</span>
         </div>
 
         {/* Gain / Loss */}
-        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs">
-          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Unrealized Gain / ROI</p>
-          <h3 className={`text-2xl font-black font-numeric-data tracking-tight m-0 flex items-center gap-1.5 ${
-            gain >= 0 ? 'text-[#1b6b51]' : 'text-rose-600'
-          }`}>
-            <span>{gain >= 0 ? '+' : ''}{formatIndianCurrency(gain)}</span>
-          </h3>
-          <span className={`text-[11px] font-bold mt-1 inline-block ${gain >= 0 ? 'text-[#1b6b51]' : 'text-rose-600'}`}>
+        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs overflow-hidden min-w-0 flex flex-col justify-between min-h-[128px]">
+          <div>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Unrealized Gain / ROI</p>
+            <h3 className={`text-xl sm:text-2xl font-black font-numeric-data tabular-nums tracking-tight m-0 flex items-center gap-1.5 truncate ${
+              gain >= 0 ? 'text-[#1b6b51]' : 'text-rose-600'
+            }`} title={`${gain >= 0 ? '+' : ''}${formatIndianCurrency(gain)}`}>
+              <span className="truncate">{gain >= 0 ? '+' : ''}{formatIndianCurrency(gain)}</span>
+            </h3>
+          </div>
+          <span className={`text-[11px] font-bold mt-2 inline-block font-numeric-data tabular-nums ${gain >= 0 ? 'text-[#1b6b51]' : 'text-rose-600'}`}>
             {gain >= 0 ? '+' : ''}{gainPercent.toFixed(2)}% Return
           </span>
         </div>
 
         {/* Holdings Count */}
-        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs">
-          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Holdings</p>
-          <h3 className="text-2xl font-black text-[#191c1a] font-numeric-data tracking-tight m-0">
-            {holdings.length}
-          </h3>
-          <span className="text-[11px] text-[#404944] font-medium mt-1 inline-block">Line Item Records</span>
+        <div className="bg-white border border-[#e1e3e0] rounded-2xl p-5 shadow-xs overflow-hidden min-w-0 flex flex-col justify-between min-h-[128px]">
+          <div>
+            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Holdings</p>
+            <h3 className="text-xl sm:text-2xl font-black text-[#191c1a] font-numeric-data tabular-nums tracking-tight m-0 truncate">
+              {holdings.length}
+            </h3>
+          </div>
+          <span className="text-[11px] text-[#404944] font-medium mt-2 inline-block">Line Item Records</span>
         </div>
       </div>
 
@@ -457,9 +467,14 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
               <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-extrabold uppercase tracking-wider">
                 <th className="py-3 px-4">#</th>
                 <th className="py-3 px-4">Primary Owner</th>
-                {fieldSchema.map(f => (
-                  <th key={f.key} className="py-3 px-4">{f.label}</th>
-                ))}
+                {fieldSchema.map(f => {
+                  const isNumeric = f.type === 'currency' || f.type === 'number' || f.type === 'percentage';
+                  return (
+                    <th key={f.key} className={`py-3 px-4 ${isNumeric ? 'text-right' : 'text-left'}`}>
+                      {f.label}
+                    </th>
+                  );
+                })}
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -468,7 +483,7 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
                 const vals = h.fieldValues || {};
                 return (
                   <tr key={h.id || idx} className="hover:bg-[#f8faf6]/80 transition-colors">
-                    <td className="py-3 px-4 font-bold text-gray-400">{idx + 1}</td>
+                    <td className="py-3 px-4 font-bold text-gray-400 font-numeric-data tabular-nums">{idx + 1}</td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-[#004532]"></span>
@@ -477,11 +492,14 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
                         </span>
                       </div>
                     </td>
-                    {fieldSchema.map(f => (
-                      <td key={f.key} className="py-3 px-4">
-                        {renderCellValue(f, vals[f.key], h)}
-                      </td>
-                    ))}
+                    {fieldSchema.map(f => {
+                      const isNumeric = f.type === 'currency' || f.type === 'number' || f.type === 'percentage';
+                      return (
+                        <td key={f.key} className={`py-3 px-4 ${isNumeric ? 'text-right' : 'text-left'}`}>
+                          {renderCellValue(f, vals[f.key], h)}
+                        </td>
+                      );
+                    })}
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button

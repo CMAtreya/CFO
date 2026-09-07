@@ -136,11 +136,27 @@ const fetchJson = async (url, options = {}) => {
  * @returns {Object} { success, data: { symbol, name, price, previousClose, dayChange, dayChangePercent, ... } }
  */
 export const fetchStockPrice = async (symbol, exchange = "NSE") => {
-  try {
-    if (!symbol || !String(symbol).trim()) {
-      throw new Error('Symbol is required');
-    }
+  if (!symbol || !String(symbol).trim()) {
+    return { success: false, error: 'Symbol is required' };
+  }
 
+  // 1. Electron IPC Handler (Bypasses CORS & proxy restrictions in Desktop .exe)
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && api.stocks && typeof api.stocks.fetchPrice === 'function') {
+      try {
+        const res = await api.stocks.fetchPrice({ symbol, exchange });
+        if (res && res.success) {
+          return res;
+        }
+      } catch (ipcErr) {
+        console.warn('Electron stocks:fetchPrice IPC fallback:', ipcErr);
+      }
+    }
+  }
+
+  // 2. Browser Fallback
+  try {
     let cleanSymbol = String(symbol).trim().toUpperCase();
     const ex = String(exchange || 'NSE').trim().toUpperCase();
 
@@ -223,6 +239,20 @@ export const fetchStockPrice = async (symbol, exchange = "NSE") => {
  * Fetch Live Major Market Indices (Nifty 50, Sensex, Nifty Bank, Nifty IT)
  */
 export const fetchNSEIndices = async () => {
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && api.stocks && typeof api.stocks.fetchIndices === 'function') {
+      try {
+        const res = await api.stocks.fetchIndices();
+        if (Array.isArray(res) && res.length > 0) {
+          return res;
+        }
+      } catch (err) {
+        console.warn('Electron stocks:fetchIndices IPC fallback:', err);
+      }
+    }
+  }
+
   const indexConfigs = [
     { name: "Nifty 50", ticker: "^NSEI", defaultPrice: 24800 },
     { name: "Sensex", ticker: "^BSESN", defaultPrice: 81500 },
@@ -267,13 +297,29 @@ export const fetchNSEIndices = async () => {
  * @returns {Array} List of matching schemes
  */
 export const searchMutualFund = async (schemeName) => {
+  if (!schemeName || schemeName.trim().length < 2) return [];
+
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && api.mf && typeof api.mf.search === 'function') {
+      try {
+        const res = await api.mf.search({ query: schemeName });
+        if (Array.isArray(res) && res.length > 0) {
+          return res;
+        }
+      } catch (err) {
+        console.warn('Electron mf:search IPC fallback:', err);
+      }
+    }
+  }
+
   try {
     const url = 'https://api.mfapi.in/mf/search?q=' + encodeURIComponent(schemeName);
     const json = await fetchJson(url);
-    return json.map(item => ({
+    return Array.isArray(json) ? json.map(item => ({
       schemeCode: item.schemeCode,
       schemeName: item.schemeName
-    }));
+    })) : [];
   } catch (error) {
     console.error('MF search error:', error);
     return [];
@@ -347,7 +393,7 @@ export const batchUpdateStockPrices = async (stocks, onProgress) => {
     
     // Smooth delay between API calls
     if (i < stocks.length - 1) {
-      await delay(250);
+      await delay(100);
     }
   }
   
@@ -368,12 +414,30 @@ export const batchUpdateStockPrices = async (stocks, onProgress) => {
  * @returns {Object} { success, data: { schemeCode, schemeName, nav, date } }
  */
 export const fetchMutualFundNAV = async (schemeIdentifier) => {
+  if (!schemeIdentifier) return { success: false, error: 'Scheme identifier is required' };
+
+  // 1. Electron IPC Handler (Uses AMFI Master Daily NAV + MFAPI)
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && api.mf && typeof api.mf.fetchNav === 'function') {
+      try {
+        const res = await api.mf.fetchNav({ identifier: schemeIdentifier });
+        if (res && res.success) {
+          return res;
+        }
+      } catch (ipcErr) {
+        console.warn('Electron mf:fetchNav IPC fallback:', ipcErr);
+      }
+    }
+  }
+
+  // 2. Browser Fallback
   try {
-    if (!schemeIdentifier) throw new Error('Scheme identifier is required');
+    const cleanId = String(schemeIdentifier).trim();
     
     // If numeric code provided, fetch directly from mfapi
-    if (/^\d+$/.test(String(schemeIdentifier).trim())) {
-      const url = `https://api.mfapi.in/mf/${encodeURIComponent(String(schemeIdentifier).trim())}`;
+    if (/^\d+$/.test(cleanId)) {
+      const url = `https://api.mfapi.in/mf/${encodeURIComponent(cleanId)}`;
       const json = await fetchJson(url);
       
       if (!json.meta || !json.data || json.data.length === 0) {
@@ -396,9 +460,6 @@ export const fetchMutualFundNAV = async (schemeIdentifier) => {
     }
 
     // If identifier contains symbol or text
-    const cleanId = String(schemeIdentifier).trim();
-    
-    // Try Yahoo finance if symbol ends with .BO or has yahoo-like symbol
     if (cleanId.includes('.BO') || cleanId.startsWith('0P') || cleanId.startsWith('^')) {
       const stockRes = await fetchStockPrice(cleanId);
       if (stockRes.success && stockRes.data && stockRes.data.price > 0) {
@@ -522,7 +583,7 @@ export const batchUpdateMutualFundNAVs = async (funds, onProgress) => {
     
     // Smooth delay between calls
     if (i < funds.length - 1) {
-      await delay(250);
+      await delay(100);
     }
   }
   
@@ -538,8 +599,28 @@ export const batchUpdateMutualFundNAVs = async (funds, onProgress) => {
 };
 
 export const searchYahooFinanceMutualFunds = async (query) => {
+  if (!query || query.trim().length < 2) return [];
+
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && api.mf && typeof api.mf.search === 'function') {
+      try {
+        const res = await api.mf.search({ query });
+        if (Array.isArray(res) && res.length > 0) {
+          return res.map(m => ({
+            symbol: m.schemeCode,
+            name: m.schemeName,
+            exchange: 'AMFI',
+            typeDisp: 'Mutual Fund'
+          }));
+        }
+      } catch (err) {
+        console.warn('Electron mf:search IPC fallback:', err);
+      }
+    }
+  }
+
   try {
-    if (!query || query.trim().length < 2) return [];
     const yahooUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`;
     const json = await fetchJson(yahooUrl);
     return json.quotes
@@ -566,8 +647,23 @@ export const searchYahooFinanceMutualFunds = async (query) => {
 };
 
 export const searchYahooFinanceStocks = async (query) => {
+  if (!query || query.trim().length < 2) return [];
+
+  if (typeof window !== 'undefined') {
+    const api = window.api || window.electronAPI;
+    if (api && api.stocks && typeof api.stocks.search === 'function') {
+      try {
+        const res = await api.stocks.search({ query });
+        if (Array.isArray(res) && res.length > 0) {
+          return res;
+        }
+      } catch (err) {
+        console.warn('Electron stocks:search IPC fallback:', err);
+      }
+    }
+  }
+
   try {
-    if (!query || query.trim().length < 2) return [];
     const yahooUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=10&newsCount=0`;
     const json = await fetchJson(yahooUrl);
     return json.quotes

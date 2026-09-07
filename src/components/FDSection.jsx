@@ -207,8 +207,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       return sum + m;
     }, 0);
 
+    // Annual Interest Cashflow (Yearly Yield in INR)
+    const annualInterest = fdsWithLiveAccruals.reduce((sum, fd) => {
+      const p = Number(fd.principal) || 0;
+      const r = Number(fd.rate) || 0;
+      return sum + (p * (r / 100));
+    }, 0);
+
     const weightedRateSum = fdsWithLiveAccruals.reduce((sum, fd) => sum + (Number(fd.principal) || 0) * (Number(fd.rate) || 0), 0);
     const avgRate = totalInvested > 0 ? (weightedRateSum / totalInvested) : 0;
+    const effectiveAnnualYield = totalInvested > 0 ? (Math.pow(1 + avgRate / 400, 4) - 1) * 100 : 0;
 
     // Accurate Next Maturity calculation
     const now = new Date();
@@ -230,6 +238,8 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       totalInvested,
       liveTotalInvested,
       totalMaturityAmt,
+      annualInterest,
+      effectiveAnnualYield,
       avgRate,
       nextMaturity: upcoming,
       nextMaturityDays: daysLeft
@@ -974,51 +984,84 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         </header>
 
         {/* Summary Metric Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
           
-          {/* Card 1 */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested Value</p>
-            <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300">
-              {formatIndianCurrency(summaryMetrics.totalInvested, true, 2)}
-            </h3>
+          {/* Card 1: Total Invested Value */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Invested Value</p>
+              <h3 className="text-2xl font-black text-[#002d1f] tracking-tight transition-all duration-300 font-numeric-data">
+                {formatIndianCurrency(summaryMetrics.totalInvested, true, 2)}
+              </h3>
+            </div>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold flex items-center justify-between">
+              <span>Active Principal</span>
+              <span className="text-[#002d1f] font-black">{activeFds.length} Deposit{activeFds.length !== 1 ? 's' : ''}</span>
+            </p>
           </div>
 
-          {/* Card 1b (Total Maturity Amount) */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Maturity Value</p>
-            <h3 className="text-2xl font-black text-[#004532] tracking-tight transition-all duration-300">
-              {formatIndianCurrency(summaryMetrics.totalMaturityAmt, true, 2)}
-            </h3>
+          {/* Card 2: Total Maturity Value */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Total Maturity Value</p>
+              <h3 className="text-2xl font-black text-[#004532] tracking-tight transition-all duration-300 font-numeric-data">
+                {formatIndianCurrency(summaryMetrics.totalMaturityAmt, true, 2)}
+              </h3>
+            </div>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold flex items-center justify-between">
+              <span>Maturity Gain</span>
+              <span className="text-[#004532] font-black">+{formatIndianCurrency(Math.max(0, summaryMetrics.totalMaturityAmt - summaryMetrics.totalInvested))}</span>
+            </p>
           </div>
 
-          {/* Card 2 */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Avg. Interest Rate</p>
-            <h3 className="text-2xl font-black text-[#725c00] tracking-tight">
-              {summaryMetrics.avgRate.toFixed(2)}%
-            </h3>
-            <p className="text-[#404944] text-[10px] mt-2 font-semibold">Weighted average</p>
+          {/* Card 3: Yearly Yield (placed beside Total Maturity Value) */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#1b6b51]/40 transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Yearly Yield</p>
+              <h3 className="text-2xl font-black text-[#1b6b51] tracking-tight transition-all duration-300 font-numeric-data">
+                {formatIndianCurrency(summaryMetrics.annualInterest, true, 2)}
+              </h3>
+            </div>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold flex items-center justify-between">
+              <span>Annual Inflow</span>
+              <span className="text-[#1b6b51] font-black">{summaryMetrics.avgRate.toFixed(2)}% p.a.</span>
+            </p>
           </div>
 
-          {/* Card 3 */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300">
-            <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Next Maturity</p>
-            {summaryMetrics.nextMaturity ? (
-              <>
-                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">
-                  {summaryMetrics.nextMaturityDays} Days
-                </h3>
-                <p className="text-[#404944] text-[10px] mt-2 font-semibold truncate">
-                  {summaryMetrics.nextMaturity.bankName} • {formatIndianCurrency(summaryMetrics.nextMaturity.principal)}
-                </p>
-              </>
-            ) : (
-              <>
-                <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">—</h3>
-                <p className="text-[#404944] text-[10px] mt-2 font-semibold">No active maturities</p>
-              </>
-            )}
+          {/* Card 4: Avg. Interest Rate */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#725c00]/30 transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Avg. Interest Rate</p>
+              <h3 className="text-2xl font-black text-[#725c00] tracking-tight font-numeric-data">
+                {summaryMetrics.avgRate.toFixed(2)}%
+              </h3>
+            </div>
+            <p className="text-[#404944] text-[10px] mt-2 font-semibold flex items-center justify-between">
+              <span>Weighted Avg</span>
+              <span className="text-[#725c00] font-black">{summaryMetrics.effectiveAnnualYield.toFixed(2)}% eff.</span>
+            </p>
+          </div>
+
+          {/* Card 5: Next Maturity */}
+          <div className="bg-white border border-[#e1e3e0] rounded-xl p-4 premium-shadow hover:border-[#ba1a1a]/30 transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Next Maturity</p>
+              {summaryMetrics.nextMaturity ? (
+                <>
+                  <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight font-numeric-data">
+                    {summaryMetrics.nextMaturityDays} Days
+                  </h3>
+                  <p className="text-[#404944] text-[10px] mt-2 font-semibold truncate">
+                    {summaryMetrics.nextMaturity.bankName} • {formatIndianCurrency(summaryMetrics.nextMaturity.principal)}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h3 className="text-2xl font-black text-[#ba1a1a] tracking-tight">—</h3>
+                  <p className="text-[#404944] text-[10px] mt-2 font-semibold">No active maturities</p>
+                </>
+              )}
+            </div>
           </div>
 
         </div>

@@ -149,15 +149,15 @@ export default function OneShotAssetAllocationCard({ owners = [], showToast, onA
         </div>
 
         {/* Global Stats Badge */}
-        <div className="flex items-center gap-2 bg-[#f8faf6] px-3.5 py-2 rounded-2xl border border-[#e1e3e0]">
+        <div className="flex items-center gap-2 bg-[#f8faf6] px-3.5 py-2 rounded-2xl border border-[#e1e3e0] shrink-0">
           <div className="text-right">
             <span className="text-[10px] uppercase font-bold text-[#404944] block">Total Portfolio</span>
-            <span className="text-sm font-black text-[#002d1f] font-mono">{fmtCurr(metrics.grandTotalAssets)}</span>
+            <span className="text-sm font-black text-[#002d1f] font-numeric-data tabular-nums">{fmtCurr(metrics.grandTotalAssets)}</span>
           </div>
           <div className="h-7 w-[1px] bg-[#bec9c2]/50 mx-1"></div>
           <div className="text-right">
             <span className="text-[10px] uppercase font-bold text-[#404944] block">Total Items</span>
-            <span className="text-sm font-black text-[#004532] font-mono">{metrics.grandTotalItems}</span>
+            <span className="text-sm font-black text-[#004532] font-numeric-data tabular-nums">{metrics.grandTotalItems}</span>
           </div>
         </div>
       </div>
@@ -279,27 +279,27 @@ export default function OneShotAssetAllocationCard({ owners = [], showToast, onA
                     <span className="text-[10px] text-[#404944] font-medium">{owner.relationship || 'Self'}</span>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-[#004532]/10 text-[#004532] text-[10px] font-black">
+                <span className="px-2 py-0.5 rounded-md bg-[#004532]/10 text-[#004532] text-[10px] font-black font-numeric-data tabular-nums">
                   {stats.sharePct}% Share
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#e1e3e0]/60 text-xs font-mono">
-                <div>
-                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase">Assets</span>
-                  <span className="font-bold text-[#004532]">{fmtCurr(stats.totalAssets)}</span>
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#e1e3e0]/60 text-xs">
+                <div className="min-w-0">
+                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase truncate">Assets</span>
+                  <span className="font-bold text-[#004532] font-numeric-data tabular-nums truncate block">{fmtCurr(stats.totalAssets)}</span>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase">Holdings</span>
-                  <span className="font-bold text-[#002d1f]">{stats.assetCount} items</span>
+                <div className="text-right min-w-0">
+                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase truncate">Holdings</span>
+                  <span className="font-bold text-[#002d1f] font-numeric-data tabular-nums truncate block">{stats.assetCount} items</span>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase">Liabilities</span>
-                  <span className="font-bold text-[#ba1a1a]">{fmtCurr(stats.totalLiabilities)}</span>
+                <div className="min-w-0">
+                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase truncate">Liabilities</span>
+                  <span className="font-bold text-[#ba1a1a] font-numeric-data tabular-nums truncate block">{fmtCurr(stats.totalLiabilities)}</span>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase">Net Worth</span>
-                  <span className="font-black text-[#002d1f]">{fmtCurr(stats.netWorth)}</span>
+                <div className="text-right min-w-0">
+                  <span className="text-[10px] text-[#404944] font-sans font-bold block uppercase truncate">Net Worth</span>
+                  <span className="font-black text-[#002d1f] font-numeric-data tabular-nums truncate block">{fmtCurr(stats.netWorth)}</span>
                 </div>
               </div>
             </div>
@@ -342,12 +342,12 @@ export default function OneShotAssetAllocationCard({ owners = [], showToast, onA
                         <span className="material-symbols-outlined text-[18px] text-[#004532]">{meta.icon}</span>
                         <span className="font-extrabold text-xs text-[#002d1f]">{meta.label}</span>
                       </div>
-                      <span className="text-[10px] font-mono font-bold text-[#404944] bg-white px-1.5 py-0.5 rounded border border-[#e1e3e0]">
+                      <span className="text-[10px] font-numeric-data tabular-nums font-bold text-[#404944] bg-white px-1.5 py-0.5 rounded border border-[#e1e3e0]">
                         {catTotal.count} {meta.countLabel}
                       </span>
                     </div>
 
-                    <div className="text-[11px] font-mono text-[#004532] font-semibold">
+                    <div className="text-[11px] font-numeric-data tabular-nums text-[#002d1f] font-bold">
                       {fmtCurr(catTotal.value)}
                     </div>
 

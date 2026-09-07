@@ -1,0 +1,632 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   MyCFO v2 — Onboarding Walkthrough Popup
+   (Consistent with Assets Page typography, Inter font system, and MyCFO aesthetic)
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+/* 1. Backdrop Overlay (Transparent so application screen is 100% visible & crisp) */
+.onboarding-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(25, 28, 26, 0.04);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  z-index: 99990;
+  pointer-events: none;
+  transition: all 0.3s ease;
+}
+
+/* 2. Spotlight Box (Glowing highlight ring around active targets matching Assets theme) */
+.onboarding-spotlight-box {
+  position: fixed;
+  border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.05), 0 0 0 2px rgba(27, 107, 81, 0.75), 0 0 18px rgba(27, 107, 81, 0.4);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  pointer-events: none;
+  z-index: 99992;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: onboardingPulseRing 2.4s infinite ease-in-out;
+}
+
+@keyframes onboardingPulseRing {
+  0%, 100% {
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.05), 0 0 0 2px rgba(27, 107, 81, 0.75), 0 0 12px rgba(27, 107, 81, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.05), 0 0 0 2.5px rgba(0, 45, 31, 0.9), 0 0 24px rgba(27, 107, 81, 0.55);
+  }
+}
+
+/* 3. Main Tour Card matching Assets Page Design System */
+.onboarding-tour-card {
+  position: fixed;
+  z-index: 99995;
+  width: 380px;
+  max-width: calc(100vw - 28px);
+  max-height: calc(100vh - 32px);
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid #bec9c2;
+  border-radius: 16px;
+  box-shadow: 0 16px 40px -8px rgba(0, 45, 31, 0.12), 0 0 0 1px rgba(255, 255, 255, 0.95) inset, 0 4px 16px rgba(0, 0, 0, 0.04);
+  color: #191c1a;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  pointer-events: auto;
+  animation: onboardingSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Position Variants */
+.onboarding-pos-bottom-right {
+  bottom: 20px;
+  right: 20px;
+  max-width: min(380px, calc(100vw - 28px));
+  max-height: calc(100vh - 36px);
+}
+
+.onboarding-pos-center {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 420px;
+  max-width: calc(100vw - 28px);
+  max-height: calc(100vh - 36px);
+}
+
+.onboarding-pos-top-left {
+  top: 64px;
+  left: 20px;
+  max-width: min(380px, calc(100vw - 28px));
+  max-height: calc(100vh - 80px);
+}
+
+@keyframes onboardingFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes onboardingSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.onboarding-pos-center.onboarding-tour-card {
+  animation: onboardingCenterPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes onboardingCenterPop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* 4. Card Header */
+.onboarding-card-header {
+  padding: 11px 15px 9px 15px;
+  border-bottom: 1px solid #e1e3e0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8faf6;
+  flex-shrink: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-category-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #e1f0da;
+  border: 1px solid rgba(27, 107, 81, 0.25);
+  color: #002d1f;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.onboarding-step-counter {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11px;
+  font-weight: 600;
+  color: #707974;
+}
+
+.onboarding-close-btn {
+  background: transparent;
+  border: none;
+  color: #707974;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-close-btn:hover {
+  color: #191c1a;
+  background: #e1e3e0;
+}
+
+/* 5. Scrollable Body Content */
+.onboarding-card-body {
+  padding: 13px 15px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(340px, calc(100vh - 200px));
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-card-body::-webkit-scrollbar {
+  width: 4px;
+}
+.onboarding-card-body::-webkit-scrollbar-thumb {
+  background: #bec9c2;
+  border-radius: 10px;
+}
+
+.onboarding-step-icon {
+  font-size: 22px;
+  display: inline-block;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.08));
+}
+
+.onboarding-step-title {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 15px;
+  font-weight: 800;
+  color: #191c1a;
+  letter-spacing: -0.01em;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.onboarding-step-subtitle {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1b6b51;
+  margin-top: 2px;
+  margin-bottom: 8px;
+  letter-spacing: 0.01em;
+}
+
+.onboarding-step-desc {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #3f4944;
+  margin-bottom: 10px;
+  font-weight: 400;
+}
+
+/* 6. Key Buttons & Features Breakdown Section */
+.onboarding-features-header {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #707974;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.onboarding-features-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.onboarding-feature-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #f8faf6;
+  border: 1px solid #e1e3e0;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+  transition: all 0.2s ease;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-feature-item:hover {
+  background: #ffffff;
+  border-color: #1b6b51;
+  box-shadow: 0 4px 12px rgba(27, 107, 81, 0.08);
+  transform: translateY(-1px);
+}
+
+.onboarding-feature-icon-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: rgba(0, 45, 31, 0.08);
+  border: 1px solid rgba(0, 45, 31, 0.15);
+  color: #002d1f;
+  font-size: 11px;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+.onboarding-feature-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.onboarding-feature-name {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #191c1a;
+  margin-bottom: 1px;
+}
+
+.onboarding-feature-desc {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11px;
+  color: #3f4944;
+  line-height: 1.35;
+  font-weight: 400;
+}
+
+/* 7. Pro Tip Card matching Assets Page Info Box */
+.onboarding-protip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 11px;
+  background: #f1f4f0;
+  border: 1px solid #bec9c2;
+  border-radius: 10px;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11px;
+  color: #191c1a;
+  line-height: 1.45;
+  margin-top: 2px;
+}
+
+.onboarding-protip-icon {
+  color: #1b6b51;
+  font-size: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.onboarding-protip-title {
+  color: #002d1f;
+  font-weight: 800;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+/* 8. Progress Track */
+.onboarding-progress-container {
+  padding: 0 15px 3px 15px;
+  flex-shrink: 0;
+}
+
+.onboarding-progress-bar-bg {
+  width: 100%;
+  height: 3px;
+  background: #e1e3e0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.onboarding-progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #1b6b51 0%, #004532 50%, #002d1f 100%);
+  border-radius: 3px;
+  transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 0 8px rgba(27, 107, 81, 0.4);
+}
+
+/* 9. Card Footer & Actions */
+.onboarding-card-footer {
+  padding: 9px 15px 11px 15px;
+  border-top: 1px solid #e1e3e0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8faf6;
+  gap: 8px;
+  flex-shrink: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.onboarding-skip-btn {
+  background: transparent;
+  border: none;
+  color: #707974;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 6px;
+  transition: all 0.2s ease;
+}
+
+.onboarding-skip-btn:hover {
+  color: #191c1a;
+  background: #e1e3e0;
+}
+
+.onboarding-jump-select {
+  background: #ffffff;
+  border: 1px solid #bec9c2;
+  color: #191c1a;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+  max-width: 110px;
+}
+
+.onboarding-jump-select:focus {
+  border-color: #002d1f;
+}
+
+.onboarding-jump-select option {
+  background: #ffffff;
+  color: #191c1a;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.onboarding-back-btn {
+  background: #ffffff;
+  border: 1px solid #bec9c2;
+  color: #3f4944;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.2s ease;
+}
+
+.onboarding-back-btn:hover:not(:disabled) {
+  background: #f1f4f0;
+  color: #191c1a;
+  border-color: #707974;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.onboarding-back-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.onboarding-next-btn {
+  background: #002d1f;
+  border: 1px solid #002d1f;
+  color: #ffffff;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 6px 13px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 3px 10px rgba(0, 45, 31, 0.2);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.onboarding-next-btn:hover {
+  background: #004532;
+  border-color: #004532;
+  box-shadow: 0 5px 14px rgba(0, 45, 31, 0.3);
+  transform: translateY(-1px);
+}
+
+.onboarding-finish-btn {
+  background: #1b6b51;
+  border: 1px solid #1b6b51;
+  color: #ffffff;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 15px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(27, 107, 81, 0.35);
+  transition: all 0.2s ease;
+}
+
+.onboarding-finish-btn:hover {
+  background: #004532;
+  border-color: #004532;
+  transform: scale(1.02);
+  box-shadow: 0 6px 20px rgba(0, 45, 31, 0.45);
+}
+
+/* 10. Keyboard Hints */
+.onboarding-keyboard-hints {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: #707974;
+  text-align: center;
+  padding: 0 0 6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.onboarding-key {
+  padding: 1px 4px;
+  background: #e1e3e0;
+  border-radius: 3px;
+  border: 1px solid #bec9c2;
+  color: #191c1a;
+  font-family: 'Inter', monospace;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+/* 11. Celebratory Launchpad for Final Step */
+.onboarding-celebration-hero {
+  text-align: center;
+  padding: 6px 0 10px 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-celebration-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(225, 240, 218, 0.8) 0%, rgba(255, 255, 255, 0.95) 70%);
+  border: 2px solid #1b6b51;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  margin: 0 auto 8px auto;
+  box-shadow: 0 0 20px rgba(27, 107, 81, 0.25);
+  animation: onboardingBounce 1.8s infinite ease-in-out;
+}
+
+@keyframes onboardingBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.onboarding-action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.onboarding-action-card {
+  background: #f8faf6;
+  border: 1px solid #bec9c2;
+  border-radius: 10px;
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+}
+
+.onboarding-action-card:hover {
+  background: #ffffff;
+  border-color: #002d1f;
+  box-shadow: 0 4px 14px rgba(0, 45, 31, 0.08);
+  transform: translateY(-1px);
+}
+
+.onboarding-action-card h4 {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #002d1f;
+  margin: 0 0 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.onboarding-action-card p {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: #3f4944;
+  line-height: 1.35;
+  margin: 0;
+}
+
+/* 12. Responsive Screen-Size Safeguards */
+@media (max-width: 640px), (max-height: 680px) {
+  .onboarding-tour-card {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: calc(100vh - 20px) !important;
+    border-radius: 14px;
+  }
+
+  .onboarding-pos-bottom-right,
+  .onboarding-pos-top-left {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 10px !important;
+    top: auto !important;
+    transform: none !important;
+  }
+
+  .onboarding-card-body {
+    padding: 10px 12px;
+    max-height: calc(100vh - 180px);
+  }
+
+  .onboarding-step-title {
+    font-size: 14px;
+  }
+
+  .onboarding-card-footer {
+    padding: 8px 12px 10px 12px;
+  }
+
+  .onboarding-action-grid {
+    grid-template-columns: 1fr;
+  }
+}

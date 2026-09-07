@@ -33,15 +33,15 @@ export const TAX_RULES = {
   },
 
   gold: {
-    physicalGoldLtcgHoldingThresholdDays: 1095, // 36 months (or 24m for listed)
+    physicalGoldLtcgHoldingThresholdDays: 730, // 24 months (amended post July 2024 budget)
     ltcgRateWithIndexation: 0.20,
     ltcgRateWithoutIndexation: 0.125,
-    sgbSpecialRule: 'SGB capital gains are fully exempt from tax if redeemed at maturity (8 years) directly from RBI. Taxable if sold early on exchange.'
+    sgbSpecialRule: 'SGB capital gains are 100% tax exempt if redeemed at maturity (8 years) directly from RBI u/s 47(viic). Taxable if sold early on stock exchange.'
   },
 
   fdAndSavingsInterest: {
     taxedAtSlabRate: true,
-    tdsThreshold: 40000, // TDS threshold for non-senior citizens
+    tdsThreshold: 40000, // TDS threshold under Section 194A for non-senior citizens
     tdsThresholdSeniorCitizen: 50000, // TDS threshold for senior citizens
     section80TTA: 10000, // Savings account interest deduction (non-senior)
     section80TTB: 50000 // Senior citizen interest income deduction across all deposits

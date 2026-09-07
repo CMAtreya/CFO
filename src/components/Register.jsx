@@ -153,7 +153,7 @@ export const RegisterScreen = ({ onNavigateToLogin, onAuthenticated, theme = { t
           if (loginRes && loginRes.success) {
             setTimeout(() => {
               if (onAuthenticated) {
-                onAuthenticated(loginRes.username || cleanU, 'profile');
+                onAuthenticated(loginRes.username || cleanU, 'dashboard', true);
               } else {
                 onNavigateToLogin();
               }
@@ -172,7 +172,7 @@ export const RegisterScreen = ({ onNavigateToLogin, onAuthenticated, theme = { t
           if (loginRes && loginRes.success) {
             setTimeout(() => {
               if (onAuthenticated) {
-                onAuthenticated(loginRes.username || cleanU, 'profile');
+                onAuthenticated(loginRes.username || cleanU, 'dashboard', true);
               } else {
                 onNavigateToLogin();
               }

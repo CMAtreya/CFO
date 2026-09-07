@@ -48,6 +48,17 @@ contextBridge.exposeInMainWorld('api', {
   },
   tax: {
     generateReport: (params) => ipcRenderer.invoke('tax:generateReport', params),
+  },
+  stocks: {
+    fetchPrice:   (params) => ipcRenderer.invoke('stocks:fetchPrice', params),
+    batchUpdate:  (params) => ipcRenderer.invoke('stocks:batchUpdate', params),
+    fetchIndices: ()       => ipcRenderer.invoke('stocks:fetchIndices'),
+    search:       (params) => ipcRenderer.invoke('stocks:search', params),
+  },
+  mf: {
+    fetchNav:     (params) => ipcRenderer.invoke('mf:fetchNav', params),
+    batchUpdate:  (params) => ipcRenderer.invoke('mf:batchUpdate', params),
+    search:       (params) => ipcRenderer.invoke('mf:search', params),
   }
 });
 
@@ -86,5 +97,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   tax: {
     generateReport: (params) => ipcRenderer.invoke('tax:generateReport', params),
+  },
+  stocks: {
+    fetchPrice:   (params) => ipcRenderer.invoke('stocks:fetchPrice', params),
+    batchUpdate:  (params) => ipcRenderer.invoke('stocks:batchUpdate', params),
+    fetchIndices: ()       => ipcRenderer.invoke('stocks:fetchIndices'),
+    search:       (params) => ipcRenderer.invoke('stocks:search', params),
+  },
+  mf: {
+    fetchNav:     (params) => ipcRenderer.invoke('mf:fetchNav', params),
+    batchUpdate:  (params) => ipcRenderer.invoke('mf:batchUpdate', params),
+    search:       (params) => ipcRenderer.invoke('mf:search', params),
   }
 });

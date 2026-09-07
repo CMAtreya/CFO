@@ -2,6 +2,10 @@
  * MyCFO — Master Tax Aggregation & Computation Engine
  * Aggregates all portfolio assets, transactions, liabilities, retirals, insurance, and interest
  * across every module in MyCFO and applies current Indian tax rules (FY 2025-26 / AY 2026-27).
+ *
+ * Fully compliant with:
+ * - Indian Income Tax Act, 1961 (Sections 45, 48, 50AA, 56, 70, 71, 80C, 80D, 80TTA/TTB, 111A, 112A)
+ * - SEBI / AMFI Regulations & Budget 2024 / FY 2025-26 Amendments
  */
 
 import { TAX_RULES } from './taxRules.js';
@@ -59,6 +63,77 @@ export function calculateTenureInDays(startDateStr, endDateStr) {
   return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 }
 
+// ─── 0. Intra-Head Capital Gain & Loss Set-Off Engine (Sections 70 & 71) ───────
+/**
+ * Computes net capital gains adhering to statutory set-off rules:
+ * 1. Realized STCL can be set off against both STCG and LTCG.
+ * 2. Realized LTCL can ONLY be set off against LTCG (cannot be set off against STCG).
+ * 3. Capital losses cannot be set off against other income heads (Interest, Salary, Rental).
+ * 4. Section 112A ₹1.25L exemption applies to the net LTCG (post loss set-offs).
+ */
+export function computeNetCapitalGains(gainsList) {
+  const list = Array.isArray(gainsList) ? gainsList : [];
+
+  const stcgItems = list.filter(g => g.gainType === 'STCG');
+  const ltcgItems = list.filter(g => g.gainType === 'LTCG');
+
+  const grossStcg = stcgItems.filter(g => (g.gainAmount || 0) > 0).reduce((sum, g) => sum + g.gainAmount, 0);
+  const grossStcl = Math.abs(stcgItems.filter(g => (g.gainAmount || 0) < 0).reduce((sum, g) => sum + g.gainAmount, 0));
+
+  const grossLtcg = ltcgItems.filter(g => (g.gainAmount || 0) > 0).reduce((sum, g) => sum + g.gainAmount, 0);
+  const grossLtcl = Math.abs(ltcgItems.filter(g => (g.gainAmount || 0) < 0).reduce((sum, g) => sum + g.gainAmount, 0));
+
+  // Step 1: Set off LTCL against LTCG
+  const netLtcgAfterLtcl = Math.max(0, grossLtcg - grossLtcl);
+  const unabsorbedLtcl = Math.max(0, grossLtcl - grossLtcg); // Carried forward, cannot set off against STCG
+
+  // Step 2: Set off STCL against STCG
+  const netStcgAfterStcl = Math.max(0, grossStcg - grossStcl);
+  const unabsorbedStcl = Math.max(0, grossStcl - grossStcg);
+
+  // Step 3: Set off remaining STCL against remaining LTCG
+  let finalNetLtcg = netLtcgAfterLtcl;
+  let finalUnabsorbedStcl = 0;
+
+  if (unabsorbedStcl > 0) {
+    if (finalNetLtcg >= unabsorbedStcl) {
+      finalNetLtcg -= unabsorbedStcl;
+      finalUnabsorbedStcl = 0;
+    } else {
+      finalUnabsorbedStcl = unabsorbedStcl - finalNetLtcg;
+      finalNetLtcg = 0;
+    }
+  }
+
+  const finalNetStcg = netStcgAfterStcl;
+
+  // Step 4: Section 112A ₹1.25L annual exemption on Equity LTCG
+  const ltcgExemptionLimit = TAX_RULES.equity.ltcgExemptionLimit || 125000;
+  const ltcgExemptionApplied = Math.min(finalNetLtcg, ltcgExemptionLimit);
+  const taxableLtcg = Math.max(0, finalNetLtcg - ltcgExemptionApplied);
+
+  // Step 5: Tax computations
+  const stcgTax = Math.round(finalNetStcg * (TAX_RULES.equity.stcgRate || 0.20));
+  const ltcgTax = Math.round(taxableLtcg * (TAX_RULES.equity.ltcgRate || 0.125));
+
+  return {
+    grossStcg,
+    grossStcl,
+    netStcg: finalNetStcg,
+    stcgTax,
+    grossLtcg,
+    grossLtcl,
+    netLtcgBeforeExemption: finalNetLtcg,
+    ltcgExemptionLimit,
+    ltcgExemptionApplied,
+    taxableLtcg,
+    ltcgTax,
+    unabsorbedLtcl,
+    finalUnabsorbedStcl,
+    totalEquityTax: stcgTax + ltcgTax
+  };
+}
+
 // ─── 1. Capital Gains & Holdings: Stocks ────────────────────────────────────
 export function calculateCapitalGainsForStocks(stocks, fyStart, fyEnd) {
   const list = Array.isArray(stocks) ? stocks : [];
@@ -74,10 +149,13 @@ export function calculateCapitalGainsForStocks(stocks, fyStart, fyEnd) {
     
     const qty = Number(s.quantity || s.qty || 1);
     const buyPrice = Number(s.avgPurchasePrice || s.buy_price || s.avgPrice || s.price || 0);
-    const marketPrice = Number(s.salePrice || s.sell_price || s.cmp || s.currentPrice || buyPrice);
+    const executionPrice = isSold
+      ? Number(s.salePrice || s.sell_price || buyPrice)
+      : Number(s.salePrice || s.sell_price || s.cmp || s.currentPrice || s.price || buyPrice);
+      
     const investedVal = buyPrice * qty;
-    const currentVal = marketPrice * qty;
-    const gain = currentVal - investedVal;
+    const currentVal = executionPrice * qty;
+    const gain = currentVal - investedVal; // Tax is strictly on GAIN, NEVER on investedVal
 
     return {
       assetName: s.companyName || s.name || s.symbol || s.ticker || 'Equity Share',
@@ -85,7 +163,7 @@ export function calculateCapitalGainsForStocks(stocks, fyStart, fyEnd) {
       isin: s.isin || s.exchange || 'NSE',
       quantity: qty,
       buyPrice,
-      currentPrice: marketPrice,
+      currentPrice: executionPrice,
       investedValue: Math.round(investedVal),
       currentValue: Math.round(currentVal),
       purchaseDate,
@@ -115,11 +193,13 @@ export function calculateCapitalGainsForMutualFunds(mfList, fyStart, fyEnd) {
     const holdingDays = calculateTenureInDays(purchaseDate, effectiveEndDate);
     const units = Number(f.unitsRedeemed || f.units || f.unitBalance || 1);
     const buyNav = Number(f.avgPurchaseNav || f.purchase_nav || f.nav || 0);
-    const currentNav = Number(f.redemptionNav || f.current_nav || f.nav || buyNav);
+    const currentNav = isRedeemed
+      ? Number(f.redemptionNav || f.current_nav || f.nav || buyNav)
+      : Number(f.current_nav || f.nav || f.redemptionNav || buyNav);
     
     const investedVal = Number(f.investment_amount || f.investedAmount || (units * buyNav) || 0);
     const currentVal = Number(f.marketValue || f.currentValue || (units * currentNav) || investedVal);
-    const gain = currentVal - investedVal;
+    const gain = currentVal - investedVal; // Tax is strictly on GAIN, NEVER on investedVal
 
     const rawCat = String(f.category || f.scheme_category || f.type || '').toLowerCase();
     const isDebtFund = rawCat.includes('debt') || rawCat.includes('liquid') || rawCat.includes('money market') || (rawCat.includes('bond') && !rawCat.includes('equity'));
@@ -248,13 +328,13 @@ export function calculateCapitalGainsForGold(commodities, fyStart, fyEnd) {
         isSold,
         gainType: heldToMaturity ? 'Exempt (SGB at Maturity)' : 'LTCG (Secondary Market)',
         gainAmount: Math.round(gain),
-        applicableRate: heldToMaturity ? 0 : 0.125,
-        applicableRateLabel: heldToMaturity ? '0% (Exempt u/s 47(viic))' : '12.5% / 20%',
+        applicableRate: heldToMaturity ? 0 : (TAX_RULES.gold.ltcgRateWithoutIndexation || 0.125),
+        applicableRateLabel: heldToMaturity ? '0% (Exempt u/s 47(viic))' : '12.5%',
         owner: c.owner_name || c.owner || 'Primary'
       };
     }
 
-    const isLongTerm = holdingDays >= TAX_RULES.gold.physicalGoldLtcgHoldingThresholdDays;
+    const isLongTerm = holdingDays >= (TAX_RULES.gold.physicalGoldLtcgHoldingThresholdDays || 730);
     return {
       assetName: c.commodityName || c.commodity_name || c.name || 'Gold & Bullion',
       commodityType: isSgb ? 'SGB' : (rawType.includes('silver') ? 'Silver Bullion' : 'Physical 24K Gold'),
@@ -267,8 +347,8 @@ export function calculateCapitalGainsForGold(commodities, fyStart, fyEnd) {
       isSold,
       gainType: isLongTerm ? 'LTCG' : 'STCG',
       gainAmount: Math.round(gain),
-      applicableRate: isLongTerm ? TAX_RULES.gold.ltcgRateWithIndexation : null,
-      applicableRateLabel: isLongTerm ? '20% w/ Index' : 'Slab Rate',
+      applicableRate: isLongTerm ? (TAX_RULES.gold.ltcgRateWithoutIndexation || 0.125) : null,
+      applicableRateLabel: isLongTerm ? '12.5%' : 'Slab Rate',
       owner: c.owner_name || c.owner || 'Primary'
     };
   });
@@ -294,21 +374,29 @@ export function calculatePmsAndAlternatives(pmsList) {
 }
 
 // ─── 6. Income Aggregation: Interest & Income From Other Sources ────────────
+/**
+ * TAX COMPUTATION ADVISORY:
+ * Fixed Deposit and Savings Account tax is STRICTLY ON INTEREST, NEVER ON PRINCIPAL.
+ * Principal remains an asset on the balance sheet and is 100% exempt from income tax.
+ */
 export function calculateInterestIncome(data) {
   const fds = Array.isArray(data.fd) ? data.fd : [];
   const savings = Array.isArray(data.savings) ? data.savings : [];
   const bonds = Array.isArray(data.bonds) ? data.bonds : [];
 
   // Detailed FD Records
+  let totalFdPrincipal = 0;
   const fdDetails = fds.map(fd => {
-    const principal = Number(fd.principal || 0);
-    const rate = Number(fd.interestRate || fd.interest_rate || 7.0);
+    const principal = Number(fd.principal || fd.depositAmount || fd.amount || 0);
+    const rate = Number(fd.interestRate || fd.interest_rate || fd.rate || 7.0);
     const annualInterest = Math.round(principal * (rate / 100));
+    totalFdPrincipal += principal;
+
     return {
       bankName: fd.bankName || fd.bank_name || fd.institution || 'Fixed Deposit Bank',
       principal,
       interestRate: rate,
-      annualInterest,
+      annualInterest, // This is the ONLY portion subject to tax
       maturityDate: fd.maturityDate || fd.maturity_date || '-',
       owner: fd.owner_name || fd.owner || 'Primary'
     };
@@ -317,16 +405,19 @@ export function calculateInterestIncome(data) {
   const fdInterest = fdDetails.reduce((sum, f) => sum + f.annualInterest, 0);
 
   // Detailed Savings Records
+  let totalSavingsBalance = 0;
   const savingsDetails = savings.map(sa => {
-    const balance = Number(sa.balance || 0);
-    const rate = Number(sa.interestRate || sa.interest_rate || 3.5);
+    const balance = Number(sa.balance || sa.accountBalance || sa.amount || 0);
+    const rate = Number(sa.interestRate || sa.interest_rate || sa.rate || 3.5);
     const annualInterest = Math.round(balance * (rate / 100));
+    totalSavingsBalance += balance;
+
     return {
       bankName: sa.bankName || sa.bank_name || sa.bank || 'Savings Account Bank',
       accountType: sa.accountType || sa.type || 'Savings',
       balance,
       interestRate: rate,
-      annualInterest,
+      annualInterest, // Only interest is taxable
       owner: sa.owner_name || sa.owner || 'Primary'
     };
   });
@@ -334,12 +425,14 @@ export function calculateInterestIncome(data) {
   const savingsInterest = savingsDetails.reduce((sum, s) => sum + s.annualInterest, 0);
 
   // Detailed Bond Records
+  let totalBondPrincipal = 0;
   const bondDetails = bonds.map(b => {
     const rawType = (b.bondType || b.category || b.securityName || b.name || '').toLowerCase();
     const isTaxFree = rawType.includes('tax free') || rawType.includes('tax-free');
     const faceVal = Number(b.valueAtCost || b.face_value || b.principal || b.investedAmount || 0);
     const coupon = Number(b.coupon || b.coupon_rate || b.yield || 7.5);
     const annualInterest = Math.round(faceVal * (coupon / 100));
+    totalBondPrincipal += faceVal;
 
     return {
       issuerName: b.bondName || b.securityName || b.name || 'Corporate / Govt Bond',
@@ -356,19 +449,30 @@ export function calculateInterestIncome(data) {
   const taxableBondInterest = bondDetails.filter(b => !b.isTaxFree).reduce((sum, b) => sum + b.annualInterest, 0);
   const taxFreeBondInterest = bondDetails.filter(b => b.isTaxFree).reduce((sum, b) => sum + b.annualInterest, 0);
 
-  const totalTaxableInterest = Math.round(fdInterest + savingsInterest + taxableBondInterest);
+  // Section 80TTA deduction (Up to ₹10,000 on savings account interest)
   const section80TTAEligible = Math.min(Math.round(savingsInterest), TAX_RULES.fdAndSavingsInterest.section80TTA);
+
+  // Estimated Section 194A TDS on FD interest (10% if FD interest exceeds ₹40,000)
+  const estimatedTdsOnFd = fdInterest >= TAX_RULES.fdAndSavingsInterest.tdsThreshold
+    ? Math.round(fdInterest * 0.10)
+    : 0;
+
+  const totalTaxableInterest = Math.round(fdInterest + savingsInterest + taxableBondInterest);
 
   return {
     fdDetails,
     savingsDetails,
     bondDetails,
+    totalFdPrincipal: Math.round(totalFdPrincipal),
+    totalSavingsBalance: Math.round(totalSavingsBalance),
+    totalBondPrincipal: Math.round(totalBondPrincipal),
     fdInterest: Math.round(fdInterest),
     savingsInterest: Math.round(savingsInterest),
     taxableBondInterest: Math.round(taxableBondInterest),
     taxFreeBondInterest: Math.round(taxFreeBondInterest),
     total: totalTaxableInterest,
-    section80TTAEligible
+    section80TTAEligible,
+    estimatedTdsOnFd
   };
 }
 
@@ -555,6 +659,7 @@ export function estimateOverallTaxLiability(taxComputation) {
     slabIncome = 0,
     ltcgEquity = 0,
     stcgEquity = 0,
+    equityComputation = null,
     otherCapitalGains = [],
     deductions = { totalDeductions: 0 }
   } = taxComputation;
@@ -563,14 +668,30 @@ export function estimateOverallTaxLiability(taxComputation) {
   const netTaxableSlabIncome = Math.max(0, slabIncome - (deductions.totalDeductions || 0));
   const slabTax = calculateSlabTax(netTaxableSlabIncome, TAX_RULES.slabRatesNewRegime2025_26);
 
-  // 2. Equity LTCG (₹1.25L Exemption applied before 12.5% rate)
-  const ltcgTaxableAmount = Math.max(0, ltcgEquity - TAX_RULES.equity.ltcgExemptionLimit);
-  const ltcgTax = Math.round(ltcgTaxableAmount * TAX_RULES.equity.ltcgRate);
+  // 2. Equity Capital Gains Tax
+  let ltcgTaxableAmount = 0;
+  let ltcgTax = 0;
+  let stcgTax = 0;
+  let ltcgEquityGross = 0;
+  let stcgEquityGross = 0;
+  const ltcgExemption = TAX_RULES.equity.ltcgExemptionLimit;
 
-  // 3. Equity STCG @ 20%
-  const stcgTax = Math.round(Math.max(0, stcgEquity) * TAX_RULES.equity.stcgRate);
+  if (equityComputation) {
+    ltcgEquityGross = equityComputation.grossLtcg;
+    stcgEquityGross = equityComputation.grossStcg;
+    ltcgTaxableAmount = equityComputation.taxableLtcg;
+    ltcgTax = equityComputation.ltcgTax;
+    stcgTax = equityComputation.stcgTax;
+  } else {
+    // Direct parameters compatibility
+    ltcgEquityGross = Math.round(ltcgEquity);
+    stcgEquityGross = Math.round(stcgEquity);
+    ltcgTaxableAmount = Math.max(0, ltcgEquity - ltcgExemption);
+    ltcgTax = Math.round(ltcgTaxableAmount * TAX_RULES.equity.ltcgRate);
+    stcgTax = Math.round(Math.max(0, stcgEquity) * TAX_RULES.equity.stcgRate);
+  }
 
-  // 4. Other Capital Gains (Debt Fund gains, Property, Gold)
+  // 3. Other Capital Gains (Debt Fund gains, Property, Gold)
   const otherGainsTax = otherCapitalGains.reduce((sum, g) => {
     if (typeof g.applicableRate === 'number' && g.gainAmount > 0) {
       return sum + (g.gainAmount * g.applicableRate);
@@ -583,14 +704,14 @@ export function estimateOverallTaxLiability(taxComputation) {
   const totalTaxLiability = totalTaxBeforeCess + cess;
 
   return {
-    grossTotalIncome: Math.round(slabIncome + Math.max(0, ltcgEquity) + Math.max(0, stcgEquity) + otherCapitalGains.reduce((s, g) => s + Math.max(0, g.gainAmount || 0), 0)),
+    grossTotalIncome: Math.round(slabIncome + Math.max(0, ltcgEquityGross) + Math.max(0, stcgEquityGross) + otherCapitalGains.reduce((s, g) => s + Math.max(0, g.gainAmount || 0), 0)),
     netTaxableSlabIncome,
     slabTax,
-    ltcgEquityGross: Math.round(ltcgEquity),
-    ltcgExemption: TAX_RULES.equity.ltcgExemptionLimit,
+    ltcgEquityGross,
+    ltcgExemption,
     ltcgTaxableAmount,
     ltcgTax,
-    stcgEquityGross: Math.round(stcgEquity),
+    stcgEquityGross,
     stcgTax,
     otherCapitalGainsTax: Math.round(otherGainsTax),
     totalTaxBeforeCess,
@@ -631,47 +752,81 @@ export async function aggregateAllTaxData(dbOrGetter, financialYear, ownerFilter
     familyOffice: getData('family_office_profile')
   };
 
-  // 1. Capital Gains & Asset Holdings
+  // 1. Full Holdings & Gains Calculation across all asset classes
   const stockHoldings = calculateCapitalGainsForStocks(rawData.stocks, fyStart, fyEnd);
   const mfHoldings = calculateCapitalGainsForMutualFunds(rawData.mf, fyStart, fyEnd);
-  const equityMfGains = mfHoldings.filter(g => g.category !== 'Debt');
-  const debtMfGains = mfHoldings.filter(g => g.category === 'Debt');
-  
-  const equityCapitalGains = [...stockHoldings, ...equityMfGains];
   const propertyHoldings = calculateCapitalGainsForProperty(rawData.property, fyStart, fyEnd);
   const goldHoldings = calculateCapitalGainsForGold(rawData.commodities, fyStart, fyEnd);
   const pmsHoldings = calculatePmsAndAlternatives(rawData.pms);
 
-  // Aggregate Equity LTCG and STCG
-  const ltcgEquity = equityCapitalGains.filter(g => g.gainType === 'LTCG').reduce((s, g) => s + g.gainAmount, 0);
-  const stcgEquity = equityCapitalGains.filter(g => g.gainType === 'STCG').reduce((s, g) => s + g.gainAmount, 0);
+  const equityMfGains = mfHoldings.filter(g => g.category !== 'Debt');
+  const debtMfGains = mfHoldings.filter(g => g.category === 'Debt');
+  const allEquityGains = [...stockHoldings, ...equityMfGains];
 
-  // 2. Interest Income & Other Sources
+  // 2. SEGREGATE REALIZED (SOLD IN FY) vs UNREALIZED (ACTIVE PORTFOLIO HOLDINGS)
+  // Realized items (Sales / Redemptions executed during this specific financial year)
+  const realizedStocks = stockHoldings.filter(s => s.isSold);
+  const realizedMfEquity = equityMfGains.filter(m => m.isRedeemed);
+  const realizedDebtGains = debtMfGains.filter(m => m.isRedeemed);
+  const realizedProperty = propertyHoldings.filter(p => p.isSold);
+  const realizedGold = goldHoldings.filter(g => g.isSold);
+
+  const realizedEquityList = [...realizedStocks, ...realizedMfEquity];
+  const realizedEquityComputation = computeNetCapitalGains(realizedEquityList);
+  const realizedDebtTotal = realizedDebtGains.reduce((s, g) => s + Math.max(0, g.gainAmount), 0);
+  const realizedPropertyGains = realizedProperty.reduce((s, p) => s + Math.max(0, p.gainAmount), 0);
+  const realizedGoldGains = realizedGold.reduce((s, g) => s + Math.max(0, g.gainAmount), 0);
+
+  // Unrealized items (Currently held active portfolio positions)
+  const unrealizedStocks = stockHoldings.filter(s => !s.isSold);
+  const unrealizedMfEquity = equityMfGains.filter(m => !m.isRedeemed);
+  const unrealizedDebtGains = debtMfGains.filter(m => !m.isRedeemed);
+  const unrealizedProperty = propertyHoldings.filter(p => !p.isSold);
+  const unrealizedGold = goldHoldings.filter(g => !g.isSold);
+
+  const unrealizedEquityList = [...unrealizedStocks, ...unrealizedMfEquity];
+  const unrealizedEquityComputation = computeNetCapitalGains(unrealizedEquityList);
+  const unrealizedDebtTotal = unrealizedDebtGains.reduce((s, g) => s + Math.max(0, g.gainAmount), 0);
+  const unrealizedPropertyGains = unrealizedProperty.reduce((s, p) => s + Math.max(0, p.gainAmount), 0);
+  const unrealizedGoldGains = unrealizedGold.reduce((s, g) => s + Math.max(0, g.gainAmount), 0);
+
+  // 3. Interest Income & Other Sources (Interest on FD, Savings, Bonds — NOT Principal)
   const interestIncome = calculateInterestIncome(rawData);
 
-  // 3. Rental Income
+  // 4. Rental Income (with 30% standard deduction)
   const rentalIncome = calculateRentalIncome(rawData.property);
 
-  // 4. Eligible Deductions
+  // 5. Eligible Deductions (80C, 80D, 80CCD, 80E, 24b)
   const deductions = calculateEligibleDeductions(rawData);
 
-  // 5. Slab Income (Interest + Net Taxable Rental + Debt Fund Gains taxed at slab)
-  const debtGainsTotal = debtMfGains.reduce((s, g) => s + Math.max(0, g.gainAmount), 0);
-  const slabIncome = interestIncome.total + rentalIncome.netTaxableRental + debtGainsTotal;
+  // 6. STATUTORY REALIZED TAX LIABILITY (Actual Tax Payable for the Financial Year)
+  // Legally payable ITR tax arises ONLY on actual sales/redemptions in FY + Interest + Net Rental
+  const realizedSlabIncome = interestIncome.total + rentalIncome.netTaxableRental + realizedDebtTotal;
+  const realizedOtherCapitalGains = [...realizedProperty, ...realizedGold];
 
-  // Other capital gains (Property + Gold)
-  const otherCapitalGains = [...propertyHoldings, ...goldHoldings];
-
-  // 6. Tax Liability
-  const taxLiability = estimateOverallTaxLiability({
-    slabIncome,
-    ltcgEquity,
-    stcgEquity,
-    otherCapitalGains,
+  const realizedTaxLiability = estimateOverallTaxLiability({
+    slabIncome: realizedSlabIncome,
+    equityComputation: realizedEquityComputation,
+    otherCapitalGains: realizedOtherCapitalGains,
     deductions
   });
 
-  // 7. Portfolio Master Totals across every module
+  // 7. PROJECTED TOTAL PORTFOLIO TAX LIABILITY (Hypothetical Liquidation for Wealth/Tax Planning)
+  const allEquityComputation = computeNetCapitalGains(allEquityGains);
+  const projectedSlabIncome = interestIncome.total + rentalIncome.netTaxableRental + realizedDebtTotal + unrealizedDebtTotal;
+  const projectedOtherCapitalGains = [...propertyHoldings, ...goldHoldings];
+
+  const projectedTaxLiability = estimateOverallTaxLiability({
+    slabIncome: projectedSlabIncome,
+    equityComputation: allEquityComputation,
+    otherCapitalGains: projectedOtherCapitalGains,
+    deductions
+  });
+
+  // Default tax liability represents statutory realized liability (with projected available for planning)
+  const taxLiability = realizedTaxLiability;
+
+  // 8. Portfolio Master Balance Sheet Totals
   const totalStocksVal = stockHoldings.reduce((s, i) => s + i.currentValue, 0);
   const totalMfVal = mfHoldings.reduce((s, i) => s + i.currentValue, 0);
   const totalPropertyVal = propertyHoldings.reduce((s, i) => s + i.marketValue, 0);
@@ -696,7 +851,9 @@ export async function aggregateAllTaxData(dbOrGetter, financialYear, ownerFilter
   return {
     financialYear,
     generatedAt: new Date().toISOString(),
-    equityCapitalGains,
+    equityCapitalGains: allEquityGains,
+    soldEquityRecords: realizedEquityList,
+    heldEquityRecords: unrealizedEquityList,
     debtCapitalGains: debtMfGains,
     propertyCapitalGains: propertyHoldings,
     goldCapitalGains: goldHoldings,
@@ -705,6 +862,10 @@ export async function aggregateAllTaxData(dbOrGetter, financialYear, ownerFilter
     rentalIncome,
     deductions,
     taxLiability,
+    realizedTaxLiability,
+    projectedTaxLiability,
+    realizedEquityComputation,
+    unrealizedEquityComputation,
     portfolioSummary: {
       netWorth,
       totalGrossAssets,
@@ -730,14 +891,53 @@ export async function aggregateAllTaxData(dbOrGetter, financialYear, ownerFilter
     insuranceList: rawData.insurance,
     retiralsList: rawData.retirals,
     owners: rawData.owners,
+    realizedSummary: {
+      stcgGross: realizedEquityComputation.grossStcg,
+      stclGross: realizedEquityComputation.grossStcl,
+      stcgNet: realizedEquityComputation.netStcg,
+      stcgTax: realizedEquityComputation.stcgTax,
+      ltcgGross: realizedEquityComputation.grossLtcg,
+      ltclGross: realizedEquityComputation.grossLtcl,
+      ltcgNet: realizedEquityComputation.netLtcgBeforeExemption,
+      ltcgExemption: realizedEquityComputation.ltcgExemptionApplied,
+      ltcgTaxable: realizedEquityComputation.taxableLtcg,
+      ltcgTax: realizedEquityComputation.ltcgTax,
+      debtGains: realizedDebtTotal,
+      propertyGains: realizedPropertyGains,
+      goldGains: realizedGoldGains,
+      totalRealizedTax: realizedTaxLiability.totalTaxLiability
+    },
+    unrealizedSummary: {
+      stcgGross: unrealizedEquityComputation.grossStcg,
+      stclGross: unrealizedEquityComputation.grossStcl,
+      stcgNet: unrealizedEquityComputation.netStcg,
+      stcgTax: unrealizedEquityComputation.stcgTax,
+      ltcgGross: unrealizedEquityComputation.grossLtcg,
+      ltclGross: unrealizedEquityComputation.grossLtcl,
+      ltcgNet: unrealizedEquityComputation.netLtcgBeforeExemption,
+      ltcgExemption: unrealizedEquityComputation.ltcgExemptionApplied,
+      ltcgTaxable: unrealizedEquityComputation.taxableLtcg,
+      ltcgTax: unrealizedEquityComputation.ltcgTax,
+      debtGains: unrealizedDebtTotal,
+      propertyGains: unrealizedPropertyGains,
+      goldGains: unrealizedGoldGains,
+      totalUnrealizedGains: unrealizedEquityComputation.grossStcg + unrealizedEquityComputation.grossLtcg + unrealizedDebtTotal + unrealizedPropertyGains + unrealizedGoldGains,
+      totalProjectedTax: projectedTaxLiability.totalTaxLiability
+    },
     summaryTotals: {
-      ltcgEquity,
-      stcgEquity,
-      debtGainsTotal,
+      stcgEquity: realizedEquityComputation.netStcg,
+      ltcgEquity: realizedEquityComputation.netLtcgBeforeExemption,
+      unrealizedStcgEquity: unrealizedEquityComputation.netStcg,
+      unrealizedLtcgEquity: unrealizedEquityComputation.netLtcgBeforeExemption,
+      totalUnrealizedGains: unrealizedEquityComputation.grossStcg + unrealizedEquityComputation.grossLtcg + unrealizedDebtTotal + unrealizedPropertyGains + unrealizedGoldGains,
+      debtGainsTotal: realizedDebtTotal,
       interestTotal: interestIncome.total,
+      fdPrincipal: interestIncome.totalFdPrincipal,
+      savingsBalance: interestIncome.totalSavingsBalance,
       rentalNetTaxable: rentalIncome.netTaxableRental,
       totalDeductions: deductions.totalDeductions,
-      totalTaxLiability: taxLiability.totalTaxLiability
+      totalTaxLiability: realizedTaxLiability.totalTaxLiability,
+      projectedTaxLiability: projectedTaxLiability.totalTaxLiability
     }
   };
 }

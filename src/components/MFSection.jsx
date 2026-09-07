@@ -126,12 +126,17 @@ export default function MFSection({ owners = [], showToast }) {
     }
   };
 
-  // 5-Minute Auto-Sync Interval for Real-Time Mutual Fund NAVs
+  // Auto-Sync Interval for Real-Time Mutual Fund NAVs (Mount sync + 5m interval)
   useEffect(() => {
     if (!data || data.length === 0) return;
+    
+    // Immediately sync on mount / load
+    const currentList = DB.get('mf') || [];
+    syncMutualFundNAVs(currentList, true);
+
     const autoSyncInterval = setInterval(() => {
-      const currentList = DB.get('mf') || [];
-      syncMutualFundNAVs(currentList, true);
+      const list = DB.get('mf') || [];
+      syncMutualFundNAVs(list, true);
     }, 5 * 60 * 1000);
     return () => clearInterval(autoSyncInterval);
   }, [data.length]);
@@ -410,6 +415,10 @@ export default function MFSection({ owners = [], showToast }) {
     setData(finalData);
     setPendingImport(null);
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
+
     const totalMarketVal = allocatedItems.reduce((s, it) => s + (Number(it.marketValue) || 0), 0);
     if (showToast) {
       showToast(`Successfully imported ${allocatedItems.length} Mutual Funds (${fmtCurr(totalMarketVal)})! Updating live NAVs...`, 'success');
@@ -466,10 +475,14 @@ export default function MFSection({ owners = [], showToast }) {
     setData(updatedList);
     setShowCasModal(false);
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    }
+
     if (showToast) {
       const msg = mergeMode === 'merge'
-        ? `CAS PDF imported: Updated ${updatedCount} and added ${insertedCount} schemes for ${ownerName || 'selected member'}! Updating live NAVs...`
-        : `CAS PDF imported: Replaced portfolio with ${insertedCount} schemes for ${ownerName || 'selected member'}! Updating live NAVs...`;
+        ? `CAS Statement imported: Updated ${updatedCount} and added ${insertedCount} schemes for ${ownerName || 'selected member'}! Updating live NAVs...`
+        : `CAS Statement imported: Replaced portfolio with ${insertedCount} schemes for ${ownerName || 'selected member'}! Updating live NAVs...`;
       showToast(msg, 'success');
     }
     // Automatically update latest NAVs

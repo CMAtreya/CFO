@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // MyCFO — Consolidated Account Statement (CAS) PDF Parser Engine
-// Supports CAMS, KFintech, CDSL, NSDL, MFCentral, and Broker CAS statements
+// Supports CAMS, KFintech/KFinKart, CDSL, NSDL, MFCentral, and Broker CAS statements
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const { PDFDocument } = require('pdf-lib');
@@ -10,7 +10,7 @@ const pdfParse = require('pdf-parse');
  * Infer category and fund type from scheme name
  */
 function inferCategoryFromName(schemeName = '') {
-  const name = schemeName.toLowerCase();
+  const name = String(schemeName || '').toLowerCase();
 
   let fundType = 'Equity';
   let fundSubType = 'Flexi Cap';
@@ -21,11 +21,12 @@ function inferCategoryFromName(schemeName = '') {
       name.includes('banking and psu') || name.includes('floater') || name.includes('floating rate') || 
       name.includes('treasury') || name.includes('dynamic bond') || name.includes('ultra short') || 
       name.includes('low duration') || name.includes('medium duration') || name.includes('long duration') ||
-      name.includes('fixed maturity') || name.includes('fmp')) {
+      name.includes('fixed maturity') || name.includes('fmp') || name.includes('income fund') ||
+      name.includes('accrual fund') || name.includes('g-sec')) {
     fundType = 'Debt';
-    if (name.includes('liquid')) fundSubType = 'Liquid';
+    if (name.includes('liquid') || name.includes('cash fund')) fundSubType = 'Liquid';
     else if (name.includes('overnight')) fundSubType = 'Overnight';
-    else if (name.includes('gilt')) fundSubType = 'Gilt';
+    else if (name.includes('gilt') || name.includes('g-sec') || name.includes('treasury')) fundSubType = 'Gilt';
     else if (name.includes('corporate bond')) fundSubType = 'Corporate Bond';
     else if (name.includes('short duration')) fundSubType = 'Short Duration';
     else if (name.includes('ultra short')) fundSubType = 'Ultra Short Duration';
@@ -37,33 +38,35 @@ function inferCategoryFromName(schemeName = '') {
     else if (name.includes('floater') || name.includes('floating rate')) fundSubType = 'Floating Rate';
     else fundSubType = 'Debt General';
   } else if (name.includes('hybrid') || name.includes('balanced') || name.includes('arbitrage') || 
-             name.includes('multi asset') || name.includes('equity savings') || name.includes('dynamic asset') ||
-             name.includes('dynamic asset allocation') || name.includes('balanced advantage')) {
+             name.includes('multi asset') || name.includes('multi-asset') || name.includes('equity savings') || 
+             name.includes('dynamic asset') || name.includes('dynamic asset allocation') || 
+             name.includes('balanced advantage') || name.includes('baf')) {
     fundType = 'Hybrid';
     if (name.includes('arbitrage')) fundSubType = 'Arbitrage';
-    else if (name.includes('balanced advantage') || name.includes('dynamic asset')) fundSubType = 'Balanced Advantage';
+    else if (name.includes('balanced advantage') || name.includes('dynamic asset') || name.includes('baf')) fundSubType = 'Balanced Advantage';
     else if (name.includes('multi asset') || name.includes('multi-asset')) fundSubType = 'Multi Asset';
     else if (name.includes('equity savings')) fundSubType = 'Equity Savings';
     else if (name.includes('conservative')) fundSubType = 'Conservative Hybrid';
     else fundSubType = 'Aggressive Hybrid';
-  } else if (name.includes('gold') || name.includes('silver') || name.includes('commodity')) {
+  } else if (name.includes('gold') || name.includes('silver') || name.includes('commodity') || name.includes('commodities')) {
     fundType = 'Commodity';
     fundSubType = name.includes('silver') ? 'Silver ETF / Fund' : 'Gold ETF / Fund';
   } else if (name.includes('global') || name.includes('international') || name.includes('nasdaq') || 
              name.includes('us equity') || name.includes('world') || name.includes('greater china') || 
-             name.includes('asian') || name.includes('europe') || name.includes('fund of fund')) {
+             name.includes('asian') || name.includes('europe') || name.includes('fund of fund') ||
+             name.includes('fof') || name.includes('offshore') || name.includes('overseas')) {
     fundType = 'International';
     fundSubType = 'International / Global Feeder';
   } else {
     // Equity sub-categories
     fundType = 'Equity';
-    if (name.includes('small cap') || name.includes('smallcap') || name.includes('small-cap')) fundSubType = 'Small Cap';
+    if (name.includes('small cap') || name.includes('smallcap') || name.includes('small-cap') || name.includes('emerging bluechip')) fundSubType = 'Small Cap';
     else if (name.includes('large & mid') || name.includes('large and mid') || name.includes('large & midcap')) fundSubType = 'Large & Mid Cap';
-    else if (name.includes('mid cap') || name.includes('midcap') || name.includes('mid-cap') || name.includes('emerging equities')) fundSubType = 'Mid Cap';
-    else if (name.includes('large cap') || name.includes('largecap') || name.includes('large-cap') || name.includes('bluechip') || name.includes('top 100') || name.includes('frontline')) fundSubType = 'Large Cap';
+    else if (name.includes('mid cap') || name.includes('midcap') || name.includes('mid-cap') || name.includes('emerging equities') || name.includes('mid-cap')) fundSubType = 'Mid Cap';
+    else if (name.includes('large cap') || name.includes('largecap') || name.includes('large-cap') || name.includes('bluechip') || name.includes('top 100') || name.includes('frontline') || name.includes('top 200')) fundSubType = 'Large Cap';
     else if (name.includes('elss') || name.includes('tax saver') || name.includes('tax advantage') || name.includes('tax relief') || name.includes('long term equity')) fundSubType = 'ELSS (Tax Saver)';
     else if (name.includes('index') || name.includes('nifty') || name.includes('sensex') || name.includes('etf')) fundSubType = 'Index / ETF';
-    else if (name.includes('focused') || name.includes('focus 25') || name.includes('focus 30')) fundSubType = 'Focused';
+    else if (name.includes('focused') || name.includes('focus 25') || name.includes('focus 30') || name.includes('focused equity')) fundSubType = 'Focused';
     else if (name.includes('value') || name.includes('contra') || name.includes('special situations')) fundSubType = 'Value / Contra';
     else if (name.includes('multicap') || name.includes('multi cap') || name.includes('multi-cap')) fundSubType = 'Multi Cap';
     else if (name.includes('dividend yield') || name.includes('dividend opportunity')) fundSubType = 'Dividend Yield';
@@ -71,7 +74,7 @@ function inferCategoryFromName(schemeName = '') {
              name.includes('infra') || name.includes('infrastructure') || name.includes('banking') || name.includes('financial') || 
              name.includes('energy') || name.includes('consumption') || name.includes('consumer') || name.includes('manufacturing') || 
              name.includes('services') || name.includes('auto') || name.includes('realty') || name.includes('defence') || 
-             name.includes('defense') || name.includes('business cycle') || name.includes('transportation')) {
+             name.includes('defense') || name.includes('business cycle') || name.includes('transportation') || name.includes('digital')) {
       fundSubType = 'Sectoral / Thematic';
     } else {
       fundSubType = 'Flexi Cap';
@@ -87,9 +90,9 @@ function inferCategoryFromName(schemeName = '') {
 function inferAMCOrFundHouse(text = '') {
   const amcPatterns = [
     { regex: /hdfc/i, name: 'HDFC Mutual Fund' },
-    { regex: /icici\s*pru|icici\s*prudential/i, name: 'ICICI Prudential Mutual Fund' },
+    { regex: /icici\s*pru|icici\s*prudential|icici/i, name: 'ICICI Prudential Mutual Fund' },
     { regex: /\bsbi\b|state\s*bank\s*of\s*india/i, name: 'SBI Mutual Fund' },
-    { regex: /nippon|reliance\s*mutual/i, name: 'Nippon India Mutual Fund' },
+    { regex: /nippon|reliance\s*mutual|reliance/i, name: 'Nippon India Mutual Fund' },
     { regex: /kotak/i, name: 'Kotak Mahindra Mutual Fund' },
     { regex: /axis/i, name: 'Axis Mutual Fund' },
     { regex: /parag\s*parikh|ppfas/i, name: 'PPFAS Mutual Fund' },
@@ -97,45 +100,47 @@ function inferAMCOrFundHouse(text = '') {
     { regex: /\bquant\b/i, name: 'Quant Mutual Fund' },
     { regex: /\buti\b/i, name: 'UTI Mutual Fund' },
     { regex: /\bdsp\b/i, name: 'DSP Mutual Fund' },
-    { regex: /aditya\s*birla|absl|birla\s*sun\s*life/i, name: 'Aditya Birla Sun Life Mutual Fund' },
+    { regex: /aditya\s*birla|absl|birla\s*sun\s*life|birla/i, name: 'Aditya Birla Sun Life Mutual Fund' },
     { regex: /tata/i, name: 'Tata Mutual Fund' },
     { regex: /franklin\s*templeton|franklin/i, name: 'Franklin Templeton Mutual Fund' },
     { regex: /invesco/i, name: 'Invesco Mutual Fund' },
     { regex: /motilal\s*oswal|motilal/i, name: 'Motilal Oswal Mutual Fund' },
-    { regex: /canara\s*robeco/i, name: 'Canara Robeco Mutual Fund' },
+    { regex: /canara\s*robeco|canara/i, name: 'Canara Robeco Mutual Fund' },
     { regex: /bandhan|idfc/i, name: 'Bandhan Mutual Fund' },
     { regex: /sundaram/i, name: 'Sundaram Mutual Fund' },
     { regex: /pgim/i, name: 'PGIM India Mutual Fund' },
     { regex: /whiteoak|white\s*oak/i, name: 'WhiteOak Capital Mutual Fund' },
-    { regex: /mahindra\s*manulife/i, name: 'Mahindra Manulife Mutual Fund' },
+    { regex: /mahindra\s*manulife|manulife/i, name: 'Mahindra Manulife Mutual Fund' },
     { regex: /edelweiss/i, name: 'Edelweiss Mutual Fund' },
     { regex: /groww/i, name: 'Groww Mutual Fund' },
     { regex: /zerodha/i, name: 'Zerodha Fund House' },
     { regex: /navi/i, name: 'Navi Mutual Fund' },
     { regex: /hsbc/i, name: 'HSBC Mutual Fund' },
-    { regex: /baroda\s*bnp|bnp\s*paribas/i, name: 'Baroda BNP Paribas Mutual Fund' },
+    { regex: /baroda\s*bnp|bnp\s*paribas|baroda/i, name: 'Baroda BNP Paribas Mutual Fund' },
     { regex: /union/i, name: 'Union Mutual Fund' },
     { regex: /samco/i, name: 'Samco Mutual Fund' },
     { regex: /helios/i, name: 'Helios Mutual Fund' },
-    { regex: /trust\s*mutual|trust\s*amc/i, name: 'Trust Mutual Fund' },
+    { regex: /trust\s*mutual|trust\s*amc|trust/i, name: 'Trust Mutual Fund' },
     { regex: /360\s*one|iifl/i, name: '360 ONE Mutual Fund' },
-    { regex: /quantum\s*mutual|quantum\s*amc/i, name: 'Quantum Mutual Fund' },
-    { regex: /lic\s*mutual|lic\s*mf/i, name: 'LIC Mutual Fund' },
-    { regex: /iti\s*mutual|iti\s*amc/i, name: 'ITI Mutual Fund' },
+    { regex: /quantum\s*mutual|quantum\s*amc|quantum/i, name: 'Quantum Mutual Fund' },
+    { regex: /lic\s*mutual|lic\s*mf|lic/i, name: 'LIC Mutual Fund' },
+    { regex: /iti\s*mutual|iti\s*amc|iti/i, name: 'ITI Mutual Fund' },
     { regex: /taurus/i, name: 'Taurus Mutual Fund' },
-    { regex: /jm\s*financial/i, name: 'JM Financial Mutual Fund' },
+    { regex: /jm\s*financial|jm/i, name: 'JM Financial Mutual Fund' },
     { regex: /shriram/i, name: 'Shriram Mutual Fund' },
-    { regex: /bank\s*of\s*india|boi\s*axa|boi\s*mf/i, name: 'Bank of India Mutual Fund' },
-    { regex: /bajaj\s*finserv/i, name: 'Bajaj Finserv Mutual Fund' },
-    { regex: /old\s*bridge/i, name: 'Old Bridge Mutual Fund' }
+    { regex: /bank\s*of\s*india|boi\s*axa|boi\s*mf|boi/i, name: 'Bank of India Mutual Fund' },
+    { regex: /bajaj\s*finserv|bajaj/i, name: 'Bajaj Finserv Mutual Fund' },
+    { regex: /old\s*bridge/i, name: 'Old Bridge Mutual Fund' },
+    { regex: /capitalmind/i, name: 'Capitalmind Mutual Fund' },
+    { regex: /unifi/i, name: 'Unifi Mutual Fund' }
   ];
 
   for (const item of amcPatterns) {
     if (item.regex.test(text)) return item.name;
   }
 
-  const match = text.match(/^([A-Za-z0-9&]+)\s+/);
-  if (match && match[1].length > 2) {
+  const match = String(text || '').match(/^([A-Za-z0-9&]+)\s+/);
+  if (match && match[1].length > 2 && !/mutual|fund|scheme|folio|statement|cams|kfin/i.test(match[1])) {
     return `${match[1]} Mutual Fund`;
   }
   return 'Mutual Fund Trust';
@@ -145,8 +150,8 @@ function inferAMCOrFundHouse(text = '') {
  * Clean and format scheme name
  */
 function cleanSchemeName(rawName = '') {
-  let name = rawName
-    .replace(/^scheme\s*name\s*[:\-]?\s*/i, '')
+  let name = String(rawName || '')
+    .replace(/^scheme\s*(?:name|description)?\s*[:\-]?\s*/i, '')
     .replace(/\(isin\s*[:\-]?\s*[A-Za-z0-9]+\)/gi, '')
     .replace(/isin\s*[:\-]?\s*[A-Za-z0-9]+/gi, '')
     .replace(/registrar\s*[:\-]?\s*(cams|kfintech|karvy|franklin|ft|mfs)/gi, '')
@@ -154,8 +159,11 @@ function cleanSchemeName(rawName = '') {
     .replace(/arn\s*[:\-]?\s*[A-Za-z0-9\-]+/gi, '')
     .replace(/ucc\s*[:\-]?\s*[A-Za-z0-9\-]+/gi, '')
     .replace(/sub\s*total[\s\S]*/i, '')
+    .replace(/closing\s*balance[\s\S]*/i, '')
+    .replace(/folio\s*no[\s\S]*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+  name = name.replace(/^[-–—:,.\s]+|[-–—:,.\s]+$/g, '').trim();
   return name;
 }
 
@@ -165,7 +173,8 @@ function cleanSchemeName(rawName = '') {
 function cleanFolioNumber(rawFolio = '') {
   if (!rawFolio) return 'N/A';
   let folio = String(rawFolio)
-    .replace(/^folio\s*(?:no|number)?\s*[:\-.]?\s*/i, '')
+    .replace(/^folio\s*(?:no|number|#)?\s*[:\-.]?\s*/i, '')
+    .replace(/^account\s*(?:no|number|#)?\s*[:\-.]?\s*/i, '')
     .replace(/[\s\t]+/g, '')
     .trim();
   folio = folio.replace(/^[/\-]+|[/\-]+$/g, '');
@@ -179,8 +188,6 @@ function extractTransactions(blockLines) {
   const fullText = Array.isArray(blockLines) ? blockLines.join('\n') : blockLines;
   const transactions = [];
 
-  // Match standard transaction rows:
-  // Date (dd-mmm-yyyy, dd/mm/yyyy, dd-mm-yyyy) + Description + Amount + Units + NAV + Balance
   const txnRegex = /(\d{1,2}[-/][A-Za-z]{3}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\s+([A-Za-z0-9\s.,&/\-_()]+?)\s+\(?([0-9,]+\.?\d*)\)?\s+\(?([0-9,]+\.?\d*)\)?\s+\(?([0-9,]+\.?\d*)\)?\s+\(?([0-9,]+\.?\d*)\)?/g;
 
   let match;
@@ -261,7 +268,6 @@ function aggregateTransactionsToHolding(transactions, closingUnitsFallback = 0, 
 
 /**
  * Parse NSDL / CDSL / Summary Table Format
- * Rows like: INF846K01164 Axis Bluechip Fund - Growth 9102938472 500.000 52.4500 26,225.00 20,000.00
  */
 function parseTabularCAS(lines) {
   const schemes = [];
@@ -269,24 +275,22 @@ function parseTabularCAS(lines) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    // Check for ISIN at start of line or embedded in tabular row
-    const isinMatch = line.match(/\b(INF[A-Za-z0-9]{9})\b/);
+    const isinMatch = line.match(/\b(INF[A-Za-z0-9]{9})\b/i);
     if (!isinMatch) continue;
 
     const isin = isinMatch[1].toUpperCase();
     
-    // Look around line for multi-line tabular entries (e.g. NSDL eCAS where name is on next line)
     let combinedLine = line;
-    if (i + 1 < lines.length && !lines[i + 1].match(/\bINF[A-Za-z0-9]{9}\b/)) {
+    if (i + 1 < lines.length && !lines[i + 1].match(/\bINF[A-Za-z0-9]{9}\b/i)) {
       combinedLine += ' ' + lines[i + 1];
-      if (i + 2 < lines.length && !lines[i + 2].match(/\bINF[A-Za-z0-9]{9}\b/) && !lines[i + 2].match(/Total|Sub\s*Total/i)) {
+      if (i + 2 < lines.length && !lines[i + 2].match(/\bINF[A-Za-z0-9]{9}\b/i) && !lines[i + 2].match(/Total|Sub\s*Total/i)) {
         combinedLine += ' ' + lines[i + 2];
       }
     }
 
-    const afterIsin = combinedLine.substring(combinedLine.indexOf(isin) + isin.length).trim();
+    const isinIdx = combinedLine.toUpperCase().indexOf(isin);
+    const afterIsin = combinedLine.substring(isinIdx + isin.length).trim();
 
-    // Match decimal / financial numeric tokens
     const numberMatches = afterIsin.match(/([0-9,]+\.\d{2,4}|[0-9,]{3,}\.\d+)/g) || afterIsin.match(/([0-9,]+\.\d{2,4}|[0-9,]{4,})/g);
     if (!numberMatches || numberMatches.length < 2) continue;
 
@@ -318,16 +322,14 @@ function parseTabularCAS(lines) {
 
     if (units <= 0) continue;
 
-    // Extract Text Part before numbers
     const firstNumStr = numberMatches[0];
     const numStartIndex = afterIsin.indexOf(firstNumStr);
     let textPart = numStartIndex !== -1 ? afterIsin.substring(0, numStartIndex).trim() : afterIsin;
 
-    // Separate folio from scheme name
     let folioNo = 'N/A';
     let schemeName = textPart;
 
-    const folioMatch = textPart.match(/([0-9_/\-]{5,30})$/) || combinedLine.match(/folio\s*(?:no|number)?\s*[:\-.]?\s*([A-Za-z0-9_/\-]+)/i);
+    const folioMatch = textPart.match(/([0-9_/\-]{5,30})$/) || combinedLine.match(/folio\s*(?:no|number|#)?\s*[:\-.]?\s*([A-Za-z0-9_/\-]+)/i);
     if (folioMatch) {
       folioNo = folioMatch[1].trim();
       if (textPart.endsWith(folioMatch[0])) {
@@ -380,7 +382,6 @@ function extractCASData(rawText = '') {
     return { isValidCAS: false, error: 'Empty statement text' };
   }
 
-  // Normalize text: replace carriage returns and non-breaking spaces
   const normalizedText = rawText
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
@@ -389,23 +390,21 @@ function extractCASData(rawText = '') {
 
   const lines = normalizedText.split('\n').map(l => l.trim()).filter(Boolean);
 
-  // Validation pattern: broad check for mutual fund statements
-  const isLikelyCAS = /consolidated\s*account\s*statement|folio|cams|kfin|karvy|cdsl|nsdl|mutual\s*fund|closing\s*balance|unit\s*balance|nav|valuation|\bINF[A-Za-z0-9]{9}\b/i.test(normalizedText);
+  const isLikelyCAS = /consolidated\s*account\s*statement|folio|cams|kfin|karvy|cdsl|nsdl|mfcentral|mutual\s*fund|closing\s*balance|unit\s*balance|nav|valuation|\bINF[A-Za-z0-9]{9}\b/i.test(normalizedText);
   if (!isLikelyCAS) {
     return { isValidCAS: false, error: 'The uploaded file does not appear to be a recognized Mutual Fund CAS statement.' };
   }
 
-  // Extract Investor Metadata
   let investorName = '';
   let statementPeriod = '';
   let pan = '';
 
-  for (let i = 0; i < Math.min(lines.length, 80); i++) {
+  for (let i = 0; i < Math.min(lines.length, 100); i++) {
     const line = lines[i];
     if (!investorName) {
       const nameMatch = line.match(/(?:investor\s*name|holder\s*name|client\s*name|name\s*of\s*(?:the\s*)?investor|name\s*of\s*(?:the\s*)?holder|investor|holder|name)\s*[:\-]\s*([A-Za-z\s.]{3,40})/i) || 
                          line.match(/^(?:mr\.|mrs\.|ms\.|dr\.)\s+([A-Za-z\s.]{3,40})$/i);
-      if (nameMatch && !/statement|consolidated|cams|kfintech|nsdl|cdsl|portfolio|summary/i.test(nameMatch[1])) {
+      if (nameMatch && !/statement|consolidated|cams|kfintech|nsdl|cdsl|mfcentral|portfolio|summary/i.test(nameMatch[1])) {
         investorName = nameMatch[1].trim();
       }
     }
@@ -419,21 +418,18 @@ function extractCASData(rawText = '') {
     }
   }
 
-  // ─── STRATEGY 1: Block-Based Extraction (CAMS / KFintech / MFCentral) ────────
+  // ─── STRATEGY 1: Block-Based Section Extraction (MFCentral, CAMS, KFintech) ─
   const schemeBlocks = [];
   let currentBlock = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     
-    // Check if line indicates the start of a new scheme / folio block
-    const isFolioStart = /folio\s*(?:no|number)?\s*[:\-.]?\s*[A-Za-z0-9_/\-]+/i.test(line);
-    const isIsinStart = /\(isin\s*[:\-]?\s*INF[A-Za-z0-9]{9}\)/i.test(line);
-    const isSchemeHeading = /-(?:Growth|IDCW|Dividend|Direct|Regular)/i.test(line) && 
-                            /fund|scheme|growth/i.test(line) && 
-                            !/closing|balance|nav|cost|value|valuation|date|transaction/i.test(line);
+    const isFolioStart = /(?:folio|account)\s*(?:no|number|#)?\s*[:\-.]?\s*[A-Za-z0-9_/\-]+/i.test(line);
+    const isSchemeHeading = /^scheme\s*(?:name|description)?\s*[:\-]/i.test(line);
+    const isAmcHeading = /^[A-Za-z0-9&\s]+\s+Mutual\s+Fund\s*$/i.test(line) && line.length < 50;
 
-    if ((isFolioStart || isIsinStart || isSchemeHeading) && currentBlock.length > 3) {
+    if ((isFolioStart || isSchemeHeading || isAmcHeading) && currentBlock.length > 2) {
       schemeBlocks.push(currentBlock);
       currentBlock = [line];
     } else {
@@ -449,38 +445,47 @@ function extractCASData(rawText = '') {
   schemeBlocks.forEach((block, bIdx) => {
     const blockText = block.join('\n');
 
-    // Extract Folio Number
     let folioNumber = '';
-    const folioMatch = blockText.match(/folio\s*(?:no|number)?\s*[:\-.\s]*([A-Za-z0-9_/\-\s]+?)(?:\n|registrar|isin|advisor|pan|kyc|$)/i);
+    const folioMatch = blockText.match(/(?:folio|account)\s*(?:no|number|#)?\s*[:\-.]?\s*([0-9A-Za-z_/\-]+(?:\s*[/\-]\s*[0-9A-Za-z_/\-]+)*)/i);
     if (folioMatch) {
-      folioNumber = folioMatch[1].trim().split('\n')[0].replace(/\s+/g, ' ');
+      folioNumber = folioMatch[1].trim().replace(/\s+/g, '');
     }
 
-    // Extract ISIN
     let isin = '';
     const isinMatch = blockText.match(/\b(INF[A-Za-z0-9]{9})\b/i);
     if (isinMatch) isin = isinMatch[1].toUpperCase();
 
-    // Extract Scheme Name
     let schemeName = '';
 
-    // Check previous block lines (sometimes scheme name sits just above the folio start)
-    const prevBlock = bIdx > 0 ? schemeBlocks[bIdx - 1] : [];
-    const prevTail = prevBlock.slice(-3);
-    const candidateLines = [...prevTail, ...block.slice(0, 8)];
+    const explicitSchemeMatch = blockText.match(/(?:scheme\s*name|scheme\s*description|fund\s*name|scheme)\s*[:\-]\s*([^\n\r]+)/i);
+    if (explicitSchemeMatch) {
+      const cand = explicitSchemeMatch[1].trim();
+      if (!/folio|registrar|isin|closing|balance/i.test(cand) && cand.length > 5) {
+        schemeName = cleanSchemeName(cand);
+      }
+    }
 
-    for (const l of candidateLines) {
-      if (/fund|scheme|growth|idcw|direct|regular|bluechip|cap|index|tax|liquid|hybrid/i.test(l) &&
-          !/folio|registrar|cams|kfintech|transaction|date|amount|closing|balance|valuation|cost|total|advisor|pan|isin|ucc/i.test(l) &&
-          l.length > 8) {
-        schemeName = cleanSchemeName(l);
-        break;
+    if (!schemeName) {
+      const prevBlock = bIdx > 0 ? schemeBlocks[bIdx - 1] : [];
+      const prevTail = prevBlock.slice(-3);
+      const candidateLines = [...prevTail, ...block.slice(0, 10)];
+
+      for (const l of candidateLines) {
+        if (/^[A-Za-z0-9&\s]+\s+Mutual\s+Fund\s*$/i.test(l)) continue;
+        
+        if (/fund|scheme|growth|idcw|direct|regular|bluechip|cap|index|tax|liquid|hybrid|arbitrage|equity|bond|gilt|etf/i.test(l) &&
+            !/folio|registrar|cams|kfintech|transaction|date|amount|closing|balance|valuation|cost|total|advisor|pan|isin|ucc|statement|period/i.test(l) &&
+            l.length > 6) {
+          schemeName = cleanSchemeName(l);
+          break;
+        }
       }
     }
 
     if (!schemeName) {
       for (const line of block) {
-        if (/fund/i.test(line) && !/folio|registrar|cams|kfintech|transaction|consolidated|statement/i.test(line) && line.length > 8) {
+        if (/^[A-Za-z0-9&\s]+\s+Mutual\s+Fund\s*$/i.test(line)) continue;
+        if (/fund/i.test(line) && !/folio|registrar|cams|kfintech|transaction|consolidated|statement|period|closing/i.test(line) && line.length > 6) {
           schemeName = cleanSchemeName(line);
           break;
         }
@@ -491,43 +496,48 @@ function extractCASData(rawText = '') {
       schemeName = `Mutual Fund (${isin})`;
     }
 
-    if (!schemeName) return; // Skip non-scheme blocks
+    if (!schemeName) return;
 
     const amc = inferAMCOrFundHouse(schemeName + ' ' + blockText);
     const { fundType, fundSubType } = inferCategoryFromName(schemeName);
 
-    // Extract Closing Units
     let closingUnits = 0;
     let costValue = 0;
     let valuationNav = 0;
     let marketValuation = 0;
+    let navDate = '';
 
-    const unitsMatch = blockText.match(/(?:closing\s*(?:unit)?\s*balance|current\s*units|total\s*units|balance\s*units|unit\s*balance|units)\s*[:\-]?\s*([0-9,]+\.?\d*)/i);
+    const unitsMatch = blockText.match(/(?:closing\s*(?:unit)?\s*balance|current\s*units|total\s*units|balance\s*units|unit\s*balance|units|balance)\s*(?:\([^)]+\))?\s*[:\-]?\s*([0-9,]+\.?\d*)/i);
     if (unitsMatch && unitsMatch[1]) {
       closingUnits = parseFloat(unitsMatch[1].replace(/,/g, '')) || 0;
     }
 
-    const costMatch = blockText.match(/(?:total\s*cost\s*value|total\s*cost|cost\s*value|cost\s*amount|invested\s*amount|total\s*invested)\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i);
+    const costMatch = blockText.match(/(?:total\s*cost\s*value|total\s*cost|cost\s*value|cost\s*of\s*investment|cost\s*amount|invested\s*amount|total\s*invested|purchase\s*value|invested\s*value|investment\s*cost|cost)\s*(?:\([^)]+\))?\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i);
     if (costMatch && costMatch[1]) {
       costValue = parseFloat(costMatch[1].replace(/,/g, '')) || 0;
     }
 
-    const valuationMatch = blockText.match(/(?:market\s*value|valuation|current\s*value)\s*(?:as\s*on\s*[^:\n]+|on\s*[^:\n]+)?\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i);
+    const valuationMatch = blockText.match(/(?:market\s*value|total\s*valuation|valuation|current\s*value|market\s*valuation|total\s*market\s*value|holding\s*value)\s*(?:\([^)]+\)|as\s*on\s*[^:\n]+|on\s*[^:\n]+)?\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i) ||
+                           blockText.match(/(?<!cost\s+|invested\s+|purchase\s+)\bvalue\s*(?:\([^)]+\)|as\s*on\s*[^:\n]+|on\s*[^:\n]+)?\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i);
     if (valuationMatch && valuationMatch[1]) {
       marketValuation = parseFloat(valuationMatch[1].replace(/,/g, '')) || 0;
     }
 
-    const navMatch = blockText.match(/nav\s*(?:as\s*on\s*[^:\n]+|on\s*[^:\n]+)?\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i);
+    const navMatch = blockText.match(/nav\s*(?:\([^)]+\)|as\s*on\s*[^:\n]+|on\s*[^:\n]+)?\s*[:\-]?\s*(?:inr|rs\.?)?\s*([0-9,]+\.?\d*)/i);
     if (navMatch && navMatch[1]) {
       valuationNav = parseFloat(navMatch[1].replace(/,/g, '')) || 0;
     }
 
-    // Extract individual transactions
+    const dateMatch = blockText.match(/(?:as\s*on|on|dated)\s*[:\-]?\s*(\d{1,2}[-/][A-Za-z]{3}[-/]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/i);
+    if (dateMatch) {
+      navDate = dateMatch[1];
+    }
+
     const transactions = extractTransactions(block);
     const aggregated = aggregateTransactionsToHolding(transactions, closingUnits, costValue);
 
     const finalUnits = aggregated.currentUnits > 0 ? aggregated.currentUnits : closingUnits;
-    if (finalUnits <= 0) return; // Skip liquidated or zero-balance schemes
+    if (finalUnits <= 0) return;
 
     const finalAvgNav = aggregated.avgPurchaseNav > 0 
       ? aggregated.avgPurchaseNav 
@@ -537,7 +547,7 @@ function extractCASData(rawText = '') {
       ? costValue 
       : (aggregated.totalInvested > 0 ? aggregated.totalInvested : (finalUnits * finalAvgNav));
 
-    const finalNav = valuationNav > 0 ? valuationNav : finalAvgNav;
+    const finalNav = valuationNav > 0 ? valuationNav : (marketValuation > 0 && finalUnits > 0 ? marketValuation / finalUnits : finalAvgNav);
     const finalMarketValue = marketValuation > 0 
       ? marketValuation 
       : (finalNav > 0 ? Math.round(finalUnits * finalNav * 100) / 100 : finalCostValue);
@@ -564,15 +574,15 @@ function extractCASData(rawText = '') {
       gainPct: Math.round(gainPct * 100) / 100,
       investmentType,
       sipAmount: aggregated.inferredSip || 0,
-      firstPurchaseDate: aggregated.firstPurchaseDate || '',
+      firstPurchaseDate: aggregated.firstPurchaseDate || (navDate || ''),
       transactionCount: transactions.length
     });
   });
 
-  // ─── STRATEGY 2: Tabular Line-by-Line Extraction (NSDL / CDSL / Summary) ───────
+  // ─── STRATEGY 2: Tabular Extraction (NSDL / CDSL / Summary Grids) ───────────
   const tabularSchemes = parseTabularCAS(lines);
 
-  // ─── STRATEGY 3: Merge & Deduplicate Schemes ────────────────────────────────
+  // ─── STRATEGY 3: Merge & Intelligent Deduplication ─────────────────────────
   const mergedSchemes = [...blockSchemes];
 
   for (const tabScheme of tabularSchemes) {
@@ -623,7 +633,6 @@ function getPasswordCandidates(rawPassword = '') {
   const lower = trimmed.toLowerCase();
   if (lower !== trimmed && lower !== upper) candidates.push(lower);
   
-  // Date variations e.g. 19-03-1990 -> 19031990
   const noDelim = trimmed.replace(/[-/.]/g, '');
   if (noDelim !== trimmed && noDelim.length >= 8) candidates.push(noDelim);
 
@@ -638,7 +647,6 @@ async function extractTextFromPdf(buffer, password = '') {
   const passwordList = getPasswordCandidates(password);
 
   for (const pwd of passwordList) {
-    // Attempt 1: Direct PDFJS load with password support (handles unencrypted, 40-bit, 128-bit, 256-bit AES)
     try {
       const loadingTask = PDFJS.getDocument({
         data: new Uint8Array(buffer),
@@ -687,7 +695,6 @@ async function extractTextFromPdf(buffer, password = '') {
       }
     }
 
-    // Attempt 2: pdf-lib decryption fallback
     try {
       const pdfDoc = await PDFDocument.load(buffer, {
         password: pwd || undefined,
@@ -753,7 +760,7 @@ async function checkPdfEncrypted(buffer) {
     });
     const doc = await (loadingTask.promise || loadingTask);
     if (typeof doc.destroy === 'function') doc.destroy();
-    return false; // Document loaded cleanly with no password!
+    return false;
   } catch (err) {
     const name = err.name || '';
     const msg = (err.message || '').toLowerCase();

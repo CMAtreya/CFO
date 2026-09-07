@@ -341,13 +341,13 @@ function drawExecutiveSummary(page, taxData, financialYear, { helveticaBold, hel
   y -= 25;
 
   const rows = [
-    { label: 'Income from Interest & Other Sources (Schedule OS)', gross: taxData.interestIncome?.total || 0, ded: taxData.interestIncome?.section80TTAEligible || 0, tax: 'Slab Rate' },
-    { label: 'Income from House Property (Schedule HP, Net)', gross: taxData.rentalIncome?.grossAnnualRental || 0, ded: taxData.rentalIncome?.standardDeduction || 0, tax: 'Slab Rate' },
-    { label: 'Short-Term Capital Gains - Equity (@ 20%)', gross: taxData.summaryTotals?.stcgEquity || 0, ded: 'Nil', tax: `Rs. ${formatIndianNumber(summary.stcgTax || 0)}` },
-    { label: 'Long-Term Capital Gains - Equity (@ 12.5%)', gross: taxData.summaryTotals?.ltcgEquity || 0, ded: `Rs. ${formatIndianNumber(Math.min(taxData.summaryTotals?.ltcgEquity || 0, 125000))}`, tax: `Rs. ${formatIndianNumber(summary.ltcgTax || 0)}` },
-    { label: 'Debt Mutual Funds Capital Gains (Taxed at Slab)', gross: taxData.summaryTotals?.debtGainsTotal || 0, ded: 'Nil (u/s 50AA)', tax: 'Slab Rate' },
-    { label: 'Property & Real Estate Capital Gains', gross: taxData.propertyCapitalGains?.reduce((s, p) => s + p.gainAmount, 0) || 0, ded: 'Indexation Choice', tax: '12.5% / 20%' },
-    { label: 'Gold & Commodities Capital Gains', gross: taxData.goldCapitalGains?.reduce((s, g) => s + g.gainAmount, 0) || 0, ded: 'SGB Exempt at Mat.', tax: '20% w/ Index' }
+    { label: 'Income from Interest & Other Sources (Schedule OS, Interest Only)', gross: taxData.interestIncome?.total || 0, ded: taxData.interestIncome?.section80TTAEligible || 0, tax: 'Slab Rate' },
+    { label: 'Income from House Property (Schedule HP, Net Rental)', gross: taxData.rentalIncome?.grossAnnualRental || 0, ded: taxData.rentalIncome?.standardDeduction || 0, tax: 'Slab Rate' },
+    { label: 'Realized STCG on FY Sales - Equity (@ 20% u/s 111A)', gross: taxData.realizedSummary?.stcgGross || taxData.summaryTotals?.stcgEquity || 0, ded: taxData.realizedSummary?.stclGross ? `Set-off: Rs. ${formatIndianNumber(taxData.realizedSummary.stclGross)}` : 'Nil', tax: `Rs. ${formatIndianNumber(summary.stcgTax || 0)}` },
+    { label: 'Realized LTCG on FY Sales - Equity (@ 12.5% u/s 112A)', gross: taxData.realizedSummary?.ltcgGross || taxData.summaryTotals?.ltcgEquity || 0, ded: `Rs. ${formatIndianNumber(taxData.realizedSummary?.ltcgExemption ?? Math.min(taxData.summaryTotals?.ltcgEquity || 0, 125000))}`, tax: `Rs. ${formatIndianNumber(summary.ltcgTax || 0)}` },
+    { label: 'Realized Debt Mutual Funds Gains (Taxed at Slab u/s 50AA)', gross: taxData.realizedSummary?.debtGains || taxData.summaryTotals?.debtGainsTotal || 0, ded: 'Nil (u/s 50AA)', tax: 'Slab Rate' },
+    { label: 'Realized Property & Real Estate Capital Gains', gross: taxData.realizedSummary?.propertyGains || 0, ded: 'Indexation / Choice', tax: '12.5% / 20%' },
+    { label: 'Active Portfolio Unrealized Gains (Planning, Not Taxable)', gross: taxData.unrealizedSummary?.totalUnrealizedGains || taxData.summaryTotals?.totalUnrealizedGains || 0, ded: 'Unsold in FY', tax: 'Rs. 0 (ITR Exempt)' }
   ];
 
   rows.forEach((r, idx) => {
@@ -435,13 +435,13 @@ function drawStocksSchedule(page, taxData, financialYear, { helveticaBold, helve
 
   drawScheduleTable(page, {
     title: '3. Schedule CG - Part A: Direct Equities & Stocks',
-    subtitle: 'Section 111A (STCG @ 20%) and Section 112A (LTCG @ 12.5% beyond Rs. 1.25L Exemption)',
+    subtitle: 'Section 111A (STCG @ 20%) & Section 112A (LTCG @ 12.5% beyond Rs. 1.25L Exemption) — Tax applies upon sale in FY',
     pageNum: 4,
     financialYear,
     columns,
     data: taxData.equityCapitalGains?.filter(g => g.ticker !== 'EQ-MF') || [],
-    totalLabel: 'Net Equity Stocks Value & Realized Gains',
-    noteText: 'Listed equity shares held for >=12 months qualify as LTCG (taxed at 12.5% after Rs. 1.25L annual exemption). Held <12 months qualify as STCG (taxed at 20%).',
+    totalLabel: 'Net Equity Stocks Value & Gains Breakdown',
+    noteText: 'Under Section 111A & 112A, tax applies ONLY upon sale during the FY on Net Gain (Sale - Cost Basis), NEVER on invested principal. Active holdings carry Rs. 0 tax in this FY.',
     helveticaBold,
     helvetica
   });
@@ -466,7 +466,7 @@ function drawEquityMfSchedule(page, taxData, financialYear, { helveticaBold, hel
     columns,
     data: taxData.equityCapitalGains?.filter(g => g.category?.includes('Equity') || g.isElss) || [],
     totalLabel: 'Total Equity Mutual Fund Portfolio Valuation',
-    noteText: 'ELSS schemes carry a mandatory 3-year statutory lock-in from allocation date and qualify for Section 80C deduction.',
+    noteText: 'Capital gains tax arises strictly upon redemption in the FY. Units currently held remain unrealized with Rs. 0 statutory tax in current FY. ELSS lock-in: 3 years.',
     helveticaBold,
     helvetica
   });
@@ -577,22 +577,22 @@ function drawPmsSchedule(page, taxData, financialYear, { helveticaBold, helvetic
 // ─── 10. Schedule OS — Income from Other Sources ────────────────────────────
 function drawIncomeFromOtherSources(page, taxData, financialYear, { helveticaBold, helvetica }) {
   const { width, height } = page.getSize();
-  drawPageHeader(page, '9. Schedule OS - Income from Other Sources', 'Itemized interest income from Fixed Deposits, Savings Accounts, and Taxable Bonds', financialYear, { helveticaBold, helvetica });
+  drawPageHeader(page, '9. Schedule OS - Income from Other Sources', 'Interest income on FDs, Savings, & Bonds (Taxed strictly on Interest, NOT on Principal)', financialYear, { helveticaBold, helvetica });
 
   let y = height - 120;
   const os = taxData.interestIncome || {};
 
   page.drawRectangle({ x: 40, y: y - 5, width: width - 80, height: 20, color: COLOR_EMERALD });
   page.drawText('Interest Stream / Institution', { x: 50, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
-  page.drawText('Applicable Section', { x: 240, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
-  page.drawText('Principal / Balance', { x: 350, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
-  page.drawText('Annual Interest', { x: 470, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
+  page.drawText('Applicable Section', { x: 230, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
+  page.drawText('Principal / Balance (Exempt)', { x: 340, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
+  page.drawText('Annual Interest (Taxable)', { x: 460, y: y + 2, size: 7.5, font: helveticaBold, color: rgb(1, 1, 1) });
   y -= 25;
 
   const items = [
-    { name: 'Fixed Deposit (FD) Accrued Interest', sec: 'Section 56(2)(id)', bal: `Across ${os.fdDetails?.length || 0} FDs`, amt: os.fdInterest || 0 },
-    { name: 'Savings Bank Accounts Interest', sec: 'Section 56(2)(id) (u/s 80TTA)', bal: `Across ${os.savingsDetails?.length || 0} Accounts`, amt: os.savingsInterest || 0 },
-    { name: 'Taxable Corporate Bonds & SGB Coupon (2.5%)', sec: 'Section 56(2)(id)', bal: 'Coupon Yields', amt: os.taxableBondInterest || 0 },
+    { name: 'Fixed Deposit (FD) Accrued Interest', sec: 'Section 56(2)(id)', bal: `Rs. ${formatIndianNumber(os.totalFdPrincipal || 0)} Principal`, amt: os.fdInterest || 0 },
+    { name: 'Savings Bank Accounts Interest', sec: 'Section 56(2)(id) (u/s 80TTA)', bal: `Rs. ${formatIndianNumber(os.totalSavingsBalance || 0)} Balance`, amt: os.savingsInterest || 0 },
+    { name: 'Taxable Corporate Bonds & SGB Coupon (2.5%)', sec: 'Section 56(2)(id)', bal: `Rs. ${formatIndianNumber(os.totalBondPrincipal || 0)} Cost`, amt: os.taxableBondInterest || 0 },
     { name: 'Tax-Free PSU Bonds (Exempt u/s 10(15))', sec: 'Section 10(15)(iv)(h)', bal: 'Exempt Yields', amt: os.taxFreeBondInterest || 0 }
   ];
 
@@ -601,16 +601,20 @@ function drawIncomeFromOtherSources(page, taxData, financialYear, { helveticaBol
       page.drawRectangle({ x: 40, y: y - 5, width: width - 80, height: 18, color: COLOR_EMERALD_LIGHT });
     }
     page.drawText(item.name, { x: 50, y, size: 7.5, font: helvetica, color: COLOR_TEXT_PRIMARY });
-    page.drawText(item.sec, { x: 240, y, size: 7.5, font: helvetica, color: COLOR_TEXT_MUTED });
-    page.drawText(item.bal, { x: 350, y, size: 7.5, font: helvetica, color: COLOR_TEXT_MUTED });
-    page.drawText(`Rs. ${formatIndianNumber(item.amt)}`, { x: 470, y, size: 8, font: helveticaBold, color: COLOR_TEXT_PRIMARY });
+    page.drawText(item.sec, { x: 230, y, size: 7.5, font: helvetica, color: COLOR_TEXT_MUTED });
+    page.drawText(item.bal, { x: 340, y, size: 7.5, font: helvetica, color: COLOR_TEXT_MUTED });
+    page.drawText(`Rs. ${formatIndianNumber(item.amt)}`, { x: 460, y, size: 8, font: helveticaBold, color: COLOR_TEXT_PRIMARY });
     y -= 22;
   });
 
   page.drawLine({ start: { x: 40, y: y + 10 }, end: { x: width - 40, y: y + 10 }, thickness: 1, color: COLOR_EMERALD });
   page.drawRectangle({ x: 40, y: y - 5, width: width - 80, height: 20, color: COLOR_EMERALD_LIGHT });
   page.drawText('Total Gross Taxable Interest Income (Added to Slab)', { x: 50, y: y + 2, size: 8, font: helveticaBold, color: COLOR_EMERALD });
-  page.drawText(`Rs. ${formatIndianNumber(os.total || 0)}`, { x: 470, y: y + 2, size: 9, font: helveticaBold, color: COLOR_EMERALD });
+  page.drawText(`Rs. ${formatIndianNumber(os.total || 0)}`, { x: 460, y: y + 2, size: 9, font: helveticaBold, color: COLOR_EMERALD });
+
+  y -= 30;
+  page.drawRectangle({ x: 40, y: y - 25, width: width - 80, height: 30, color: rgb(0.96, 0.97, 0.96), borderColor: COLOR_BORDER, borderWidth: 0.8 });
+  page.drawText('Statutory Note: Under Section 56(2)(id), ONLY interest earned/accrued is added to gross slab income. Deposit principal is a balance sheet capital asset and is 100% tax exempt.', { x: 50, y: y - 15, size: 6.8, font: helvetica, color: COLOR_TEXT_MUTED });
 
   drawPageFooter(page, 10, { helvetica });
 }
