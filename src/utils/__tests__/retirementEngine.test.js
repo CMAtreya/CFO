@@ -188,7 +188,7 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
 
     expect(trajectory).toHaveLength(95 - 35 + 1);
     const eventPoint = trajectory.find(p => p.age === 40);
-    expect(eventPoint.lifeEventCost).toBe(2500000);
+    expect(eventPoint.lifeEventCost).toBe(Math.round(2500000 * Math.pow(1.06, 5))); // 33,45,564 (inflated at age 40 / 5 yrs)
   });
 
   it('Section 3: calculates 8-pillar health score strictly bounded to 100 points', () => {
@@ -365,7 +365,8 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     // 2. Target Required Corpus
     // Expense_Retirement = 1,200,000 * (1 + 0.06)^23
     const expectedExpRet = Math.round(1200000 * Math.pow(1.06, 23));
-    const expectedTargetReq = Math.round(expectedExpRet / 0.04);
+    const factorN37 = (1 - Math.pow(1.08 / 1.07, 37)) / (0.07 - 0.08);
+    const expectedTargetReq = Math.round(expectedExpRet * factorN37);
     expect(output.target_required_metrics.expense_retirement).toBe(expectedExpRet);
     expect(output.target_required_metrics.target_required_corpus).toBe(expectedTargetReq);
 
@@ -377,9 +378,6 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     // 4. Calibrated Health Score
     expect(output.health_score.score).toBeGreaterThanOrEqual(0);
     expect(output.health_score.score).toBeLessThanOrEqual(100);
-    expect(output.health_score.monte_carlo_weight).toBe(0.5);
-    expect(output.health_score.peak_corpus_weight).toBe(0.3);
-    expect(output.health_score.diversification_weight).toBe(0.2);
 
     // 5. Generative AI CFO Advisor Analysis Layer
     const advisorAnalysis = generateAICFOAdvisorAnalysis(output);
@@ -432,15 +430,17 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     expect(res3.status).toBe('invalid_horizon');
     expect(res3.message).toContain('Life expectancy must be greater');
 
-    // 3. Valid inputs with SWR
+    // 3. Valid inputs (n = 30, r = 0.07, g = 0.08)
     const res4 = calculateTargetRequiredCorpus({
       annualExpenseAtRetirement: 6000000,
+      postRetirementRate: 0.07,
+      healthcareInflationRate: 0.08,
       retirementAge: 45,
-      targetAge: 75,
-      safeWithdrawalRate: 0.04
+      targetAge: 75
     });
     expect(res4.status).toBe('ok');
-    expect(res4.targetRequiredCorpus).toBe(150000000); // 60L / 0.04 = 1.5 Cr * 10 = 15 Cr
+    const factorRes4 = (1 - Math.pow(1.08 / 1.07, 30)) / (0.07 - 0.08);
+    expect(res4.targetRequiredCorpus).toBe(Math.round(6000000 * factorRes4)); // 193141336
 
     // 4. Growing annuity formula when SWR = 0
     const res5 = calculateTargetRequiredCorpus({
@@ -476,5 +476,41 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     const zeroExpAnalysis = generateAICFOAdvisorAnalysis(zeroExpEngine);
     expect(zeroExpAnalysis.surplus_status).toBe('Needs Setup');
     expect(zeroExpAnalysis.peak_corpus_commentary).toContain('Add your annual expenses to calculate your required retirement corpus');
+  });
+
+  it('Requirement 24 Audit Scenario: CurrentAge=35, RetAge=45, TargetAge=55, Expense=33.3L, Inf=6%, MedInf=8%, PostRet=9%', async () => {
+    const { calculateTargetRequiredCorpus, runDeterministicEngine } = await import('../retirementEngine');
+
+    // Expense today = ₹33.3 L
+    const annualExpenseToday = 3330000;
+    const yearsToRet = 10;
+    const expenseAtRet = Math.round(annualExpenseToday * Math.pow(1.06, yearsToRet));
+    expect(expenseAtRet).toBe(5963523); // ≈ ₹59.635 L
+
+    // TargetAge = 55 (n = 10, r = 9%, g = 8%)
+    // Factor = (1 - (1.08 / 1.09)^10) / (0.09 - 0.08) = 8.80467149...
+    const res55 = calculateTargetRequiredCorpus({
+      annualExpenseAtRetirement: expenseAtRet,
+      postRetirementRate: 0.09,
+      healthcareInflationRate: 0.08,
+      retirementAge: 45,
+      targetAge: 55
+    });
+    expect(res55.status).toBe('ok');
+    expect(res55.targetRequiredCorpus).toBe(52506882); // 5963523 * 8.80467149... = 5,25,06,882
+    expect(formatINR(res55.targetRequiredCorpus, true)).toBe('₹5.25 Cr'); // Exactly ₹5.25 Cr (NOT ₹14.9 Cr!)
+
+    // TargetAge = 75 (n = 30, r = 9%, g = 8%)
+    // Factor = (1 - (1.08 / 1.09)^30) / (0.09 - 0.08) = 24.15663...
+    const res75 = calculateTargetRequiredCorpus({
+      annualExpenseAtRetirement: expenseAtRet,
+      postRetirementRate: 0.09,
+      healthcareInflationRate: 0.08,
+      retirementAge: 45,
+      targetAge: 75
+    });
+    expect(res75.status).toBe('ok');
+    expect(res75.targetRequiredCorpus).toBe(144058510); // 5963523 * 24.15663... ≈ 14.41 Cr
+    expect(res75.targetRequiredCorpus / 10000000).toBeCloseTo(14.41, 1); // Exactly ~₹14.41 Cr (NOT ₹14.9 Cr!)
   });
 });

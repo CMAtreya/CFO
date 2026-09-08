@@ -183,8 +183,11 @@ describe('Retirement Backend Persistence & Data Integrity', () => {
     const retirementExpenseMonthly = Math.round(retirementExpenseAnnual / 12);
     expect(retirementExpenseMonthly).toBe(496960); // ~₹4.97 L/mo
 
-    const targetRequiredCorpus = Math.round(retirementExpenseAnnual / 0.04);
-    expect(targetRequiredCorpus).toBe(149088075); // ₹14.91 Cr
+    // Actuarial Growing Annuity Target Corpus (n = 30, r = 0.07, g = 0.08)
+    // Factor = (1 - (1.08/1.07)^30) / (0.07 - 0.08) = 32.187747...
+    const factorN30 = (1 - Math.pow(1.08 / 1.07, 30)) / (0.07 - 0.08);
+    const targetRequiredCorpus = Math.round(retirementExpenseAnnual * factorN30);
+    expect(targetRequiredCorpus).toBe(191967133); // ~₹19.20 Cr
 
     // 3. Safe Withdrawal Rate (SWR) Monthly Pension:
     const peakCorpus = 242000000; // 24.2 Cr
