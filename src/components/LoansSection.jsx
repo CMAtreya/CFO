@@ -1267,7 +1267,7 @@ export default function LoansSection({ owners = [], showToast }) {
                           <td className="py-3.5 px-3.5">
                             {owner ? (
                               <div className="flex items-center gap-2">
-                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
+                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} referrerPolicy="no-referrer" className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
                                 <span className="font-semibold text-[#191c1a] text-xs truncate max-w-[85px]">{owner.name}</span>
                               </div>
                             ) : (
@@ -1594,7 +1594,7 @@ export default function LoansSection({ owners = [], showToast }) {
                   <div key={o.owner.id} className="space-y-1 bg-[#f8faf6] p-3 rounded-xl border border-[#e1e3e0]">
                     <div className="flex justify-between items-center text-xs font-semibold">
                       <div className="flex items-center gap-2">
-                        <img src={getOwnerAvatar(o.owner.name)} alt={o.owner.name} className="w-5 h-5 rounded-full object-cover border border-white" />
+                        <img src={getOwnerAvatar(o.owner.name)} alt={o.owner.name} referrerPolicy="no-referrer" className="w-5 h-5 rounded-full object-cover border border-white" />
                         <span className="text-[#191c1a] font-extrabold">{o.owner.name}</span>
                       </div>
                       <span className="font-extrabold text-[#ba1a1a]">{fmtCurr(o.amt, true)} ({o.pct}%)</span>
@@ -1742,7 +1742,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
                     <div className="flex items-center justify-between pt-1 border-t border-[#e1e3e0]/60 text-[10px]">
                       <div className="flex items-center gap-1.5">
-                        <img src={getOwnerAvatar(ownerName)} alt={ownerName} className="w-4 h-4 rounded-full object-cover border border-white" />
+                        <img src={getOwnerAvatar(ownerName)} alt={ownerName} referrerPolicy="no-referrer" className="w-4 h-4 rounded-full object-cover border border-white" />
                         <span className="font-semibold text-[#191c1a]">{ownerName}</span>
                       </div>
                       <div className="flex items-center gap-2">

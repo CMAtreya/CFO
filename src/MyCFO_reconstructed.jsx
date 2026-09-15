@@ -5729,7 +5729,7 @@ export const PropertySection = ({
             return sign + "₹" + (absNum / 10000000).toFixed(2) + " Cr";
         }
         if (absNum >= 100000) {
-            return sign + "₹" + (absNum / 100000).toFixed(2) + " Lakh";
+            return sign + "₹" + (absNum / 100000).toFixed(2) + " L";
         }
         return sign + "₹" + absNum.toLocaleString("en-IN");
     };
@@ -5887,15 +5887,17 @@ export const PropertySection = ({
         const lower = name.toLowerCase();
         if (lower.includes("james")) {
             return jsxRuntimeExports.jsx("img", {
-                src: "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC",
+                src: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g_jm" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#002d1f"/><stop offset="100%" stop-color="#004532"/></linearGradient></defs><rect width="128" height="128" rx="36" fill="url(#g_jm)"/><circle cx="64" cy="48" r="22" fill="#dcfce7"/><path d="M28 108 C28 84, 44 76, 64 76 C84 76, 100 84, 100 108 Z" fill="#dcfce7"/></svg>')}`,
                 alt: name,
+                referrerPolicy: "no-referrer",
                 className: "w-10 h-10 rounded-full border border-solid border-outline-variant object-cover"
             });
         }
         if (lower.includes("sarah")) {
             return jsxRuntimeExports.jsx("img", {
-                src: "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR",
+                src: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g_sf" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0f766e"/><stop offset="100%" stop-color="#115e59"/></linearGradient></defs><rect width="128" height="128" rx="36" fill="url(#g_sf)"/><circle cx="64" cy="48" r="22" fill="#ccfbf1"/><path d="M28 108 C28 84, 44 76, 64 76 C84 76, 100 84, 100 108 Z" fill="#ccfbf1"/></svg>')}`,
                 alt: name,
+                referrerPolicy: "no-referrer",
                 className: "w-10 h-10 rounded-full border border-solid border-outline-variant object-cover"
             });
         }
@@ -6982,7 +6984,7 @@ export const PropertySection = ({
                             jsxRuntimeExports.jsx("div", {
                                 className: "h-48 rounded-xl overflow-hidden shadow-sm border border-solid border-outline-variant mb-6",
                                 children: jsxRuntimeExports.jsx("img", {
-                                    src: "https://lh3.googleusercontent.com/aida-public/AB6AXuDd9mMN3-ICb31HPOk8mfqMWTYqXw_sFGoQ_iKg0UsamhN7klhkAnIzlqQQWQ8qHDtvYBnf-zfi1cUlVoANHDPmAlbq_Y-dSguRRq5G718P8rBRMSN2FVuGT0IVsTvEBsLC-WCAcfw8ymcHxCLHsxo6JnfzO53Mi7Ax4Imv0rvhy70yPtJ9r2wO3TmepjkpJETZ7_fBsPiuRPiGG6JMkmAMnvjhs_EP-ki-Efa7ePFpfNluG49SxTXtiB-WziE6GnuUPypw9OUBZw50",
+                                    src: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300" viewBox="0 0 600 300"><defs><linearGradient id="pg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#002d1f"/><stop offset="100%" stop-color="#004532"/></linearGradient></defs><rect width="600" height="300" fill="url(#pg)"/><text x="50%" y="45%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="28" font-weight="bold" fill="#dcfce7">Prime Real Estate Property</text><text x="50%" y="60%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="14" fill="#86efac">MyCFO Private Asset Management</text></svg>')}`,
                                     alt: "Property View",
                                     className: "w-full h-full object-cover"
                                 })

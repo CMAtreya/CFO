@@ -58,7 +58,7 @@ const LOAN_PALETTE = [
   { bg: 'bg-[#404944]', stroke: '#404944', text: 'text-[#404944]' }       // Slate
 ];
 
-import { getFamilyAvatar } from '../utils/avatarHelper';
+import { getFamilyAvatar, generateInitialsAvatarSvg } from '../utils/avatarHelper';
 
 export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, showToast }) {
   const [lastUpdated, setLastUpdated] = useState(new Date());
@@ -995,6 +995,11 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                           <img 
                             src={avatarUrl} 
                             alt={member.name}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = generateInitialsAvatarSvg(member.name, member.relationship);
+                            }}
                             className={`w-7 h-7 rounded-full object-cover border-2 ${palette.border}`}
                           />
                           <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${palette.bg} border border-white`}></span>

@@ -398,7 +398,7 @@ function drawMasterAssetAllocation(page, taxData, financialYear, { helveticaBold
     { name: 'Direct Equities & Stocks', tax: 'STCG 20% / LTCG 12.5% u/s 112A', val: b.stocks || 0 },
     { name: 'Mutual Funds (Equity & Debt)', tax: 'Equity 12.5% / Debt at Slab Rate u/s 50AA', val: b.mf || 0 },
     { name: 'Fixed Deposits (FD)', tax: 'Taxed at Slab Rate (TDS u/s 194A)', val: b.fd || 0 },
-    { name: 'Savings Bank Accounts', tax: 'Section 80TTA deduction up to Rs. 10k', val: b.savings || 0 },
+    { name: 'Savings Bank Accounts', tax: 'Section 80TTA deduction up to Rs. 10,000', val: b.savings || 0 },
     { name: 'Retirement Assets (EPF, PPF, NPS)', tax: 'Section 80C & 80CCD(1B) / EEE Exemption', val: b.retirals || 0 },
     { name: 'Bonds & Fixed Income Securities', tax: 'Tax-Free u/s 10(15) vs Slab Rate', val: b.bonds || 0 },
     { name: 'Commodities & Gold (Physical + SGB)', tax: 'SGB Exempt at Maturity u/s 47(viic)', val: b.commodities || 0 },

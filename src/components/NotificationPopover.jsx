@@ -32,12 +32,12 @@ export const NotificationPopover = ({
   onNavigateToTab
 }) => {
   const popoverRef = useRef(null);
-  const [auditData, setAuditData] = useState(() => DB.getPageAudit(30));
+  const [auditData, setAuditData] = useState(() => DB.getPageAudit());
   const [activeTab, setActiveTab] = useState('needing_update');
   const [justUpdated, setJustUpdated] = useState(false);
 
   const refreshAudit = () => {
-    const audit = DB.getPageAudit(30);
+    const audit = DB.getPageAudit();
     setAuditData(audit);
     if (audit.needingUpdate.length === 0 && activeTab === 'needing_update') {
       setActiveTab('all');

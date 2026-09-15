@@ -78,9 +78,62 @@ export const isNSEMarketLive = () => {
 };
 
 /**
+ * Check if the browser or runtime has active internet connectivity
+ */
+export const isDeviceOnline = () => {
+  if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
+    return navigator.onLine;
+  }
+  return true;
+};
+
+/**
+ * Subscribe to online/offline network changes
+ */
+export const subscribeToNetworkChanges = (onOnline, onOffline) => {
+  if (typeof window === 'undefined') return () => {};
+  
+  const handleOnline = () => onOnline && onOnline();
+  const handleOffline = () => onOffline && onOffline();
+
+  window.addEventListener('online', handleOnline);
+  window.addEventListener('offline', handleOffline);
+
+  return () => {
+    window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
+  };
+};
+
+/**
+ * Internal fetch wrapper with AbortController timeout
+ */
+const fetchWithTimeout = async (url, options = {}, timeoutMs = 7000) => {
+  if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' && !navigator.onLine) {
+    throw new Error('Device is offline');
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const fetchOptions = controller ? { ...options, signal: controller.signal } : options;
+    const res = await fetch(url, fetchOptions);
+    if (timeoutId) clearTimeout(timeoutId);
+    return res;
+  } catch (err) {
+    if (timeoutId) clearTimeout(timeoutId);
+    throw err;
+  }
+};
+
+/**
  * Robust network fetch supporting Electron IPC and CORS proxies with fallbacks
  */
 const fetchText = async (url, options = {}) => {
+  if (!isDeviceOnline()) {
+    throw new Error('Device is offline. Please check your internet connection.');
+  }
+
+  // 1. Electron IPC Check
   if (typeof window !== 'undefined') {
     const api = window.api || window.electronAPI;
     if (api && typeof api.fetchUrl === 'function') {
@@ -95,30 +148,43 @@ const fetchText = async (url, options = {}) => {
     }
   }
 
-  // Browser Fallback with multi-proxy redundancy
+  const defaultHeaders = {
+    'Accept': 'application/json, text/plain, */*'
+  };
+  const mergedOptions = {
+    ...options,
+    headers: {
+      ...defaultHeaders,
+      ...(options.headers || {})
+    }
+  };
+
+  // 2. Try direct fetch first (works directly for MFAPI and native desktop/node)
+  try {
+    const directResponse = await fetchWithTimeout(url, mergedOptions, 5000);
+    if (directResponse.ok) {
+      return await directResponse.text();
+    }
+  } catch (e) {
+    // Direct fetch failed or blocked by CORS in browser, proceed to multi-proxy redundancy
+  }
+
+  // 3. Browser Fallback with multi-proxy redundancy
   const proxies = [
-    (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`
+    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+    (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`
   ];
 
   for (const proxyFn of proxies) {
     try {
       const proxiedUrl = proxyFn(url);
-      const response = await fetch(proxiedUrl, options);
+      const response = await fetchWithTimeout(proxiedUrl, options, 6000);
       if (response.ok) {
         return await response.text();
       }
     } catch (err) {
       // Continue to next proxy
     }
-  }
-
-  // Try direct fetch
-  try {
-    const directResponse = await fetch(url, options);
-    if (directResponse.ok) return await directResponse.text();
-  } catch (e) {
-    // ignore
   }
 
   throw new Error(`Unable to fetch market data from ${url}`);

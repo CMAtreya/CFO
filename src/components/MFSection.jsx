@@ -2,10 +2,10 @@ import React, { useState, useEffect, useMemo, useContext } from 'react';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
-import { SectionNavigationContext } from './SharedComponents';
+import { SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
-import { batchUpdateMutualFundNAVs } from '../utils/priceupdater';
+import { batchUpdateMutualFundNAVs, isDeviceOnline, subscribeToNetworkChanges } from '../utils/priceupdater';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import ImportCASModal from './ImportCASModal';
 import { ALL_MF_CATEGORIES, resolveFundCategory, inferCategoryFromFundName, buildCategoryAllocation } from '../utils/mfCategoryEngine';
@@ -30,17 +30,17 @@ const getCategoryBadgeClass = (subType) => {
 // Formatting Indian currency
 const fmtCurr = (val, compact = false, decimals = 0) => {
   const num = Number(val) || 0;
+  const absNum = Math.abs(num);
+  const prefix = num < 0 ? '-' : '';
   if (compact) {
-    if (Math.abs(num) >= 10000007) return `₹${(num / 10000000).toFixed(2)} Cr`;
-    if (Math.abs(num) >= 100005) return `₹${(num / 100000).toFixed(2)} L`;
-    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)} k`;
+    if (absNum >= 1e7) return `${prefix}₹${(absNum / 1e7).toFixed(2)} Cr`;
+    if (absNum >= 1e5) return `${prefix}₹${(absNum / 1e5).toFixed(2)} L`;
+    return `${prefix}₹${absNum.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
   }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
+  return `${prefix}₹${absNum.toLocaleString('en-IN', {
     maximumFractionDigits: decimals,
     minimumFractionDigits: decimals
-  }).format(num);
+  })}`;
 };
 
 export default function MFSection({ owners = [], showToast }) {
@@ -56,6 +56,7 @@ export default function MFSection({ owners = [], showToast }) {
   const [filterCap, setFilterCap] = useState('ALL');
   const [filterOwner, setFilterOwner] = useState('ALL');
   const [isSyncingNavs, setIsSyncingNavs] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => isDeviceOnline());
   const [lastNavSyncTime, setLastNavSyncTime] = useState(() => new Date());
   const [navSyncProgress, setNavSyncProgress] = useState({ current: 0, total: 0 });
 
@@ -93,11 +94,21 @@ export default function MFSection({ owners = [], showToast }) {
 
   // Real-Time Live NAV Sync function using official AMFI / MFAPI endpoint
   const syncMutualFundNAVs = async (targetFunds = null, isAuto = false) => {
-    const list = targetFunds || data;
+    const list = targetFunds || DB.get('mf') || data;
     if (!list || list.length === 0) {
       if (!isAuto && showToast) showToast("No mutual fund holdings found to sync", "info");
       return;
     }
+
+    // Offline connectivity guard
+    if (!isDeviceOnline()) {
+      setIsOnline(false);
+      if (!isAuto && showToast) {
+        showToast("You are currently offline. Live NAV sync will automatically resume once internet is back.", "warning");
+      }
+      return;
+    }
+
     setIsSyncingNavs(true);
     try {
       const res = await batchUpdateMutualFundNAVs(list, (curr, tot) => {
@@ -109,6 +120,7 @@ export default function MFSection({ owners = [], showToast }) {
         await DB.set('mf', newList);
         setData(newList);
         setLastNavSyncTime(new Date());
+        setIsOnline(true);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
         }
@@ -126,19 +138,71 @@ export default function MFSection({ owners = [], showToast }) {
     }
   };
 
-  // Auto-Sync Interval for Real-Time Mutual Fund NAVs (Mount sync + 5m interval)
+  // Live Auto-Sync for Real-Time Mutual Fund NAVs (Mount sync + 10m recurring interval + Auto-resume on internet reconnect)
   useEffect(() => {
-    if (!data || data.length === 0) return;
-    
-    // Immediately sync on mount / load
-    const currentList = DB.get('mf') || [];
-    syncMutualFundNAVs(currentList, true);
+    // 1. Subscribe to network online/offline events
+    const unsubscribeNetwork = subscribeToNetworkChanges(
+      // On Reconnect / Online
+      () => {
+        setIsOnline(true);
+        const currentList = DB.get('mf') || [];
+        if (currentList.length > 0) {
+          syncMutualFundNAVs(currentList, true);
+        }
+      },
+      // On Disconnect / Offline
+      () => {
+        setIsOnline(false);
+      }
+    );
 
+    // 2. Tab focus / visibility change handler (catch up if 10m passed)
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && isDeviceOnline()) {
+        const currentList = DB.get('mf') || [];
+        if (currentList.length > 0) {
+          syncMutualFundNAVs(currentList, true);
+        }
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
+
+    if (!data || data.length === 0) {
+      return () => {
+        unsubscribeNetwork();
+        window.removeEventListener('focus', handleVisibilityOrFocus);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+        }
+      };
+    }
+    
+    // 3. Immediately sync on mount / load if online
+    if (isDeviceOnline()) {
+      const currentList = DB.get('mf') || [];
+      syncMutualFundNAVs(currentList, true);
+    }
+
+    // 4. Regular 10-Minute Recurring Auto-Sync Interval
     const autoSyncInterval = setInterval(() => {
-      const list = DB.get('mf') || [];
-      syncMutualFundNAVs(list, true);
-    }, 5 * 60 * 1000);
-    return () => clearInterval(autoSyncInterval);
+      if (isDeviceOnline()) {
+        const list = DB.get('mf') || [];
+        syncMutualFundNAVs(list, true);
+      }
+    }, 10 * 60 * 1000); // Exactly 10 minutes interval
+
+    return () => {
+      clearInterval(autoSyncInterval);
+      unsubscribeNetwork();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      }
+    };
   }, [data.length]);
 
   const handleInputChange = (field, value) => {
@@ -170,11 +234,11 @@ export default function MFSection({ owners = [], showToast }) {
       return;
     }
 
-    const cost = Number(form.costValue) || 0;
-    const mkt = Number(form.marketValue) || 0;
-    const units = Number(form.unitBalance) || 0;
-    const navVal = Number(form.nav) || (units > 0 ? mkt / units : 0);
-    const sipVal = Number(form.sipAmount) || 0;
+    const cost = Number(String(form.costValue).replace(/,/g, '')) || 0;
+    const mkt = Number(String(form.marketValue).replace(/,/g, '')) || 0;
+    const units = Number(String(form.unitBalance).replace(/,/g, '')) || 0;
+    const navVal = Number(String(form.nav).replace(/,/g, '')) || (units > 0 ? mkt / units : 0);
+    const sipVal = Number(String(form.sipAmount).replace(/,/g, '')) || 0;
 
     const payload = {
       ...form,
@@ -753,14 +817,20 @@ export default function MFSection({ owners = [], showToast }) {
               className={`inline-flex items-center gap-1.5 px-3 py-2 border rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0 ${
                 isSyncingNavs 
                   ? 'bg-emerald-50 border-emerald-300 text-[#004532]' 
+                  : !isOnline
+                  ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
                   : 'bg-white border-[#004532]/30 text-[#004532] hover:bg-[#e1f0da] hover:border-[#004532]'
               } disabled:opacity-50`}
-              title={`Sync latest official NAVs from AMFI / MFAPI (Auto-syncs every 5 mins). Last synced: ${lastNavSyncTime.toLocaleTimeString('en-IN')}`}
+              title={
+                !isOnline 
+                  ? "Offline — Live NAV sync will automatically resume once internet reconnects" 
+                  : `Sync latest official NAVs from AMFI / MFAPI (Auto-syncs every 10 mins). Last synced: ${lastNavSyncTime.toLocaleTimeString('en-IN')}`
+              }
             >
-              <span className={`material-symbols-outlined text-[17px] text-[#004532] ${isSyncingNavs ? 'animate-spin' : ''}`}>
-                sync
+              <span className={`material-symbols-outlined text-[17px] ${!isOnline ? 'text-amber-700' : 'text-[#004532]'} ${isSyncingNavs ? 'animate-spin' : ''}`}>
+                {!isOnline ? 'wifi_off' : 'sync'}
               </span>
-              <span>{isSyncingNavs ? "Syncing NAVs..." : "Sync Live NAVs"}</span>
+              <span>{isSyncingNavs ? "Syncing NAVs..." : (!isOnline ? "Offline (Queued)" : "Sync Live NAVs")}</span>
             </button>
 
             {data.length > 0 && (
@@ -1084,7 +1154,7 @@ export default function MFSection({ owners = [], showToast }) {
                           <td className="py-3.5 px-4">
                             {owner ? (
                               <div className="flex items-center gap-2">
-                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} className="w-6 h-6 rounded-full object-cover shadow-xs border border-white" />
+                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} referrerPolicy="no-referrer" className="w-6 h-6 rounded-full object-cover shadow-xs border border-white" />
                                 <span className="font-semibold text-[#191c1a] text-xs">{owner.name}</span>
                               </div>
                             ) : (
@@ -1349,22 +1419,20 @@ export default function MFSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Invested Cost (₹) *</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 150000"
+                  <IndianNumberInput
+                    placeholder="e.g. 1,50,000"
                     value={form.costValue}
-                    onChange={e => handleInputChange('costValue', e.target.value)}
+                    onChange={val => handleInputChange('costValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value (₹) *</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 210000"
+                  <IndianNumberInput
+                    placeholder="e.g. 2,10,000"
                     value={form.marketValue}
-                    onChange={e => handleInputChange('marketValue', e.target.value)}
+                    onChange={val => handleInputChange('marketValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>
@@ -1411,11 +1479,10 @@ export default function MFSection({ owners = [], showToast }) {
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly SIP Amount (₹)</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 5000"
+                  <IndianNumberInput
+                    placeholder="e.g. 5,000"
                     value={form.sipAmount}
-                    onChange={e => handleInputChange('sipAmount', e.target.value)}
+                    onChange={val => handleInputChange('sipAmount', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>

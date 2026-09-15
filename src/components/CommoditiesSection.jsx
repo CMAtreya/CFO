@@ -34,14 +34,13 @@ const formatCurrency = (value, currencySymbol = '₹', showSymbol = true, decima
   return showSymbol ? `${currencySymbol}${formatted}` : formatted;
 };
 
-// Compact format (e.g. ₹1.50L or $150K)
+// Compact format (e.g. ₹1.50 L or ₹75,000)
 const formatCurrencyCompact = (value, currencySymbol = '₹') => {
   const num = Number(value) || 0;
   const isINR = currencySymbol.trim() === '₹';
   if (isINR) {
-    if (Math.abs(num) >= 1e7) return `${currencySymbol}${(num / 1e7).toFixed(2)}Cr`;
-    if (Math.abs(num) >= 1e5) return `${currencySymbol}${(num / 1e5).toFixed(2)}L`;
-    if (Math.abs(num) >= 1e3) return `${currencySymbol}${(num / 1e3).toFixed(1)}k`;
+    if (Math.abs(num) >= 1e7) return `${currencySymbol}${(num / 1e7).toFixed(2)} Cr`;
+    if (Math.abs(num) >= 1e5) return `${currencySymbol}${(num / 1e5).toFixed(2)} L`;
   } else {
     if (Math.abs(num) >= 1e6) return `${currencySymbol}${(num / 1e6).toFixed(2)}M`;
     if (Math.abs(num) >= 1e3) return `${currencySymbol}${(num / 1e3).toFixed(1)}k`;
@@ -1822,6 +1821,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                         alt={`${item.owner.name} profile`} 
                         className="w-7 h-7 rounded-full border border-outline-variant object-cover" 
                         src={getOwnerAvatar(item.owner.name)}
+                        referrerPolicy="no-referrer"
                         onError={(e) => {
                           e.target.style.display = 'none';
                           e.target.nextSibling.style.display = 'flex';
@@ -1943,6 +1943,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                               alt={primaryOwner.name} 
                               className="w-6 h-6 rounded-full border border-white object-cover shadow-xs" 
                               src={getOwnerAvatar(primaryOwner.name)}
+                              referrerPolicy="no-referrer"
                               title={primaryOwner.name}
                             />
                             {jointOwner && (
@@ -1950,6 +1951,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                                 alt={jointOwner.name} 
                                 className="w-6 h-6 rounded-full border border-white object-cover shadow-xs -ml-2" 
                                 src={getOwnerAvatar(jointOwner.name)}
+                                referrerPolicy="no-referrer"
                                 title={jointOwner.name}
                               />
                             )}

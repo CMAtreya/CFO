@@ -2,8 +2,10 @@
 // MyCFO v2 — Google Drive Cloud Backup & Migration Service
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const DEFAULT_CLIENT_ID = '938210452391-mycfo-backup.apps.googleusercontent.com';
+const DEFAULT_CLIENT_ID = '998585889750-qsril31tdq7art385m2ctgj5e9rl9acj.apps.googleusercontent.com';
+const DEFAULT_CLIENT_SECRET = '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';
 const STORAGE_KEY_CLIENT_ID = 'mycfo_google_client_id';
+const STORAGE_KEY_CLIENT_SECRET = 'mycfo_google_client_secret';
 const GDRIVE_FOLDER_NAME = 'MyCFO Backups';
 const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
@@ -16,7 +18,7 @@ export function hasConfiguredGoogleClientId() {
     const custom = localStorage.getItem(STORAGE_KEY_CLIENT_ID);
     return Boolean(custom && custom.trim().length > 0 && !custom.includes('placeholder'));
   }
-  return false;
+  return true;
 }
 
 /**
@@ -25,9 +27,9 @@ export function hasConfiguredGoogleClientId() {
 export function getGoogleClientId() {
   if (typeof localStorage !== 'undefined') {
     const custom = localStorage.getItem(STORAGE_KEY_CLIENT_ID);
-    if (custom && custom.trim().length > 0) return custom.trim();
+    if (custom && custom.trim().length > 0 && !custom.includes('placeholder')) return custom.trim();
   }
-  return '';
+  return DEFAULT_CLIENT_ID;
 }
 
 /**
@@ -44,6 +46,41 @@ export function setGoogleClientId(clientId) {
   // Reset token client to re-initialize with new client ID
   gDriveTokenClient = null;
   currentAccessToken = null;
+  tokenExpiresAt = 0;
+}
+
+/**
+ * Get configured Google OAuth Client Secret
+ */
+export function getGoogleClientSecret() {
+  if (typeof localStorage !== 'undefined') {
+    const custom = localStorage.getItem(STORAGE_KEY_CLIENT_SECRET);
+    if (custom && custom.trim().length > 0) return custom.trim();
+  }
+  return DEFAULT_CLIENT_SECRET;
+}
+
+/**
+ * Set custom Google OAuth Client Secret
+ */
+export function setGoogleClientSecret(clientSecret) {
+  if (typeof localStorage !== 'undefined') {
+    if (clientSecret && clientSecret.trim().length > 0) {
+      localStorage.setItem(STORAGE_KEY_CLIENT_SECRET, clientSecret.trim());
+    } else {
+      localStorage.removeItem(STORAGE_KEY_CLIENT_SECRET);
+    }
+  }
+  currentAccessToken = null;
+  tokenExpiresAt = 0;
+}
+
+export function hasConfiguredGoogleClientSecret() {
+  if (typeof localStorage !== 'undefined') {
+    const custom = localStorage.getItem(STORAGE_KEY_CLIENT_SECRET);
+    return Boolean(custom && custom.trim().length > 0);
+  }
+  return false;
 }
 
 /**
@@ -81,8 +118,29 @@ export async function getGoogleDriveAccessToken() {
     return currentAccessToken;
   }
 
-  await loadGoogleIdentityScript();
   const clientId = getGoogleClientId();
+  const clientSecret = getGoogleClientSecret();
+
+  // 1. If running in Electron Desktop App, try native Loopback PKCE flow first
+  const api = typeof window !== 'undefined' ? (window.api || window.electronAPI) : null;
+  if (api && api.google && api.google.login) {
+    try {
+      const result = await api.google.login({ clientId, clientSecret });
+      if (result && result.accessToken) {
+        currentAccessToken = result.accessToken;
+        tokenExpiresAt = Date.now() + ((Number(result.expiresIn) || 3600) * 1000);
+        return currentAccessToken;
+      }
+    } catch (electronErr) {
+      console.warn('[GoogleDriveService] Electron loopback auth error:', electronErr.message);
+      if (api.isElectron || (typeof navigator !== 'undefined' && navigator.userAgent?.includes('Electron'))) {
+        throw electronErr;
+      }
+    }
+  }
+
+  // 2. Web browser GIS flow
+  await loadGoogleIdentityScript();
 
   return new Promise((resolve, reject) => {
     try {
@@ -126,7 +184,17 @@ async function getOrCreateBackupsFolder(accessToken) {
   });
 
   if (!searchRes.ok) {
-    throw new Error(`Failed to search Google Drive folder: ${searchRes.statusText}`);
+    const errData = await searchRes.json().catch(() => ({}));
+    const message = errData.error?.message || searchRes.statusText || String(searchRes.status);
+    console.error('[GoogleDriveService] Folder search failed:', errData);
+    if (searchRes.status === 401) {
+      currentAccessToken = null;
+      throw new Error('Google authorization expired. Please sign in again.');
+    }
+    if (searchRes.status === 403 && (message.includes('API') || message.includes('disabled') || message.includes('not been used'))) {
+      throw new Error('Google Drive API is not enabled in your Google Cloud project. Please go to Google Cloud Console -> APIs & Services -> Enable "Google Drive API".');
+    }
+    throw new Error(`Failed to search Google Drive folder: ${message}`);
   }
 
   const searchData = await searchRes.json();
@@ -148,7 +216,10 @@ async function getOrCreateBackupsFolder(accessToken) {
   });
 
   if (!createRes.ok) {
-    throw new Error(`Failed to create Google Drive folder: ${createRes.statusText}`);
+    const errData = await createRes.json().catch(() => ({}));
+    const message = errData.error?.message || createRes.statusText || String(createRes.status);
+    console.error('[GoogleDriveService] Folder create failed:', errData);
+    throw new Error(`Failed to create Google Drive folder: ${message}`);
   }
 
   const folderData = await createRes.json();

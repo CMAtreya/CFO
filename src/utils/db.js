@@ -2,6 +2,8 @@
 // MyCFO v2 — Database Abstraction Layer (Per-Account Isolated Databases)
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { SNAPSHOT_TRIGGER_TABLES, captureAutomaticSnapshot } from './snapshotEngine';
+
 const isElectron = typeof window !== "undefined" && !!(window.electronAPI || window.api);
 
 export const TRACKED_PAGES = [
@@ -18,6 +20,14 @@ export const TRACKED_PAGES = [
   { id: 'savings', label: 'Savings Accounts', icon: 'credit_card', table: 'savings', section: 'savings', tab: 'portfolio' },
   { id: 'custom_assets', label: 'Custom Assets & Private Equity', icon: 'diamond', table: 'custom_asset_holdings', section: 'assets', tab: 'assets' }
 ];
+
+function notifyDataChange(key) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try {
+      window.dispatchEvent(new CustomEvent('mycfo:data-changed', { detail: { key } }));
+    } catch {}
+  }
+}
 
 function normalizeSnapshotRow(row) {
   if (!row || typeof row !== 'object') return row;
@@ -80,6 +90,8 @@ class Database {
   constructor() {
     this._cache = {};
     this._currentUser = typeof localStorage !== 'undefined' ? localStorage.getItem('mycfo_current_user') : null;
+    this._isTakingAutoSnapshot = false;
+    this._isClearing = false;
   }
 
   // ─── Current User Management ────────────────────────────────────────────────
@@ -148,7 +160,7 @@ class Database {
 
     // Default clean initial family office profile if not set
     if (table === 'family_office_profile') {
-      const user = this.getCurrentUser() || 'Atreya';
+      const user = this.getCurrentUser() || 'Family Office';
       const defaultProfile = [{
         officeName: `${user} Family Office`,
         entityType: 'Joint Family Office',
@@ -167,7 +179,7 @@ class Database {
     return [];
   }
 
-  async set(table, data) {
+  async set(table, data, options = {}) {
     let safeData = Array.isArray(data) ? data : [];
     if (table === 'snapshots') {
       safeData = safeData.map(normalizeSnapshotRow);
@@ -190,6 +202,10 @@ class Database {
     // Asynchronously sync to Electron SQLite if in Electron desktop container
     // Note: custom_asset_types, custom_asset_holdings, and custom_assets use dedicated customAssets:* IPC channels or local storage
     if (table === 'custom_asset_types' || table === 'custom_asset_holdings' || table === 'custom_assets') {
+      if (!options?.skipAutoSnapshot && SNAPSHOT_TRIGGER_TABLES[table] && !this._isTakingAutoSnapshot && !this._isClearing) {
+        await captureAutomaticSnapshot(table, this, options);
+      }
+      notifyDataChange(table);
       return;
     }
 
@@ -219,6 +235,14 @@ class Database {
         console.error(`Electron DB sync error for ${table}:`, err);
       }
     }
+
+    // Automatically capture snapshot whenever any asset, loan, insurance, or owner changes
+    if (!options?.skipAutoSnapshot && SNAPSHOT_TRIGGER_TABLES[table] && !this._isTakingAutoSnapshot && !this._isClearing) {
+      await captureAutomaticSnapshot(table, this, options);
+    }
+
+    // Trigger background cloud auto-sync if connected
+    notifyDataChange(table);
   }
 
   getObj(key, defaultValue = {}) {
@@ -260,6 +284,10 @@ class Database {
       } catch (err) {
         console.error(`Electron DB setSetting error for ${key}:`, err);
       }
+    }
+
+    if (key !== 'page_import_timestamps') {
+      notifyDataChange(key);
     }
   }
 
@@ -329,7 +357,9 @@ class Database {
     this._updatePageTimestamp(table, { action: 'manual_refresh' });
   }
 
-  getPageAudit(staleDaysThreshold = 30) {
+  getPageAudit(staleDaysThreshold = null) {
+    const defaultThreshold = this.getObj('notification_settings', {})?.staleDaysThreshold || 30;
+    const effectiveThreshold = (staleDaysThreshold !== null && staleDaysThreshold !== undefined) ? staleDaysThreshold : defaultThreshold;
     const timestamps = this.getPageTimestamps();
     const now = Date.now();
 
@@ -373,9 +403,9 @@ class Database {
           status = 'CURRENT';
           statusText = `Updated ${daysAgo}d ago`;
           isOverdue = false;
-        } else if (daysAgo < staleDaysThreshold) {
+        } else if (daysAgo < effectiveThreshold) {
           status = 'DUE_SOON';
-          statusText = `Due in ${staleDaysThreshold - daysAgo}d (${daysAgo}d ago)`;
+          statusText = `Due in ${effectiveThreshold - daysAgo}d (${daysAgo}d ago)`;
           isOverdue = false;
         } else {
           status = 'OVERDUE';
@@ -450,7 +480,7 @@ class Database {
                 try { await api.bulkInsert('owners', defaultOwner); } catch {}
               }
             } else if (table === 'family_office_profile') {
-              const currentU = this.getCurrentUser() || 'Atreya';
+              const currentU = this.getCurrentUser() || 'Family Office';
               const defaultProfile = [{
                 officeName: `${currentU} Family Office`,
                 entityType: 'Joint Family Office',
@@ -542,7 +572,7 @@ class Database {
               this._cache['owners'] = defaultOwner;
               localStorage.setItem(this._getStorageKey('owners'), JSON.stringify(defaultOwner));
             } else if (table === 'family_office_profile') {
-              const currentU = this.getCurrentUser() || 'Atreya';
+              const currentU = this.getCurrentUser() || 'Family Office';
               const defaultProfile = [{
                 officeName: `${currentU} Family Office`,
                 entityType: 'Joint Family Office',
@@ -585,7 +615,7 @@ class Database {
 
   // ─── Browser Fallback Multi-User Registry ────────────────────────────────────
   
-  async registerWebUser({ username, password, secretQuestion = 'Favorite City', secretAnswer = 'Mumbai' }) {
+  async registerWebUser({ username, email, password, secretQuestion = 'Favorite City', secretAnswer = 'Mumbai' }) {
     if (!username || username.trim().length < 3) {
       return { success: false, error: 'Username must be at least 3 characters.' };
     }
@@ -594,6 +624,7 @@ class Database {
     }
 
     const cleanUser = username.trim();
+    const cleanEmail = (email || (cleanUser.includes('@') ? cleanUser : '')).trim().toLowerCase();
     const registryKey = 'mycfo_web_users_registry';
     let users = [];
     try {
@@ -601,8 +632,19 @@ class Database {
       if (raw) users = JSON.parse(raw);
     } catch {}
 
-    const existing = users.find(u => u.username.toLowerCase() === cleanUser.toLowerCase());
-    if (existing) {
+    // Strict 1 email = 1 account check
+    if (cleanEmail) {
+      const emailTaken = users.find(u => 
+        (u.email && u.email.toLowerCase() === cleanEmail) ||
+        u.username.toLowerCase() === cleanEmail
+      );
+      if (emailTaken) {
+        return { success: false, error: 'An account with this email address already exists. Please sign in or use another email.' };
+      }
+    }
+
+    const usernameTaken = users.find(u => u.username.toLowerCase() === cleanUser.toLowerCase());
+    if (usernameTaken) {
       return { success: false, error: 'Username already taken. Please choose another.' };
     }
 
@@ -616,6 +658,7 @@ class Database {
 
     const newUser = {
       username: cleanUser,
+      email: cleanEmail || null,
       passwordHash,
       secretQuestion,
       secretAnswer: secretAnswer.toLowerCase().trim(),
@@ -654,10 +697,11 @@ class Database {
 
   async loginWebUser({ username, password }) {
     if (!username || !password) {
-      return { success: false, error: 'Username and password are required.' };
+      return { success: false, error: 'Username or Email and password are required.' };
     }
 
     const cleanUser = username.trim();
+    const searchVal = cleanUser.toLowerCase();
     const registryKey = 'mycfo_web_users_registry';
     let users = [];
     try {
@@ -665,46 +709,13 @@ class Database {
       if (raw) users = JSON.parse(raw);
     } catch {}
 
-    let user = users.find(u => u.username.toLowerCase() === cleanUser.toLowerCase());
-    
-    // Auto-create initial clean account if registry is completely empty
-    if (!user && users.length === 0) {
-      let hash = 0;
-      for (let i = 0; i < password.length; i++) {
-        hash = ((hash << 5) - hash) + password.charCodeAt(i);
-        hash |= 0;
-      }
-      user = {
-        username: cleanUser,
-        passwordHash: `web_${hash}_${password.length}`,
-        secretQuestion: 'Default',
-        secretAnswer: 'default',
-        createdAt: new Date().toISOString()
-      };
-      users.push(user);
-      localStorage.setItem(registryKey, JSON.stringify(users));
-      
-      const safeUser = cleanUser.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-      const tables = ["savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
-      tables.forEach(t => {
-        localStorage.setItem(`mycfo_u_${safeUser}_${t}`, '[]');
-      });
-      localStorage.setItem(`mycfo_u_${safeUser}_owners`, JSON.stringify([
-        { id: 'owner_1', name: cleanUser, relationship: 'Self', is_primary: 1, age: 35 }
-      ]));
-      localStorage.setItem(`mycfo_u_${safeUser}_family_office_profile`, JSON.stringify([
-        {
-          officeName: `${cleanUser} Family Office`,
-          entityType: 'Joint Family Office',
-          baseCurrency: 'INR (₹)',
-          taxJurisdiction: 'India (Resident)',
-          tier: 'Private Wealth Tier'
-        }
-      ]));
-    }
+    let user = users.find(u => 
+      u.username.toLowerCase() === searchVal || 
+      (u.email && u.email.toLowerCase() === searchVal)
+    );
 
     if (!user) {
-      return { success: false, error: 'Invalid username or password' };
+      return { success: false, error: 'Invalid username/email or password' };
     }
 
     let hash = 0;
@@ -715,11 +726,187 @@ class Database {
     const expectedHash = `web_${hash}_${password.length}`;
 
     if (user.passwordHash !== expectedHash) {
-      return { success: false, error: 'Invalid username or password' };
+      return { success: false, error: 'Invalid username/email or password' };
     }
 
     this.setCurrentUser(user.username);
-    return { success: true, username: user.username };
+    return { success: true, username: user.username, email: user.email };
+  }
+
+  async googleAuthWebUser({ googleProfile } = {}) {
+    if (!googleProfile) return { success: false, error: 'Missing profile' };
+    const email = googleProfile.email ? googleProfile.email.trim().toLowerCase() : null;
+    const googleId = googleProfile.id || null;
+    const preferredUsername = (googleProfile.name || googleProfile.email?.split('@')[0] || 'Google User').trim();
+    
+    const registryKey = 'mycfo_web_users_registry';
+    let users = [];
+    try {
+      const raw = localStorage.getItem(registryKey);
+      if (raw) users = JSON.parse(raw);
+    } catch {}
+
+    // Look up strictly by googleId or email (Strict 1 email = 1 account isolation)
+    let user = users.find(u => 
+      (googleId && u.googleId === googleId) ||
+      (email && u.email && u.email.toLowerCase() === email) ||
+      (email && u.username.toLowerCase() === email)
+    );
+
+    let isNewUser = false;
+    if (!user) {
+      isNewUser = true;
+      let finalUsername = preferredUsername;
+      if (users.some(u => u.username.toLowerCase() === finalUsername.toLowerCase())) {
+        finalUsername = `${preferredUsername}_${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+
+      user = {
+        username: finalUsername,
+        email,
+        googleId,
+        passwordHash: 'google_oauth_session',
+        secretQuestion: 'Google Connected Account',
+        secretAnswer: 'google',
+        createdAt: new Date().toISOString()
+      };
+      users.push(user);
+      localStorage.setItem(registryKey, JSON.stringify(users));
+
+      const safeUser = finalUsername.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      const tables = ["savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
+      tables.forEach(t => {
+        if (!localStorage.getItem(`mycfo_u_${safeUser}_${t}`)) {
+          localStorage.setItem(`mycfo_u_${safeUser}_${t}`, '[]');
+        }
+      });
+      if (!localStorage.getItem(`mycfo_u_${safeUser}_owners`)) {
+        localStorage.setItem(`mycfo_u_${safeUser}_owners`, JSON.stringify([
+          { id: 'owner_1', name: finalUsername, relationship: 'Self', is_primary: 1, age: 35 }
+        ]));
+      }
+    } else {
+      // If user exists by email, verify Google ID association (Strict 1-to-1 Google linking rule)
+      if (googleId && user.googleId && user.googleId !== googleId) {
+        return {
+          success: false,
+          error: 'This email is already associated with a different Google account. Please use the original linked Google account.'
+        };
+      }
+
+      // Link Google info
+      if (googleId && !user.googleId) user.googleId = googleId;
+      if (email && !user.email) user.email = email;
+      localStorage.setItem(registryKey, JSON.stringify(users));
+    }
+
+    this.setCurrentUser(user.username);
+    return { success: true, username: user.username, email: user.email || email, isNewUser };
+  }
+
+  async deleteAccount(customUser = null, options = {}) {
+    const targetUser = (customUser || this.getCurrentUser() || '').trim();
+    if (!targetUser) {
+      return { success: false, error: 'No active user account specified.' };
+    }
+
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.deleteAccount) {
+      try {
+        const res = await api.deleteAccount({ username: targetUser, password: options?.password });
+        if (res && res.success) {
+          this._purgeLocalUserData(targetUser);
+          return res;
+        }
+        return res || { success: false, error: 'Failed to delete account in Electron backend.' };
+      } catch (err) {
+        console.error('Electron deleteAccount error:', err);
+        return { success: false, error: err.message };
+      }
+    }
+
+    // Web Fallback Deletion
+    const registryKey = 'mycfo_web_users_registry';
+    let users = [];
+    try {
+      const raw = localStorage.getItem(registryKey);
+      if (raw) users = JSON.parse(raw);
+    } catch {}
+
+    const targetLower = targetUser.toLowerCase();
+    const userIndex = users.findIndex(u => 
+      u.username.toLowerCase() === targetLower || 
+      (u.email && u.email.toLowerCase() === targetLower)
+    );
+
+    if (userIndex !== -1) {
+      const user = users[userIndex];
+      // If password provided and user has passwordHash, check password
+      if (options?.password && user.passwordHash && !user.passwordHash.startsWith('google_oauth')) {
+        let hash = 0;
+        const pass = options.password;
+        for (let i = 0; i < pass.length; i++) {
+          hash = ((hash << 5) - hash) + pass.charCodeAt(i);
+          hash |= 0;
+        }
+        const expectedHash = `web_${hash}_${pass.length}`;
+        if (user.passwordHash !== expectedHash) {
+          return { success: false, error: 'Incorrect password. Account deletion aborted.' };
+        }
+      }
+
+      // Remove from registry
+      users.splice(userIndex, 1);
+      localStorage.setItem(registryKey, JSON.stringify(users));
+    }
+
+    // Purge all partitioned storage keys
+    this._purgeLocalUserData(targetUser);
+
+    return { success: true, message: 'Account and all associated private vault data have been permanently deleted.' };
+  }
+
+  _purgeLocalUserData(username) {
+    if (typeof localStorage === 'undefined') return;
+    const safeUser = username.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const uPrefix = `mycfo_u_${safeUser}_`;
+    const googleProfileKey = `mycfo_google_user_profile_${safeUser}`;
+    const googleAutoSyncKey = `mycfo_google_auto_sync_${safeUser}`;
+    const googleLastSyncKey = `mycfo_google_last_sync_${safeUser}`;
+    const googleSyncMetaKey = `mycfo_google_sync_meta_${safeUser}`;
+    const googleSysImportKey = `mycfo_google_imported_sys_${safeUser}`;
+    const onboardingKey = `mycfo_u_${safeUser}_onboarding_completed`;
+
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith(uPrefix) || k.includes(safeUser))) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.push(
+      googleProfileKey,
+      googleAutoSyncKey,
+      googleLastSyncKey,
+      googleSyncMetaKey,
+      googleSysImportKey,
+      onboardingKey
+    );
+
+    keysToRemove.forEach(k => {
+      try { localStorage.removeItem(k); } catch {}
+    });
+
+    if (localStorage.getItem('mycfo_current_user') === username) {
+      localStorage.removeItem('mycfo_current_user');
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('mycfo_session');
+      sessionStorage.removeItem('mycfo_active_section');
+      sessionStorage.removeItem('mycfo_active_tab');
+    }
+
+    this.clearMemoryCache();
   }
 
   // ─── Auth Helpers ────────────────────────────────────────────────────────────
@@ -812,31 +999,36 @@ class Database {
   }
 
   async clearAll() {
-    const tables = ["owners", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
-    
-    tables.forEach(t => {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(this._getStorageKey(t));
-      }
-      this._cache[t] = [];
-    });
+    this._isClearing = true;
+    try {
+      const tables = ["owners", "savings", "fd", "stocks", "mf", "retirals", "bonds", "commodities", "pms", "property", "loans", "insurance", "snapshots"];
+      
+      tables.forEach(t => {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(this._getStorageKey(t));
+        }
+        this._cache[t] = [];
+      });
 
-    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
-    if (api && api.getAll && api.delete) {
-      try {
-        for (const t of tables) {
-          const rows = await api.getAll(t);
-          if (Array.isArray(rows)) {
-            for (const row of rows) {
-              if (row && row.id) {
-                await api.delete(t, row.id);
+      const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+      if (api && api.getAll && api.delete) {
+        try {
+          for (const t of tables) {
+            const rows = await api.getAll(t);
+            if (Array.isArray(rows)) {
+              for (const row of rows) {
+                if (row && row.id) {
+                  await api.delete(t, row.id);
+                }
               }
             }
           }
+        } catch (err) {
+          console.error("Error clearing Electron DB:", err);
         }
-      } catch (err) {
-        console.error("Error clearing Electron DB:", err);
       }
+    } finally {
+      this._isClearing = false;
     }
   }
 
@@ -852,6 +1044,60 @@ class Database {
       }
     }
     return "Browser LocalStorage (Per-User Partitioned)";
+  }
+
+  async getStorageInfo() {
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.storage && api.storage.getStorageInfo) {
+      try {
+        return await api.storage.getStorageInfo();
+      } catch (err) {
+        console.error("Error getting storage info:", err);
+      }
+    }
+    return {
+      currentPath: "Browser LocalStorage",
+      driveLetter: "Web",
+      isNonCDrive: true,
+      isPortable: false,
+      availableDrives: []
+    };
+  }
+
+  async selectStorageFolder() {
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.storage && api.storage.selectFolder) {
+      try {
+        return await api.storage.selectFolder();
+      } catch (err) {
+        console.error("Error selecting storage folder:", err);
+      }
+    }
+    return { canceled: true };
+  }
+
+  async relocateDatabase(targetDir) {
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.storage && api.storage.relocateDatabase) {
+      try {
+        return await api.storage.relocateDatabase(targetDir);
+      } catch (err) {
+        console.error("Error relocating database:", err);
+        return { success: false, error: err.message };
+      }
+    }
+    return { success: false, error: "Database relocation is only available in the desktop application." };
+  }
+
+  async openStorageFolder() {
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.storage && api.storage.openStorageFolder) {
+      try {
+        return await api.storage.openStorageFolder();
+      } catch (err) {
+        console.error("Error opening storage folder:", err);
+      }
+    }
   }
 }
 

@@ -5,7 +5,7 @@ import { ConfirmDialog } from './SharedComponents';
 import ProfilePhotoModal from './ProfilePhotoModal';
 import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
 import SettingsSection from './SettingsSection';
-import { getFamilyAvatar, restoreAllFamilyMembers } from '../utils/avatarHelper';
+import { getFamilyAvatar, generateInitialsAvatarSvg, restoreAllFamilyMembers } from '../utils/avatarHelper';
 import { saveOwnerSafely, deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
 
 const RELATIONSHIPS = [
@@ -73,13 +73,18 @@ const getLifeStage = (age) => {
 const MemberAvatar = ({ member, size = 56, className = '' }) => {
   const initials = getInitials(member?.name);
   const palette = avatarPalette[hashToPaletteIndex(member?.name || member?.id || '')];
-  const photoSrc = member?.photo || member?.avatar || member?.profileImage;
+  const photoSrc = member?.photo || member?.avatar || member?.profileImage || getFamilyAvatar(member);
 
   if (photoSrc) {
     return (
       <img
         src={photoSrc}
-        alt={member.name || 'Member'}
+        alt={member?.name || 'Member'}
+        referrerPolicy="no-referrer"
+        onError={(e) => {
+          e.currentTarget.onerror = null;
+          e.currentTarget.src = generateInitialsAvatarSvg(member?.name || 'Member', member?.relationship || 'Self');
+        }}
         style={{ width: size, height: size }}
         className={`rounded-2xl object-cover border-2 border-white shadow-md flex-shrink-0 transition-transform duration-300 hover:scale-105 ${className}`}
       />
@@ -159,8 +164,9 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     if (Array.isArray(saved) && saved.length > 0 && typeof saved[0] === 'object') {
       return saved[0];
     }
+    const currentU = (typeof DB !== 'undefined' && DB.getCurrentUser) ? (DB.getCurrentUser() || 'Executive') : 'Executive';
     return {
-      officeName: 'Atreya Family Office',
+      officeName: `${currentU} Family Office`,
       entityType: 'Joint Family Office',
       baseCurrency: 'INR (₹)',
       taxJurisdiction: 'India (Resident)',
@@ -500,8 +506,9 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
 
   const handleSaveOfficeProfile = (e) => {
     e.preventDefault();
+    const currentU = (typeof DB !== 'undefined' && DB.getCurrentUser) ? (DB.getCurrentUser() || 'Executive') : 'Executive';
     const updated = {
-      officeName: officeForm.officeName.trim() || 'Atreya Family Office',
+      officeName: officeForm.officeName.trim() || `${currentU} Family Office`,
       entityType: officeForm.entityType || 'Joint Family Office',
       baseCurrency: officeForm.baseCurrency || 'INR (₹)',
       taxJurisdiction: officeForm.taxJurisdiction || 'India (Resident)',

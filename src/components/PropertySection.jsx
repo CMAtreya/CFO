@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useContext } from 'react';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
-import { SectionNavigationContext } from './SharedComponents';
+import { SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
@@ -13,9 +13,8 @@ import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 const fmtCurr = (val, compact = false, decimals = 0) => {
   const num = Number(val) || 0;
   if (compact) {
-    if (Math.abs(num) >= 10000007) return `₹${(num / 10000000).toFixed(2)} Cr`;
-    if (Math.abs(num) >= 100005) return `₹${(num / 100000).toFixed(2)} L`;
-    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)} k`;
+    if (Math.abs(num) >= 10000000) return `₹${(num / 10000000).toFixed(2)} Cr`;
+    if (Math.abs(num) >= 100000) return `₹${(num / 100000).toFixed(2)} L`;
   }
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -83,10 +82,16 @@ export default function PropertySection({ owners = [], showToast }) {
       return;
     }
 
-    const pVal = Number(formData.purchaseValue) || 0;
-    const mVal = Number(formData.marketValue) || 0;
-    const rent = Number(formData.rentalIncome) || 0;
-    const tax = Number(formData.taxAmount) || 0;
+    const cleanNum = (val) => {
+      if (typeof val === 'number') return val;
+      if (!val) return 0;
+      return Number(String(val).replace(/,/g, '').trim()) || 0;
+    };
+
+    const pVal = cleanNum(formData.purchaseValue);
+    const mVal = cleanNum(formData.marketValue);
+    const rent = cleanNum(formData.rentalIncome);
+    const tax = cleanNum(formData.taxAmount);
     const apprec = mVal - pVal;
     const yieldPct = mVal > 0 ? ((rent * 12) / mVal) * 100 : 0;
 
@@ -891,7 +896,7 @@ export default function PropertySection({ owners = [], showToast }) {
                           <td className="p-3">
                             {owner ? (
                               <div className="flex items-center gap-1.5">
-                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} className="w-5 h-5 rounded-full object-cover" />
+                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} referrerPolicy="no-referrer" className="w-5 h-5 rounded-full object-cover" />
                                 <span className="font-semibold text-[#191c1a]">{owner.name}</span>
                               </div>
                             ) : (
@@ -1477,22 +1482,20 @@ export default function PropertySection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Purchase Value (₹) *</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 8000000"
+                  <IndianNumberInput
+                    placeholder="e.g. 80,00,000"
                     value={formData.purchaseValue}
-                    onChange={e => handleInputChange('purchaseValue', e.target.value)}
+                    onChange={val => handleInputChange('purchaseValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value (₹) *</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 14000000"
+                  <IndianNumberInput
+                    placeholder="e.g. 1,40,00,000"
                     value={formData.marketValue}
-                    onChange={e => handleInputChange('marketValue', e.target.value)}
+                    onChange={val => handleInputChange('marketValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>
@@ -1501,11 +1504,10 @@ export default function PropertySection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly Rent (₹)</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 28000"
+                  <IndianNumberInput
+                    placeholder="e.g. 28,000"
                     value={formData.rentalIncome}
-                    onChange={e => handleInputChange('rentalIncome', e.target.value)}
+                    onChange={val => handleInputChange('rentalIncome', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>
@@ -1538,41 +1540,46 @@ export default function PropertySection({ owners = [], showToast }) {
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Tax (₹/yr)</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 840000"
+                  <IndianNumberInput
+                    placeholder="e.g. 8,40,000"
                     value={formData.taxAmount}
-                    onChange={e => handleInputChange('taxAmount', e.target.value)}
+                    onChange={val => handleInputChange('taxAmount', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>
               </div>
 
               {/* PMS-style Live Real-Time Financial Gains Preview Card */}
-              {formData.purchaseValue && formData.marketValue && (
-                <div className="p-4 bg-[#f8faf6] border border-[#bec9c2] rounded-lg space-y-1.5 text-xs font-bold text-[#002d1f]">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[#404944]">Capital Appreciation:</span>
-                    <span className={(Number(formData.marketValue) - Number(formData.purchaseValue)) >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}>
-                      {fmtCurr(Number(formData.marketValue) - Number(formData.purchaseValue))}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-[#404944]">Unrealized Return %:</span>
-                    <span className={(Number(formData.marketValue) - Number(formData.purchaseValue)) >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}>
-                      {(((Number(formData.marketValue) - Number(formData.purchaseValue)) / (Number(formData.purchaseValue) || 1)) * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                  {Number(formData.rentalIncome) > 0 && (
-                    <div className="flex justify-between items-center pt-1 border-t border-[#bec9c2]/40">
-                      <span className="text-[#404944]">Gross Rental Yield:</span>
-                      <span className="text-[#725c00]">
-                        {(((Number(formData.rentalIncome) * 12) / (Number(formData.marketValue) || 1)) * 100).toFixed(2)}% p.a.
+              {formData.purchaseValue && formData.marketValue && (() => {
+                const pVal = typeof formData.purchaseValue === 'number' ? formData.purchaseValue : Number(String(formData.purchaseValue).replace(/,/g, '')) || 0;
+                const mVal = typeof formData.marketValue === 'number' ? formData.marketValue : Number(String(formData.marketValue).replace(/,/g, '')) || 0;
+                const rent = typeof formData.rentalIncome === 'number' ? formData.rentalIncome : Number(String(formData.rentalIncome).replace(/,/g, '')) || 0;
+                const diff = mVal - pVal;
+                return (
+                  <div className="p-4 bg-[#f8faf6] border border-[#bec9c2] rounded-lg space-y-1.5 text-xs font-bold text-[#002d1f]">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#404944]">Capital Appreciation:</span>
+                      <span className={diff >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}>
+                        {fmtCurr(diff)}
                       </span>
                     </div>
-                  )}
-                </div>
-              )}
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#404944]">Unrealized Return %:</span>
+                      <span className={diff >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}>
+                        {((diff / (pVal || 1)) * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    {rent > 0 && (
+                      <div className="flex justify-between items-center pt-1 border-t border-[#bec9c2]/40">
+                        <span className="text-[#404944]">Gross Rental Yield:</span>
+                        <span className="text-[#725c00]">
+                          {(((rent * 12) / (mVal || 1)) * 100).toFixed(2)}% p.a.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             </div>
 

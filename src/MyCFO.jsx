@@ -6,7 +6,7 @@ import * as React from 'react';
 import { useState, useRef, useEffect, useContext, Fragment } from 'react';
 import * as XLSX from 'xlsx';
 import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from './utils/formatters';
-import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates, isNSEMarketLive, fetchNSEIndices } from './utils/priceUpdater';
+import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates, isNSEMarketLive, fetchNSEIndices, isDeviceOnline, subscribeToNetworkChanges } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
 import { validateImportFile, detectBrokerFormat, remapBrokerRows, checkStockMergeOrInsert, BROKER_COLUMN_MAPS, extractSheetRows, getImportRowVal, parseExcelDate, downloadImportTemplate } from './utils/importSchemas';
 import { exportStyledReport } from './utils/excelStyler';
@@ -72,7 +72,7 @@ import { jsx, jsxs } from 'react/jsx-runtime';
 const jsxRuntimeExports = { jsx, jsxs, Fragment };
 const isElectron = typeof window !== "undefined" && !!window.electronAPI;
 
-export const cleanSchemeName = (name) => {
+const cleanSchemeName = (name) => {
     if (!name) return "";
     return name
         .replace(/Regular/gi, "")
@@ -566,12 +566,18 @@ export const SavingsSection = ({
                     children: [jsxRuntimeExports.jsx("span", {
                         className: "text-2xl font-black text-[#002d1f] tracking-tight",
                         children: fmtCurr(pt)
-                    }), jsxRuntimeExports.jsxs("span", {
+                    }), a.length > 0 ? jsxRuntimeExports.jsxs("span", {
                         className: "text-growth-indicator font-label-md text-label-md flex items-center",
                         children: [jsxRuntimeExports.jsx("span", {
                             className: "material-symbols-outlined text-[16px]",
-                            children: "trending_up"
-                        }), "+2.4%"]
+                            children: "account_balance"
+                        }), `${a.length} Account${a.length === 1 ? '' : 's'}`]
+                    }) : jsxRuntimeExports.jsxs("span", {
+                        className: "text-on-surface-variant font-label-md text-label-md flex items-center opacity-70",
+                        children: [jsxRuntimeExports.jsx("span", {
+                            className: "material-symbols-outlined text-[16px]",
+                            children: "account_balance"
+                        }), "0 Accounts"]
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
@@ -1390,10 +1396,10 @@ export const FDSection = ({
                     className: "flex items-center gap-1 text-primary mt-2",
                     children: [jsxRuntimeExports.jsx("span", {
                         className: "material-symbols-outlined text-[16px]",
-                        children: "trending_up"
+                        children: i.length > 0 ? "lock" : "savings"
                     }), jsxRuntimeExports.jsx("span", {
                         className: "text-label-md font-label-md",
-                        children: "+4.2% YoY"
+                        children: i.length > 0 ? `${i.length} Active Deposit${i.length > 1 ? 's' : ''}` : "0 Active Deposits"
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
@@ -2418,7 +2424,7 @@ export const StocksSection = ({
     }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => localStorage.getItem("mycfo_stocks_feed_paused") !== "false"), [ct, pt] = useState({
         current: 0,
         total: 0
-    }), [xt, Nt] = useState(!1), [isSyncingPrices, setIsSyncingPrices] = useState(!1), [lastSyncTime, setLastSyncTime] = useState(() => new Date()), [stockFilterTab, setStockFilterTab] = useState("all"), [stockSearchQuery, setStockSearchQuery] = useState(""), [showSearchInput, setShowSearchInput] = useState(!1), {
+    }), [xt, Nt] = useState(!1), [isSyncingPrices, setIsSyncingPrices] = useState(!1), [isOnline, setIsOnline] = useState(() => isDeviceOnline()), [lastSyncTime, setLastSyncTime] = useState(() => new Date()), [stockFilterTab, setStockFilterTab] = useState("all"), [stockSearchQuery, setStockSearchQuery] = useState(""), [showSearchInput, setShowSearchInput] = useState(!1), {
         goBack: Ft
     } = useContext(SectionNavigationContext) || {}, _t = useRef(i), [ft, Tt] = useState([{
         name: "Nifty 50",
@@ -2435,6 +2441,16 @@ export const StocksSection = ({
     const syncStockPrices = async (targetStocks = null, isAuto = false) => {
         const list = targetStocks || _t.current || i;
         if (!list || list.length === 0) return;
+
+        // Offline connectivity guard
+        if (!isDeviceOnline()) {
+            setIsOnline(false);
+            if (!isAuto && s) {
+                s("You are currently offline. Live stock price sync will automatically resume once internet is back.", "warning");
+            }
+            return;
+        }
+
         setIsSyncingPrices(true);
         try {
             const res = await batchUpdateStockPrices(list, (curr, tot) => {
@@ -2447,6 +2463,7 @@ export const StocksSection = ({
                 a(newList);
                 _t.current = newList;
                 setLastSyncTime(new Date());
+                setIsOnline(true);
                 if (typeof window !== 'undefined') {
                     window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
                 }
@@ -2466,22 +2483,61 @@ export const StocksSection = ({
         _t.current = i;
     }, [i]);
 
-    // Live Auto-Sync for Real-Time NSE Stock Market Prices (Instant mount sync + Market-aware polling)
+    // Live Auto-Sync for Real-Time NSE Stock Market Prices (Instant mount sync + 10m recurring interval + Auto-resume on internet reconnect)
     useEffect(() => {
-        if (!i || i.length === 0) return;
+        // 1. Subscribe to network online/offline events
+        const unsubscribeNetwork = subscribeToNetworkChanges(
+            // On Reconnect / Online
+            () => {
+                setIsOnline(true);
+                if (_t.current && _t.current.length > 0) {
+                    syncStockPrices(_t.current, true);
+                }
+            },
+            // On Disconnect / Offline
+            () => {
+                setIsOnline(false);
+            }
+        );
 
-        // Immediately sync on mount / stocks load
-        syncStockPrices(_t.current, true);
+        // 2. Tab focus / visibility change handler (catch up if 10m passed)
+        const handleVisibilityOrFocus = () => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'visible' && isDeviceOnline() && _t.current && _t.current.length > 0) {
+                syncStockPrices(_t.current, true);
+            }
+        };
+
+        window.addEventListener('focus', handleVisibilityOrFocus);
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+        }
+
+        if (!i || i.length === 0) {
+            return () => {
+                unsubscribeNetwork();
+                window.removeEventListener('focus', handleVisibilityOrFocus);
+                if (typeof document !== 'undefined') {
+                    document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+                }
+            };
+        }
+
+        // 3. Immediately sync on mount / stocks load if online
+        if (isDeviceOnline()) {
+            syncStockPrices(_t.current, true);
+        }
 
         const getIntervalMs = () => {
             const market = isNSEMarketLive();
-            return market.isLive ? 45 * 1000 : 5 * 60 * 1000;
+            return market.isLive ? 60 * 1000 : 10 * 60 * 1000; // 1 min during active market trading, 10 min otherwise
         };
 
         let timerId;
         const scheduleNext = () => {
             timerId = setTimeout(async () => {
-                await syncStockPrices(_t.current, true);
+                if (isDeviceOnline()) {
+                    await syncStockPrices(_t.current, true);
+                }
                 scheduleNext();
             }, getIntervalMs());
         };
@@ -2489,6 +2545,11 @@ export const StocksSection = ({
         scheduleNext();
         return () => {
             if (timerId) clearTimeout(timerId);
+            unsubscribeNetwork();
+            window.removeEventListener('focus', handleVisibilityOrFocus);
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+            }
         };
     }, [i.length]);
 
@@ -3011,16 +3072,20 @@ export const StocksSection = ({
                         className: `inline-flex items-center gap-1.5 px-3 py-2 border rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0 ${
                             isSyncingPrices 
                                 ? 'bg-emerald-50 border-emerald-300 text-[#004532]' 
+                                : !isOnline
+                                ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
                                 : 'bg-white border-[#004532]/30 text-[#004532] hover:bg-[#e1f0da] hover:border-[#004532]'
                         } disabled:opacity-50`,
-                        title: `Sync live market prices from NSE (Auto-syncs every 5 mins). Last synced: ${lastSyncTime.toLocaleTimeString('en-IN')}`,
+                        title: !isOnline 
+                            ? "Offline — Live stock price sync will automatically resume once internet reconnects" 
+                            : `Sync live market prices from NSE (Auto-syncs every 10 mins). Last synced: ${lastSyncTime.toLocaleTimeString('en-IN')}`,
                         children: [
                             jsxRuntimeExports.jsx("span", {
-                                className: `material-symbols-outlined text-[17px] text-[#004532] ${isSyncingPrices ? 'animate-spin' : ''}`,
-                                children: "sync"
+                                className: `material-symbols-outlined text-[17px] ${!isOnline ? 'text-amber-700' : 'text-[#004532]'} ${isSyncingPrices ? 'animate-spin' : ''}`,
+                                children: !isOnline ? "wifi_off" : "sync"
                             }),
                             jsxRuntimeExports.jsx("span", { 
-                                children: isSyncingPrices ? "Syncing NSE..." : "Sync Live NSE" 
+                                children: isSyncingPrices ? "Syncing NSE..." : (!isOnline ? "Offline (Queued)" : "Sync Live NSE")
                             })
                         ]
                     }),
@@ -3093,12 +3158,12 @@ export const StocksSection = ({
                     className: "font-display-lg text-headline-lg text-primary m-0",
                     children: fmtCurr(gt)
                 }), jsxRuntimeExports.jsxs("div", {
-                    className: "flex items-center gap-1 text-growth-indicator font-label-sm text-label-sm",
+                    className: `flex items-center gap-1 font-label-sm text-label-sm ${i.length > 0 ? "text-primary" : "text-on-surface-variant"}`,
                     children: [jsxRuntimeExports.jsx("span", {
                         className: "material-symbols-outlined text-[16px]",
-                        children: "trending_up"
+                        children: "inventory_2"
                     }), jsxRuntimeExports.jsx("span", {
-                        children: "12.4% vs Last Year"
+                        children: i.length > 0 ? `${i.length} Active Position${i.length > 1 ? 's' : ''}` : "0 Active Positions"
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {
@@ -6160,8 +6225,10 @@ export const MFSection = ({
             onImport: Mt,
             onClose: () => Ot(!1)
         })]
-    })
-}, buildRetirementProjection = (retirals, targetGoal) => {
+    });
+};
+
+const buildRetirementProjection = (retirals, targetGoal) => {
   const milestones = [0, 5, 10, 15, 20];
   const principalLine = [];
   const totalLine = [];
@@ -6205,7 +6272,9 @@ export const MFSection = ({
     totalLine,
     targetGoal
   };
-}, RetirementProjectionChart = ({ retirals, targetGoal }) => {
+};
+
+const RetirementProjectionChart = ({ retirals, targetGoal }) => {
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
 
@@ -6315,7 +6384,9 @@ export const MFSection = ({
       "aria-label": "Stacked area chart projecting retirement corpus growth across 5, 10, 15, and 20 year milestones, separating principal and contributions from compounded growth, compared against a target goal"
     })
   });
-}, RetiralsSection = ({
+};
+
+export const RetiralsSection = ({
     owners: e,
     showToast: s
 }) => {
@@ -7589,7 +7660,7 @@ export const PropertySection = ({
             return sign + "₹" + (absNum / 10000000).toFixed(2) + " Cr";
         }
         if (absNum >= 100000) {
-            return sign + "₹" + (absNum / 100000).toFixed(2) + " Lakh";
+            return sign + "₹" + (absNum / 100000).toFixed(2) + " L";
         }
         return sign + "₹" + absNum.toLocaleString("en-IN");
     };
@@ -7747,15 +7818,17 @@ export const PropertySection = ({
         const lower = name.toLowerCase();
         if (lower.includes("james")) {
             return jsxRuntimeExports.jsx("img", {
-                src: "https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC",
+                src: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g_jm" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#002d1f"/><stop offset="100%" stop-color="#004532"/></linearGradient></defs><rect width="128" height="128" rx="36" fill="url(#g_jm)"/><circle cx="64" cy="48" r="22" fill="#dcfce7"/><path d="M28 108 C28 84, 44 76, 64 76 C84 76, 100 84, 100 108 Z" fill="#dcfce7"/></svg>')}`,
                 alt: name,
+                referrerPolicy: "no-referrer",
                 className: "w-10 h-10 rounded-full border border-solid border-outline-variant object-cover"
             });
         }
         if (lower.includes("sarah")) {
             return jsxRuntimeExports.jsx("img", {
-                src: "https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR",
+                src: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g_sf" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0f766e"/><stop offset="100%" stop-color="#115e59"/></linearGradient></defs><rect width="128" height="128" rx="36" fill="url(#g_sf)"/><circle cx="64" cy="48" r="22" fill="#ccfbf1"/><path d="M28 108 C28 84, 44 76, 64 76 C84 76, 100 84, 100 108 Z" fill="#ccfbf1"/></svg>')}`,
                 alt: name,
+                referrerPolicy: "no-referrer",
                 className: "w-10 h-10 rounded-full border border-solid border-outline-variant object-cover"
             });
         }
@@ -8842,7 +8915,7 @@ export const PropertySection = ({
                             jsxRuntimeExports.jsx("div", {
                                 className: "h-48 rounded-xl overflow-hidden shadow-sm border border-solid border-outline-variant mb-6",
                                 children: jsxRuntimeExports.jsx("img", {
-                                    src: "https://lh3.googleusercontent.com/aida-public/AB6AXuDd9mMN3-ICb31HPOk8mfqMWTYqXw_sFGoQ_iKg0UsamhN7klhkAnIzlqQQWQ8qHDtvYBnf-zfi1cUlVoANHDPmAlbq_Y-dSguRRq5G718P8rBRMSN2FVuGT0IVsTvEBsLC-WCAcfw8ymcHxCLHsxo6JnfzO53Mi7Ax4Imv0rvhy70yPtJ9r2wO3TmepjkpJETZ7_fBsPiuRPiGG6JMkmAMnvjhs_EP-ki-Efa7ePFpfNluG49SxTXtiB-WziE6GnuUPypw9OUBZw50",
+                                    src: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300" viewBox="0 0 600 300"><defs><linearGradient id="pg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#002d1f"/><stop offset="100%" stop-color="#004532"/></linearGradient></defs><rect width="600" height="300" fill="url(#pg)"/><text x="50%" y="45%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="28" font-weight="bold" fill="#dcfce7">Prime Real Estate Property</text><text x="50%" y="60%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="14" fill="#86efac">MyCFO Private Asset Management</text></svg>')}`,
                                     alt: "Property View",
                                     className: "w-full h-full object-cover"
                                 })
@@ -9450,12 +9523,12 @@ export const PropertySection = ({
                     className: "font-display-lg text-display-lg text-primary",
                     children: fmtCurr(Qt)
                 }), jsxRuntimeExports.jsxs("div", {
-                    className: "mt-4 flex items-center text-primary font-label-md",
+                    className: `mt-4 flex items-center font-label-md ${Lt > 0 ? "text-primary" : "text-on-surface-variant"}`,
                     children: [jsxRuntimeExports.jsx("span", {
                         className: "material-symbols-outlined text-[20px] mr-1 font-medium",
-                        children: "trending_up"
+                        children: Lt > 0 ? "task_alt" : "credit_card_off"
                     }), jsxRuntimeExports.jsx("span", {
-                        children: "+2.4% vs last month"
+                        children: Lt > 0 ? `${((Qt / Lt) * 100).toFixed(1)}% Principal Amortized` : "No Active Liabilities"
                     })]
                 })]
             }), jsxRuntimeExports.jsxs("div", {

@@ -1086,7 +1086,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     <td className={cellClass}>
                       {owner ? (
                         <div className="flex items-center gap-2">
-                          <img alt={owner.name} className="w-5 h-5 rounded-full object-cover" src={getOwnerAvatar(owner.name)} />
+                          <img alt={owner.name} className="w-5 h-5 rounded-full object-cover" referrerPolicy="no-referrer" src={getOwnerAvatar(owner.name)} />
                           <span>{owner.name}</span>
                         </div>
                       ) : 'N/A'}
@@ -1230,7 +1230,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     <td className={cellClass}>
                       {owner ? (
                         <div className="flex items-center gap-2">
-                          <img alt={owner.name} className="w-5 h-5 rounded-full object-cover" src={getOwnerAvatar(owner.name)} />
+                          <img alt={owner.name} className="w-5 h-5 rounded-full object-cover" referrerPolicy="no-referrer" src={getOwnerAvatar(owner.name)} />
                           <span>{owner.name}</span>
                         </div>
                       ) : 'N/A'}
@@ -1819,16 +1819,6 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     </div>
                   </div>
                 ))}
-
-                {/* + Add New Asset Component Div Box */}
-                <div
-                  onClick={() => handleOpenAddAssetModal('liquid')}
-                  className="border-2 border-dashed border-[#bec9c2] hover:border-[#002d1f] bg-[#f8faf6]/70 hover:bg-[#eef8f2] rounded-xl p-4 flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer group active:scale-95 h-32"
-                >
-                  <span className="material-symbols-outlined text-[#004532] text-2xl group-hover:scale-110 transition-transform">add_circle</span>
-                  <span className="text-xs font-bold text-[#002d1f]">+ Add New Asset</span>
-                </div>
-
               </div>
             </section>
 
@@ -1887,8 +1877,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </div>
               </div>
 
-              {/* User-Added Custom Non-Liquid Asset Boxes & Add New Non-Liquid Box */}
-              {nonLiquidCustomAssets.length > 0 ? (
+              {/* User-Added Custom Non-Liquid Asset Boxes */}
+              {nonLiquidCustomAssets.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                   {nonLiquidCustomAssets.map(asset => (
                     <div
@@ -1927,23 +1917,6 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                       </div>
                     </div>
                   ))}
-
-                  {/* + Add New Asset Component Div Box for Non-Liquid */}
-                  <div
-                    onClick={() => handleOpenAddAssetModal('non_liquid')}
-                    className="border-2 border-dashed border-[#bec9c2] hover:border-[#002d1f] bg-[#f8faf6]/70 hover:bg-[#eef8f2] rounded-xl p-4 flex flex-col items-center justify-center gap-2 text-center transition-all cursor-pointer group active:scale-95 h-36"
-                  >
-                    <span className="material-symbols-outlined text-[#002d1f] text-2xl group-hover:scale-110 transition-transform">add_circle</span>
-                    <span className="text-xs font-bold text-[#002d1f]">+ Add New Asset</span>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  onClick={() => handleOpenAddAssetModal('non_liquid')}
-                  className="border-2 border-dashed border-[#bec9c2] hover:border-[#002d1f] bg-[#f8faf6]/70 hover:bg-[#eef8f2] rounded-xl p-4 flex items-center justify-center gap-2 text-center transition-all cursor-pointer group active:scale-[0.99] py-4"
-                >
-                  <span className="material-symbols-outlined text-[#002d1f] text-xl group-hover:scale-110 transition-transform">add_circle</span>
-                  <span className="text-xs font-bold text-[#002d1f]">+ Add New Asset (Vehicles, Art, Private Equity, Land)</span>
                 </div>
               )}
             </section>

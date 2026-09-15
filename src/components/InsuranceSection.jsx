@@ -946,7 +946,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
                           <td className="py-3.5 px-3.5">
                             <div className="flex items-center gap-2">
-                              <img src={getOwnerAvatar(item.ownerName)} alt={item.ownerName} className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
+                              <img src={getOwnerAvatar(item.ownerName)} alt={item.ownerName} referrerPolicy="no-referrer" className="w-5 h-5 rounded-full object-cover shadow-xs border border-white" />
                               <span className="font-semibold text-[#191c1a] text-xs truncate max-w-[90px]">{item.ownerName}</span>
                             </div>
                           </td>
@@ -1221,7 +1221,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   <div key={item.owner.id} className="space-y-2 bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0]">
                     <div className="flex justify-between items-center text-xs font-semibold border-b border-[#e1e3e0]/60 pb-2">
                       <div className="flex items-center gap-2">
-                        <img src={getOwnerAvatar(item.owner.name)} alt={item.owner.name} className="w-6 h-6 rounded-full object-cover border border-white shadow-xs" />
+                        <img src={getOwnerAvatar(item.owner.name)} alt={item.owner.name} referrerPolicy="no-referrer" className="w-6 h-6 rounded-full object-cover border border-white shadow-xs" />
                         <div>
                           <span className="text-[#191c1a] font-extrabold block text-xs">{item.owner.name}</span>
                           <span className="text-[10px] text-[#5c6460] font-normal">{item.policyCount} Active Policies</span>
@@ -1379,7 +1379,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
                     <div className="flex items-center justify-between pt-1 border-t border-[#e1e3e0]/60 text-[10px]">
                       <div className="flex items-center gap-1.5">
-                        <img src={getOwnerAvatar(item.ownerName)} alt={item.ownerName} className="w-4 h-4 rounded-full object-cover border border-white" />
+                        <img src={getOwnerAvatar(item.ownerName)} alt={item.ownerName} referrerPolicy="no-referrer" className="w-4 h-4 rounded-full object-cover border border-white" />
                         <span className="font-semibold text-[#191c1a]">{item.ownerName}</span>
                       </div>
                       <div className="flex items-center gap-2">

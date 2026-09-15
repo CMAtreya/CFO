@@ -1831,7 +1831,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                           </td>
                           <td className="p-3">
                             <div className="flex items-center gap-1.5">
-                              <img src={getOwnerAvatar(owner ? owner.name : 'Primary')} alt="Avatar" className="w-4 h-4 rounded-full object-cover" />
+                              <img src={getOwnerAvatar(owner ? owner.name : 'Primary')} alt="Avatar" referrerPolicy="no-referrer" className="w-4 h-4 rounded-full object-cover" />
                               <span className="font-semibold text-[#191c1a]">{owner ? owner.name : 'Primary'}</span>
                             </div>
                           </td>
@@ -2009,7 +2009,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                       <tr key={o.owner.id} className="hover:bg-[#f8faf6] transition-colors">
                         <td className="p-2.5">
                           <div className="flex items-center gap-1.5">
-                            <img src={getOwnerAvatar(o.owner.name)} alt={o.owner.name} className="w-5 h-5 rounded-full object-cover" />
+                            <img src={getOwnerAvatar(o.owner.name)} alt={o.owner.name} referrerPolicy="no-referrer" className="w-5 h-5 rounded-full object-cover" />
                             <span className="font-extrabold text-[#191c1a] truncate max-w-[80px]">{o.owner.name}</span>
                           </div>
                         </td>

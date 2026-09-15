@@ -455,6 +455,7 @@ export default function ProfilePhotoModal({
                     <img
                       src={url}
                       alt={`Preset ${idx + 1}`}
+                      referrerPolicy="no-referrer"
                       className="w-full aspect-square object-cover rounded-xl group-hover:scale-105 transition-transform"
                     />
                     {preview === url && (

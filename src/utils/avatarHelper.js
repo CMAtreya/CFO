@@ -4,11 +4,102 @@
 
 import { DB } from './db';
 
+/**
+ * Creates an inline vector SVG Data URI avatar with rich gradient and clean icon/initials.
+ * 100% offline-ready, zero network latency, sharp on all retina screens.
+ */
+export const generateInitialsAvatarSvg = (name = 'User', relationship = 'Self') => {
+  const initials = (name || 'U')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(p => p[0]?.toUpperCase())
+    .join('') || 'U';
+
+  const rel = (relationship || '').toLowerCase();
+  let bg1 = '#002d1f';
+  let bg2 = '#004532';
+
+  if (rel.includes('spouse') || rel.includes('wife') || rel.includes('mother')) {
+    bg1 = '#0f766e';
+    bg2 = '#115e59';
+  } else if (rel.includes('child') || rel.includes('son') || rel.includes('daughter')) {
+    bg1 = '#1e3a5f';
+    bg2 = '#0f172a';
+  } else if (rel.includes('huf')) {
+    bg1 = '#725c00';
+    bg2 = '#544300';
+  } else if (rel.includes('parent')) {
+    bg1 = '#581c87';
+    bg2 = '#3b0764';
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+    <defs>
+      <linearGradient id="g_${initials}" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${bg1}"/>
+        <stop offset="100%" stop-color="${bg2}"/>
+      </linearGradient>
+    </defs>
+    <rect width="128" height="128" rx="36" fill="url(#g_${initials})"/>
+    <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="900" fill="#ffffff" letter-spacing="-1">${initials}</text>
+  </svg>`;
+
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+};
+
 export const DEFAULT_AVATARS = {
-  female: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBUJbD8qiXYFDCdcW5nOAo93BY8Sa2lQ94I-8xRPtK9xh7QJKhc7xepsAkanl4tUvOgf_Bd3hKqqZzHmjAO_4iWdW2dZ9gQF-xwimpn5iHx30ABV-wdZ9hekYvbtNys5twN7eVfizMbcKb3gQjYl9vporkCriNo6_dYMMdujabId2fEJnU5XHRRTeG3Wbu0DS_H0PijlgH7atGvkHqhwU9TR33ZoBxx7Bto2PAlhNzASQk51NeJXwObLnFTBQVFWWLsLZ9Q69_thZVR',
-  child: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCDGhE1Tn2RykUWcxXElYXkx4bhao-IV7pudIeepbG51xDUfsYqjApFj4rFg0gUcTiZxNyiR4m36knHAfeeS4-QWSYWx6_6B_-i99i4kSItyM97NieepL0Q7qerMKzGoAM-FBLJ_k6JxOPgaJj1o44UW0k7gOnmS7Mhr_QdG9OBCg-MmPGK8cPhQ5zpdNYQnGOkYw5hn1kosvs4KKUT5RDYtEw0jzjzYO-sh-aW66H_cGvlj5pxywUQflUUfJdm_wnOlbUTAxsGR_vC',
-  male: 'https://lh3.googleusercontent.com/aida-public/AB6AXuD83rQxVvuyTDT1GdfA8FWPVO2-ivIByWZRp3glN0R8tisQDQYSi8iTS8ymplT2SU6nHJaEEIkjTX9F-LBfnKSqys3mbggquevdbnaFsqZIn9uph0MgkOX2lWbcRtzr-52Jjq5Kam0lGLHWWA2YGm3-mV3SJJdzt_Y6_gZcZXV80ilC1XDjX8qm-zB3c-863_rTF9JwpNp5laK5VCD_m4KWpc3tXIcVpUlvIyQeKSszTm7lPoNim-9OWz4ViZlfvTwX3wq6QUr_iD6A',
-  huf: 'https://lh3.googleusercontent.com/aida-public/AB6AXuA-K50Ak3YEIfjdwjVCwp1_FVojQc7me30qlnTNLvD4-0WNiKpGOyoK_kLdLtd4z5q7WqvyLpLjhKBt_WfTXxlvTa_yPFbeZifC0HinZ3gzz0ooxPGJHuLHeS-4fMXAuA8mJ5KAulJeqiQECYGqIoC_OIwrv-3C8yN8oYAOaX7atv1hWisRPnuMYS7kb3ZxDimMRoiUdrinRBhlAIyBt_QRIi-uCRbwJymBw8602FIDGL5S03Yu1-Dw8Pp1YnZBmmR6uK0YJeYiMaf8'
+  male: `data:image/svg+xml;utf8,${encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="g_male" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#002d1f"/>
+          <stop offset="100%" stop-color="#004532"/>
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="36" fill="url(#g_male)"/>
+      <circle cx="64" cy="48" r="22" fill="#dcfce7"/>
+      <path d="M28 108 C28 84, 44 76, 64 76 C84 76, 100 84, 100 108 Z" fill="#dcfce7"/>
+    </svg>
+  `)}`,
+  female: `data:image/svg+xml;utf8,${encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="g_female" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#0f766e"/>
+          <stop offset="100%" stop-color="#115e59"/>
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="36" fill="url(#g_female)"/>
+      <circle cx="64" cy="48" r="22" fill="#ccfbf1"/>
+      <path d="M28 108 C28 84, 44 76, 64 76 C84 76, 100 84, 100 108 Z" fill="#ccfbf1"/>
+    </svg>
+  `)}`,
+  child: `data:image/svg+xml;utf8,${encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="g_child" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#1e3a5f"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="36" fill="url(#g_child)"/>
+      <circle cx="64" cy="50" r="18" fill="#e0f2fe"/>
+      <path d="M34 108 C34 88, 48 80, 64 80 C80 80, 94 88, 94 108 Z" fill="#e0f2fe"/>
+    </svg>
+  `)}`,
+  huf: `data:image/svg+xml;utf8,${encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+      <defs>
+        <linearGradient id="g_huf" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#725c00"/>
+          <stop offset="100%" stop-color="#544300"/>
+        </linearGradient>
+      </defs>
+      <rect width="128" height="128" rx="36" fill="url(#g_huf)"/>
+      <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="34" font-weight="900" fill="#fef08a" letter-spacing="-0.5">HUF</text>
+    </svg>
+  `)}`
 };
 
 export const DEFAULT_FAMILY_MEMBERS = [
@@ -56,29 +147,46 @@ export const DEFAULT_FAMILY_MEMBERS = [
   }
 ];
 
+const getStoredGooglePicture = () => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const profileStr = localStorage.getItem('mycfo_google_user_profile') || localStorage.getItem('mycfo_active_google_profile');
+      if (profileStr) {
+        const parsed = JSON.parse(profileStr);
+        if (parsed?.picture) return parsed.picture;
+      }
+    }
+  } catch {}
+  return null;
+};
+
 /**
  * Universal Avatar Resolver that checks:
  * 1. Explicit photo / avatar on the member object
  * 2. Owner record in DB matching member ID or Name
- * 3. Relationship & name heuristic fallback
+ * 3. Google OAuth profile picture for primary user
+ * 4. Relationship & name heuristic fallback
  */
 export const getFamilyAvatar = (memberOrIdOrName) => {
   const dbOwners = (typeof DB !== 'undefined' && DB.get) ? (DB.get('owners') || []) : [];
   const primaryOwner = dbOwners.find(o => o.is_primary) || dbOwners[0] || null;
+  const googlePic = getStoredGooglePicture();
 
   // If nothing passed or empty, resolve to primary user / profile
   if (!memberOrIdOrName) {
     if (primaryOwner?.photo) return primaryOwner.photo;
-    if (primaryOwner?.avatar) return primaryOwner.avatar;
+    if (primaryOwner?.avatar && !Object.values(DEFAULT_AVATARS).includes(primaryOwner.avatar)) return primaryOwner.avatar;
     if (primaryOwner?.profileImage) return primaryOwner.profileImage;
+    if (googlePic) return googlePic;
     
     // Check family_office_profile
     const officeProfile = (typeof DB !== 'undefined' && DB.get) ? (DB.get('family_office_profile') || []) : [];
     const prof = Array.isArray(officeProfile) ? officeProfile[0] : officeProfile;
     if (prof?.photo) return prof.photo;
-    if (prof?.avatar) return prof.avatar;
+    if (prof?.avatar && !Object.values(DEFAULT_AVATARS).includes(prof.avatar)) return prof.avatar;
 
-    return DEFAULT_AVATARS.male;
+    const primaryName = primaryOwner?.name || DB.getCurrentUser() || 'CFO Executive';
+    return generateInitialsAvatarSvg(primaryName, 'Self');
   }
 
   // If passed an object
@@ -92,6 +200,7 @@ export const getFamilyAvatar = (memberOrIdOrName) => {
       if (found?.photo) return found.photo;
       if (found?.avatar && !Object.values(DEFAULT_AVATARS).includes(found.avatar)) return found.avatar;
       if (found?.profileImage) return found.profileImage;
+      if (found?.is_primary && googlePic) return googlePic;
     }
 
     if (memberOrIdOrName.avatar && !Object.values(DEFAULT_AVATARS).includes(memberOrIdOrName.avatar)) {
@@ -121,6 +230,7 @@ export const getFamilyAvatar = (memberOrIdOrName) => {
       if (found?.photo) return found.photo;
       if (found?.avatar && !Object.values(DEFAULT_AVATARS).includes(found.avatar)) return found.avatar;
       if (found?.profileImage) return found.profileImage;
+      if (found?.is_primary && googlePic) return googlePic;
     }
 
     // If marked primary or self
@@ -128,20 +238,19 @@ export const getFamilyAvatar = (memberOrIdOrName) => {
       if (primaryOwner?.photo) return primaryOwner.photo;
       if (primaryOwner?.avatar && !Object.values(DEFAULT_AVATARS).includes(primaryOwner.avatar)) return primaryOwner.avatar;
       if (primaryOwner?.profileImage) return primaryOwner.profileImage;
+      if (googlePic) return googlePic;
     }
-
-    if (memberOrIdOrName.avatar) return memberOrIdOrName.avatar;
 
     const rel = (memberOrIdOrName.relationship || '').toLowerCase();
-    const name = targetName;
+    const name = memberOrIdOrName.name || targetName;
 
-    if (rel.includes('huf') || name.includes('huf')) return DEFAULT_AVATARS.huf;
-    if (rel.includes('spouse') || rel.includes('wife') || name.includes('sunita') || name.includes('sarah') || name.includes('anita') || name.includes('priya') || name.includes('mother') || name.includes('mom')) {
-      return DEFAULT_AVATARS.female;
+    if (name) {
+      return generateInitialsAvatarSvg(name, rel || 'Member');
     }
-    if (rel.includes('child') || rel.includes('son') || rel.includes('daughter') || rel.includes('kid') || name.includes('aarav') || name.includes('rahul')) {
-      return DEFAULT_AVATARS.child;
-    }
+
+    if (rel.includes('huf')) return DEFAULT_AVATARS.huf;
+    if (rel.includes('spouse') || rel.includes('wife') || rel.includes('mother')) return DEFAULT_AVATARS.female;
+    if (rel.includes('child') || rel.includes('son') || rel.includes('daughter')) return DEFAULT_AVATARS.child;
     return DEFAULT_AVATARS.male;
   }
 
@@ -152,21 +261,24 @@ export const getFamilyAvatar = (memberOrIdOrName) => {
   // If "primary", "self", "me", "main", "user", "profile", "admin", "head"
   if (['primary', 'self', 'me', 'main', 'user', 'profile', 'admin', 'head'].includes(lower)) {
     if (primaryOwner?.photo) return primaryOwner.photo;
-    if (primaryOwner?.avatar) return primaryOwner.avatar;
+    if (primaryOwner?.avatar && !Object.values(DEFAULT_AVATARS).includes(primaryOwner.avatar)) return primaryOwner.avatar;
     if (primaryOwner?.profileImage) return primaryOwner.profileImage;
+    if (googlePic) return googlePic;
   }
   
   // Try match by ID
   const byId = dbOwners.find(o => String(o.id).toLowerCase() === lower);
   if (byId?.photo) return byId.photo;
-  if (byId?.avatar) return byId.avatar;
+  if (byId?.avatar && !Object.values(DEFAULT_AVATARS).includes(byId.avatar)) return byId.avatar;
   if (byId?.profileImage) return byId.profileImage;
+  if (byId?.is_primary && googlePic) return googlePic;
 
   // Try exact match by name
   const byName = dbOwners.find(o => (o.name || '').toLowerCase().trim() === lower);
   if (byName?.photo) return byName.photo;
-  if (byName?.avatar) return byName.avatar;
+  if (byName?.avatar && !Object.values(DEFAULT_AVATARS).includes(byName.avatar)) return byName.avatar;
   if (byName?.profileImage) return byName.profileImage;
+  if (byName?.is_primary && googlePic) return googlePic;
 
   // Try first name / prefix match by name
   const firstName = lower.split(' ')[0];
@@ -175,17 +287,11 @@ export const getFamilyAvatar = (memberOrIdOrName) => {
     return oName === firstName || oName.startsWith(firstName + ' ') || (firstName.length > 3 && oName.includes(firstName));
   });
   if (byFirstName?.photo) return byFirstName.photo;
-  if (byFirstName?.avatar) return byFirstName.avatar;
+  if (byFirstName?.avatar && !Object.values(DEFAULT_AVATARS).includes(byFirstName.avatar)) return byFirstName.avatar;
   if (byFirstName?.profileImage) return byFirstName.profileImage;
+  if (byFirstName?.is_primary && googlePic) return googlePic;
 
-  if (lower.includes('huf')) return DEFAULT_AVATARS.huf;
-  if (lower.includes('spouse') || lower.includes('wife') || lower.includes('sunita') || lower.includes('sarah') || lower.includes('anita') || lower.includes('priya') || lower.includes('mother') || lower.includes('mom')) {
-    return DEFAULT_AVATARS.female;
-  }
-  if (lower.includes('child') || lower.includes('son') || lower.includes('daughter') || lower.includes('kid') || lower.includes('aarav') || lower.includes('rahul')) {
-    return DEFAULT_AVATARS.child;
-  }
-  return DEFAULT_AVATARS.male;
+  return generateInitialsAvatarSvg(str, lower.includes('huf') ? 'HUF' : 'Member');
 };
 
 /**
@@ -228,3 +334,4 @@ export const restoreAllFamilyMembers = async () => {
   }
   return merged;
 };
+

@@ -1,12 +1,57 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
-const { Notification, Tray, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Notification, Tray, Menu, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-// ─── Paths & Registry Setup ───────────────────────────────────────────────────
-const userDataPath = app.getPath('userData');
-const usersDir = path.join(userDataPath, 'users');
+// ─── Storage & Drive Safety Engine ──────────────────────────────────────────
+const defaultUserDataPath = app.getPath('userData');
+const defaultConfigPath = path.join(defaultUserDataPath, 'storage_config.json');
+
+function resolveStorageDirectory() {
+  // 1. Check user-configured custom storage path in storage_config.json
+  try {
+    if (fs.existsSync(defaultConfigPath)) {
+      const config = JSON.parse(fs.readFileSync(defaultConfigPath, 'utf8'));
+      if (config && config.customStoragePath && typeof config.customStoragePath === 'string') {
+        const customPath = path.resolve(config.customStoragePath);
+        if (fs.existsSync(customPath)) {
+          return customPath;
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[Storage] Error reading storage_config.json:', err);
+  }
+
+  // 2. Check if running as Portable Executable (process.env.PORTABLE_EXECUTABLE_DIR)
+  if (process.env.PORTABLE_EXECUTABLE_DIR) {
+    const portableDataDir = path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'data');
+    if (!fs.existsSync(portableDataDir)) {
+      try { fs.mkdirSync(portableDataDir, { recursive: true }); } catch {}
+    }
+    return portableDataDir;
+  }
+
+  // 3. Check if installed on a non-C drive (e.g. D:\MyCFO\MyCFO.exe)
+  try {
+    const exePath = app.getPath('exe');
+    const exeDir = path.dirname(exePath);
+    const driveLetter = exePath.slice(0, 2).toUpperCase();
+    if (driveLetter && driveLetter !== 'C:' && !exeDir.toLowerCase().includes('appdata') && !exeDir.toLowerCase().includes('temp')) {
+      const localDataDir = path.join(exeDir, 'data');
+      if (!fs.existsSync(localDataDir)) {
+        try { fs.mkdirSync(localDataDir, { recursive: true }); } catch {}
+      }
+      return localDataDir;
+    }
+  } catch {}
+
+  // 4. Default fallback: userData directory
+  return defaultUserDataPath;
+}
+
+let currentStorageDir = resolveStorageDirectory();
+let usersDir = path.join(currentStorageDir, 'users');
 if (!fs.existsSync(usersDir)) {
   fs.mkdirSync(usersDir, { recursive: true });
 }
@@ -16,21 +61,27 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { checkPdfEncrypted, parseCASBuffer } = require('./casParser');
 
-const registryDbPath = path.join(userDataPath, 'registry.db');
-const registryDb = new Database(registryDbPath);
+let registryDbPath = path.join(currentStorageDir, 'registry.db');
+let registryDb = new Database(registryDbPath);
 registryDb.pragma('journal_mode = WAL');
 registryDb.pragma('foreign_keys = ON');
 registryDb.pragma('busy_timeout = 5000');
 
-registryDb.prepare(`
-  CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    password_hash TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now')),
-    last_login TEXT
-  )
-`).run();
+function ensureRegistrySchema() {
+  registryDb.prepare(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      last_login TEXT
+    )
+  `).run();
+
+  try { registryDb.prepare("ALTER TABLE users ADD COLUMN email TEXT").run(); } catch(e){}
+  try { registryDb.prepare("ALTER TABLE users ADD COLUMN google_id TEXT").run(); } catch(e){}
+}
+ensureRegistrySchema();
 
 // ─── User ID Generation ──────────────────────────────────────────────────────
 function generateUserId() {
@@ -621,6 +672,15 @@ function initializeUserDatabase(userId, username = null) {
       items_json TEXT,
       created_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS auth (
+      id TEXT PRIMARY KEY,
+      pin TEXT,
+      securityQuestion TEXT,
+      securityAnswer TEXT,
+      registered INTEGER DEFAULT 1,
+      createdAt TEXT DEFAULT (datetime('now'))
+    );
   `);
 
   try { userDb.prepare("ALTER TABLE stocks ADD COLUMN exchange TEXT DEFAULT 'NSE'").run(); } catch(e){}
@@ -866,7 +926,13 @@ ipcMain.handle('db:getAll', (event, table) => {
     return [];
   }
   try { return queryAll(`SELECT * FROM ${table}`); }
-  catch (e) { console.error('db:getAll error', table, e.message); return []; }
+  catch (e) {
+    if (e.message && e.message.includes('no such table')) {
+      return [];
+    }
+    console.error('db:getAll error', table, e.message);
+    return [];
+  }
 });
 
 ipcMain.handle('db:upsert', (event, { table, row }) => {
@@ -988,7 +1054,176 @@ ipcMain.handle('db:getPath', () => {
   if (activeSession.userId) {
     return path.join(usersDir, activeSession.userId, 'mycfo.db');
   }
-  return '';
+  return path.join(currentStorageDir, 'registry.db');
+});
+
+// ─── Storage & Database Relocation IPC Handlers ──────────────────────────────
+ipcMain.handle('storage:getStorageInfo', async () => {
+  const driveLetter = (currentStorageDir.slice(0, 2) || '').toUpperCase();
+  const isNonCDrive = (driveLetter !== 'C:' && driveLetter !== 'C' && driveLetter.length === 2);
+  const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
+  
+  const availableDrives = [];
+  if (process.platform === 'win32') {
+    const letters = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'C'];
+    for (const l of letters) {
+      const root = `${l}:\\`;
+      try {
+        if (fs.existsSync(root)) {
+          availableDrives.push(root);
+        }
+      } catch {}
+    }
+  }
+
+  return {
+    currentPath: currentStorageDir,
+    driveLetter,
+    isNonCDrive,
+    isPortable,
+    availableDrives,
+    usersDir,
+    registryDbPath,
+    activeUserDbPath: activeSession.userId ? path.join(usersDir, activeSession.userId, 'mycfo.db') : null
+  };
+});
+
+ipcMain.handle('storage:selectFolder', async () => {
+  if (!mainWindow) return { canceled: true };
+  try {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Non-C Drive Folder for MyCFO Database Storage',
+      properties: ['openDirectory', 'createDirectory'],
+      message: 'Choose a folder on D:\\, E:\\, or an external drive to safeguard your database.'
+    });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    const selected = result.filePaths[0];
+    const drive = (selected.slice(0, 2) || '').toUpperCase();
+    return {
+      canceled: false,
+      selectedPath: selected,
+      driveLetter: drive,
+      isNonCDrive: drive !== 'C:' && drive !== 'C'
+    };
+  } catch (err) {
+    console.error('storage:selectFolder error:', err);
+    return { canceled: true, error: err.message };
+  }
+});
+
+ipcMain.handle('storage:relocateDatabase', async (event, { targetDir }) => {
+  try {
+    if (!targetDir || typeof targetDir !== 'string') {
+      return { success: false, error: 'Target directory is required.' };
+    }
+    const cleanTarget = path.resolve(targetDir);
+    if (!fs.existsSync(cleanTarget)) {
+      fs.mkdirSync(cleanTarget, { recursive: true });
+    }
+
+    const driveLetter = (cleanTarget.slice(0, 2) || '').toUpperCase();
+
+    // 1. Close current open databases
+    if (activeSession.userDb) {
+      try { activeSession.userDb.close(); } catch {}
+      activeSession.userDb = null;
+    }
+    if (registryDb) {
+      try { registryDb.close(); } catch {}
+    }
+
+    // 2. Recursive folder copy helper
+    function copyFolderRecursive(src, dest) {
+      if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
+      const entries = fs.readdirSync(src, { withFileTypes: true });
+      for (const entry of entries) {
+        const srcPath = path.join(src, entry.name);
+        const destPath = path.join(dest, entry.name);
+        if (entry.isDirectory()) {
+          copyFolderRecursive(srcPath, destPath);
+        } else if (entry.isFile()) {
+          fs.copyFileSync(srcPath, destPath);
+        }
+      }
+    }
+
+    // 3. Copy existing database files & users directory to target
+    if (fs.existsSync(currentStorageDir) && currentStorageDir !== cleanTarget) {
+      const items = fs.readdirSync(currentStorageDir, { withFileTypes: true });
+      for (const item of items) {
+        if (item.isFile() && (item.name.endsWith('.db') || item.name.endsWith('.db-wal') || item.name.endsWith('.db-shm') || item.name === 'storage_config.json')) {
+          fs.copyFileSync(path.join(currentStorageDir, item.name), path.join(cleanTarget, item.name));
+        } else if (item.isDirectory() && item.name === 'users') {
+          copyFolderRecursive(path.join(currentStorageDir, 'users'), path.join(cleanTarget, 'users'));
+        }
+      }
+    }
+
+    // 4. Save persistent configuration
+    const configPayload = JSON.stringify({
+      customStoragePath: cleanTarget,
+      relocatedAt: new Date().toISOString(),
+      driveLetter
+    }, null, 2);
+
+    try {
+      fs.writeFileSync(defaultConfigPath, configPayload, 'utf8');
+      fs.writeFileSync(path.join(cleanTarget, 'storage_config.json'), configPayload, 'utf8');
+    } catch (cfgErr) {
+      console.error('[Storage] Error writing storage_config.json:', cfgErr);
+    }
+
+    // 5. Update runtime pointers
+    currentStorageDir = cleanTarget;
+    usersDir = path.join(cleanTarget, 'users');
+    if (!fs.existsSync(usersDir)) {
+      fs.mkdirSync(usersDir, { recursive: true });
+    }
+    registryDbPath = path.join(cleanTarget, 'registry.db');
+    registryDb = new Database(registryDbPath);
+    registryDb.pragma('journal_mode = WAL');
+    registryDb.pragma('foreign_keys = ON');
+    registryDb.pragma('busy_timeout = 5000');
+    ensureRegistrySchema();
+
+    // 6. Re-open active session user DB if logged in
+    if (activeSession.userId) {
+      activeSession.userDb = initializeUserDatabase(activeSession.userId, activeSession.username);
+    }
+
+    return {
+      success: true,
+      message: `Database successfully relocated to ${cleanTarget}`,
+      newPath: cleanTarget,
+      driveLetter,
+      isNonCDrive: driveLetter !== 'C:' && driveLetter !== 'C'
+    };
+  } catch (err) {
+    console.error('storage:relocateDatabase error:', err);
+    try {
+      if (!registryDb || !registryDb.open) {
+        registryDb = new Database(registryDbPath);
+      }
+      if (activeSession.userId && (!activeSession.userDb || !activeSession.userDb.open)) {
+        activeSession.userDb = initializeUserDatabase(activeSession.userId, activeSession.username);
+      }
+    } catch {}
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('storage:openStorageFolder', async () => {
+  try {
+    if (fs.existsSync(currentStorageDir)) {
+      await shell.openPath(currentStorageDir);
+      return { success: true };
+    }
+    return { success: false, error: 'Storage folder does not exist on disk' };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
 });
 
 ipcMain.handle('system:getInfo', () => {
@@ -1882,6 +2117,27 @@ function createWindow() {
     },
   });
 
+  // Handle external links and Google OAuth popups smoothly
+  mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    if (targetUrl.startsWith('https://accounts.google.com')) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true
+          }
+        }
+      };
+    }
+    shell.openExternal(targetUrl);
+    return { action: 'deny' };
+  });
+
   // Open using the full available display area and keep layout adaptive.
   mainWindow.maximize();
   
@@ -1988,7 +2244,7 @@ ipcMain.handle('pdf:parseCASBuffer', async (event, { buffer, password }) => {
 // ─── Auth IPC Handlers ────────────────────────────────────────────────────────
 const failedAttempts = new Map();
 
-ipcMain.handle('auth:register', async (event, { username, password }) => {
+ipcMain.handle('auth:register', async (event, { username, email, password }) => {
   try {
     if (!username || username.trim().length < 3) {
       return { success: false, error: 'Username must be at least 3 characters.' };
@@ -1998,11 +2254,21 @@ ipcMain.handle('auth:register', async (event, { username, password }) => {
     }
 
     const trimmedUsername = username.trim();
+    const cleanEmail = (email || (trimmedUsername.includes('@') ? trimmedUsername : '')).trim().toLowerCase();
 
-    // Check registry.db for existing username
-    const existing = registryDb.prepare('SELECT id FROM users WHERE username = ?').get(trimmedUsername);
+    // Check registry.db for existing username or email (Strict 1 email = 1 account rule)
+    let existing;
+    if (cleanEmail) {
+      existing = registryDb.prepare('SELECT id, email, username FROM users WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE').get(cleanEmail, trimmedUsername);
+    } else {
+      existing = registryDb.prepare('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE').get(trimmedUsername);
+    }
+
     if (existing) {
-      return { success: false, error: 'Username already taken. Please choose another.' };
+      if (cleanEmail && existing.email && existing.email.toLowerCase() === cleanEmail) {
+        return { success: false, error: 'An account with this email address already exists. Please sign in or use another email.' };
+      }
+      return { success: false, error: 'Username or email already taken. Please choose another.' };
     }
 
     const userId = generateUserId();
@@ -2013,8 +2279,8 @@ ipcMain.handle('auth:register', async (event, { username, password }) => {
     userDb.close(); // Close it immediately after initializing schema
 
     // Insert user into registry.db
-    registryDb.prepare('INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)')
-      .run(userId, trimmedUsername, passwordHash);
+    registryDb.prepare('INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)')
+      .run(userId, trimmedUsername, cleanEmail || null, passwordHash);
 
     return { success: true, message: 'Account created successfully. Please log in.' };
   } catch (e) {
@@ -2026,7 +2292,7 @@ ipcMain.handle('auth:register', async (event, { username, password }) => {
 ipcMain.handle('auth:login', async (event, { username, password }) => {
   try {
     if (!username || !password) {
-      return { success: false, error: 'Username and password are required.' };
+      return { success: false, error: 'Username or Email and password are required.' };
     }
 
     const trimmedUsername = username.trim();
@@ -2038,15 +2304,15 @@ ipcMain.handle('auth:login', async (event, { username, password }) => {
       return { success: false, error: `Too many attempts. Try again in ${minutesLeft} minute(s).` };
     }
 
-    // Look up username in registry.db
-    const user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(trimmedUsername);
+    // Look up username or email in registry.db
+    const user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE OR (email IS NOT NULL AND email = ? COLLATE NOCASE)').get(trimmedUsername, trimmedUsername.toLowerCase());
     if (!user) {
       failedData.count += 1;
       if (failedData.count >= 3) {
         failedData.lockoutUntil = Date.now() + 15 * 60000;
       }
       failedAttempts.set(trimmedUsername.toLowerCase(), failedData);
-      return { success: false, error: 'Invalid username or password.' };
+      return { success: false, error: 'Invalid username/email or password.' };
     }
 
     // Compare password
@@ -2057,7 +2323,7 @@ ipcMain.handle('auth:login', async (event, { username, password }) => {
         failedData.lockoutUntil = Date.now() + 15 * 60000;
       }
       failedAttempts.set(trimmedUsername.toLowerCase(), failedData);
-      return { success: false, error: 'Invalid username or password.' };
+      return { success: false, error: 'Invalid username/email or password.' };
     }
 
     // Success: Login!
@@ -2089,6 +2355,165 @@ ipcMain.handle('auth:login', async (event, { username, password }) => {
   } catch (e) {
     console.error('Login error:', e);
     return { success: false, error: 'Login failed: ' + e.message };
+  }
+});
+
+ipcMain.handle('auth:googleAuth', async (event, { googleProfile } = {}) => {
+  try {
+    if (!googleProfile || (!googleProfile.email && !googleProfile.name)) {
+      return { success: false, error: 'Google profile information is missing.' };
+    }
+
+    const email = googleProfile.email ? googleProfile.email.trim().toLowerCase() : null;
+    const googleId = googleProfile.id || null;
+    let preferredUsername = (googleProfile.name || googleProfile.email?.split('@')[0] || 'Google User').trim();
+
+    // Look up strictly by google_id or email (Never loosely match unrelated usernames!)
+    let user = null;
+    if (googleId) {
+      user = registryDb.prepare('SELECT * FROM users WHERE google_id = ?').get(googleId);
+    }
+    if (!user && email) {
+      user = registryDb.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(email);
+    }
+
+    let isNewUser = false;
+
+    if (!user) {
+      isNewUser = true;
+      const userId = generateUserId();
+      const randomPassword = crypto.randomBytes(32).toString('hex');
+      const passwordHash = await bcrypt.hash(randomPassword, 12);
+
+      // Ensure unique username for this new account
+      let finalUsername = preferredUsername;
+      const usernameExists = registryDb.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(finalUsername);
+      if (usernameExists) {
+        finalUsername = `${preferredUsername}_${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+
+      // Initialize isolated database schema with default owner
+      const userDb = initializeUserDatabase(userId, finalUsername);
+      userDb.close();
+
+      registryDb.prepare('INSERT INTO users (id, username, email, google_id, password_hash) VALUES (?, ?, ?, ?, ?)')
+        .run(userId, finalUsername, email, googleId, passwordHash);
+
+      user = { id: userId, username: finalUsername, email, google_id: googleId };
+    } else {
+      // If user exists by email, verify Google ID association (Strict 1-to-1 Google linking rule)
+      if (googleId && user.google_id && user.google_id !== googleId) {
+        return {
+          success: false,
+          error: 'This email is already associated with a different Google account. Please use the original linked Google account.'
+        };
+      }
+
+      // Link Google ID and email if not already populated on this exact matching account
+      try {
+        if (googleId && !user.google_id) {
+          registryDb.prepare('UPDATE users SET google_id = ? WHERE id = ?').run(googleId, user.id);
+        }
+        if (email && !user.email) {
+          registryDb.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+        }
+      } catch (e) {
+        console.warn('Error updating linked Google info:', e.message);
+      }
+    }
+
+    // Close any previous active session database
+    if (activeSession.userDb) {
+      try { activeSession.userDb.close(); } catch {}
+    }
+
+    // Open active user database
+    const userDb = initializeUserDatabase(user.id, user.username);
+    activeSession = {
+      userId: user.id,
+      username: user.username,
+      userDb,
+      loggedInAt: Date.now(),
+      lastActivity: Date.now(),
+      isLocked: false
+    };
+
+    // Update last_login in registry.db
+    registryDb.prepare('UPDATE users SET last_login = ? WHERE id = ?')
+      .run(new Date().toISOString(), user.id);
+
+    return { success: true, username: user.username, email: user.email || email, isNewUser };
+  } catch (e) {
+    console.error('Google Auth login error:', e);
+    return { success: false, error: 'Google authentication failed: ' + e.message };
+  }
+});
+
+ipcMain.handle('auth:deleteAccount', async (event, { username, password } = {}) => {
+  try {
+    const targetUsername = username || activeSession.username;
+    if (!targetUsername && !activeSession.userId) {
+      return { success: false, error: 'No active account specified to delete.' };
+    }
+
+    let user = null;
+    if (activeSession.userId) {
+      user = registryDb.prepare('SELECT * FROM users WHERE id = ?').get(activeSession.userId);
+    }
+    if (!user && targetUsername) {
+      user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE').get(targetUsername, targetUsername.toLowerCase());
+    }
+
+    if (!user) {
+      return { success: false, error: 'Account not found in registry.' };
+    }
+
+    // If a password is provided (and user is not a pure Google OAuth user), verify it
+    if (password && user.password_hash && !user.password_hash.startsWith('google_oauth')) {
+      const valid = await bcrypt.compare(password, user.password_hash);
+      if (!valid) {
+        return { success: false, error: 'Incorrect password. Account deletion aborted.' };
+      }
+    }
+
+    // 1. Close open database connection
+    if (activeSession.userDb && (activeSession.userId === user.id || activeSession.username === user.username)) {
+      try {
+        activeSession.userDb.close();
+      } catch (err) {
+        console.warn('Error closing userDb during deletion:', err.message);
+      }
+      activeSession.userDb = null;
+    }
+
+    // 2. Delete user folder and SQLite database files from disk
+    const userDbDir = path.join(usersDir, user.id);
+    if (fs.existsSync(userDbDir)) {
+      try {
+        fs.rmSync(userDbDir, { recursive: true, force: true });
+      } catch (rmErr) {
+        console.error('Error removing user directory:', rmErr.message);
+      }
+    }
+
+    // 3. Delete user row from registry.db
+    registryDb.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+
+    // 4. Reset active session
+    activeSession = {
+      userId: null,
+      username: null,
+      userDb: null,
+      loggedInAt: null,
+      lastActivity: null,
+      isLocked: false
+    };
+
+    console.log(`[Account Deletion] Successfully wiped and deleted account for user ID ${user.id} (${user.username})`);
+    return { success: true, message: 'Account and all associated private vault data have been permanently deleted.' };
+  } catch (e) {
+    console.error('Delete account error:', e);
+    return { success: false, error: 'Failed to delete account: ' + e.message };
   }
 });
 
@@ -2129,6 +2554,38 @@ ipcMain.handle('auth:unlock', async (event, { password }) => {
   }
 });
 
+ipcMain.handle('auth:updatePassword', async (event, { username, oldPassword, newPassword }) => {
+  try {
+    const targetUsername = username || activeSession.username;
+    if (!targetUsername) {
+      return { success: false, error: 'No active user specified.' };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, error: 'New password must be at least 6 characters.' };
+    }
+
+    const user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(targetUsername);
+    if (!user) {
+      return { success: false, error: 'User account not found.' };
+    }
+
+    if (oldPassword) {
+      const valid = await bcrypt.compare(oldPassword, user.password_hash);
+      if (!valid) {
+        return { success: false, error: 'Current password is incorrect.' };
+      }
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 12);
+    registryDb.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, user.id);
+
+    return { success: true, message: 'Password updated successfully.' };
+  } catch (e) {
+    console.error('Password update error:', e);
+    return { success: false, error: 'Password update failed: ' + e.message };
+  }
+});
+
 ipcMain.handle('auth:activity', () => {
   if (activeSession.userId && !activeSession.isLocked) {
     activeSession.lastActivity = Date.now();
@@ -2163,6 +2620,292 @@ setInterval(() => {
     }
   }
 }, 60000);
+
+// ─── Native Google OAuth 2.0 Loopback Engine for Desktop (Electron with PKCE) ─
+const http = require('http');
+const url = require('url');
+
+const GDRIVE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
+
+let googleAuthServer = null;
+
+function base64UrlEncode(buffer) {
+  return buffer.toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=/g, '');
+}
+
+function generateCodeVerifier() {
+  return base64UrlEncode(crypto.randomBytes(32));
+}
+
+function generateCodeChallenge(verifier) {
+  return base64UrlEncode(crypto.createHash('sha256').update(verifier).digest());
+}
+
+const DEFAULT_GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '998585889750-qsril31tdq7art385m2ctgj5e9rl9acj.apps.googleusercontent.com';
+const DEFAULT_GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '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';
+
+ipcMain.handle('google:login', async (_event, { clientId, clientSecret } = {}) => {
+  const activeClientId = (clientId && clientId.trim()) || DEFAULT_GOOGLE_CLIENT_ID;
+  const activeClientSecret = (clientSecret && clientSecret.trim()) || DEFAULT_GOOGLE_CLIENT_SECRET;
+
+  if (!activeClientId) {
+    throw new Error('Google OAuth Client ID is not configured.');
+  }
+
+  // Close any previously hanging auth server
+  if (googleAuthServer) {
+    try { googleAuthServer.close(); } catch {}
+    googleAuthServer = null;
+  }
+
+  const codeVerifier = generateCodeVerifier();
+  const codeChallenge = generateCodeChallenge(codeVerifier);
+
+  return new Promise((resolve, reject) => {
+    let hasResolved = false;
+
+    const cleanup = () => {
+      if (googleAuthServer) {
+        try { googleAuthServer.close(); } catch {}
+        googleAuthServer = null;
+      }
+    };
+
+    const timeout = setTimeout(() => {
+      if (!hasResolved) {
+        hasResolved = true;
+        cleanup();
+        reject(new Error('Google Sign-In timed out. Please try again.'));
+      }
+    }, 180000); // 3 minutes timeout
+
+    googleAuthServer = http.createServer(async (req, res) => {
+      try {
+        const parsedUrl = url.parse(req.url, true);
+        const pathname = parsedUrl.pathname;
+
+        if (pathname === '/callback') {
+          const code = parsedUrl.query.code;
+          const error = parsedUrl.query.error || parsedUrl.query.error_description;
+
+          if (error) {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(`<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>MyCFO Google Sign-In</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8faf6;color:#191c1a;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}.card{background:white;border:1px solid #bec9c2;border-radius:24px;padding:40px;text-align:center;max-width:420px;box-shadow:0 12px 36px rgba(0,0,0,0.06);}</style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size:44px;margin-bottom:12px;">⚠️</div>
+    <h2 style="margin:0 0 8px;font-weight:800;color:#ba1a1a;">Authorization Incomplete</h2>
+    <p style="font-size:13px;color:#404944;margin:0 0 16px;">${error}</p>
+    <p style="font-size:12px;color:#6f7973;margin:0;">You can close this tab and try again from MyCFO.</p>
+  </div>
+</body></html>`);
+            if (!hasResolved) {
+              hasResolved = true;
+              clearTimeout(timeout);
+              cleanup();
+              reject(new Error(`Google Sign-In Error: ${error}`));
+            }
+            return;
+          }
+
+          if (!code) {
+            res.writeHead(400, { 'Content-Type': 'text/plain' });
+            res.end('Missing authorization code');
+            return;
+          }
+
+          const port = googleAuthServer ? googleAuthServer.address()?.port : null;
+          const redirectUri = `http://127.0.0.1:${port}/callback`;
+
+          // Exchange authorization code for tokens via Google OAuth token endpoint (PKCE)
+          const tokenParams = {
+            client_id: activeClientId.trim(),
+            code: code,
+            code_verifier: codeVerifier,
+            grant_type: 'authorization_code',
+            redirect_uri: redirectUri
+          };
+          if (activeClientSecret && activeClientSecret.trim()) {
+            tokenParams.client_secret = activeClientSecret.trim();
+          }
+
+          const tokenBody = new URLSearchParams(tokenParams);
+
+          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: tokenBody.toString()
+          });
+
+          if (!tokenRes.ok) {
+            const errText = await tokenRes.text();
+            console.error('[GoogleOAuth] Token exchange error:', errText);
+
+            let isMissingSecret = false;
+            let displayMessage = errText;
+            try {
+              const parsed = JSON.parse(errText);
+              if (parsed.error_description?.includes('client_secret is missing') || parsed.error === 'invalid_request') {
+                isMissingSecret = true;
+                displayMessage = 'Google OAuth authentication failed (client_secret missing for Web Application OAuth credentials).';
+              } else if (parsed.error_description) {
+                displayMessage = parsed.error_description;
+              }
+            } catch {}
+
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>MyCFO Google Sign-In Error</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8faf6; color: #191c1a; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
+    .card { background: white; border: 1px solid #bec9c2; border-radius: 24px; padding: 36px; text-align: left; max-width: 520px; box-shadow: 0 12px 36px rgba(0,0,0,0.06); }
+    h2 { margin: 0 0 12px; color: #ba1a1a; font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    p { font-size: 13px; line-height: 1.6; color: #404944; margin: 0 0 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>❌ Google Sign-In Failed</h2>
+    <p>${displayMessage}</p>
+    <p style="font-size: 12px; color: #6f7973; margin-top: 16px;">You can close this tab and return to the MyCFO app.</p>
+  </div>
+</body>
+</html>`);
+            if (!hasResolved) {
+              hasResolved = true;
+              clearTimeout(timeout);
+              cleanup();
+              reject(new Error(displayMessage));
+            }
+            return;
+          }
+
+          const tokenData = await tokenRes.json();
+          const accessToken = tokenData.access_token;
+          const expiresIn = Number(tokenData.expires_in) || 3600;
+
+          // Serve success HTML to user's browser
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>MyCFO Google Sign-In</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8faf6; color: #002d1f; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .card { background: white; border: 1px solid #bec9c2; border-radius: 24px; padding: 40px; text-align: center; max-width: 420px; box-shadow: 0 12px 36px rgba(0,0,0,0.06); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size: 48px; margin-bottom: 12px;">✅</div>
+    <h2 style="margin: 0 0 8px; font-weight: 800; color: #004532;">Google Sign-In Successful!</h2>
+    <p style="font-size: 13px; color: #404944; margin: 0 0 16px;">Your Google Account is securely connected to MyCFO.</p>
+    <p style="font-size: 12px; color: #6f7973; margin: 0;">You can close this browser tab and return to the MyCFO app.</p>
+  </div>
+  <script>setTimeout(() => { window.close(); }, 3000);</script>
+</body>
+</html>`);
+
+          // Fetch user profile info
+          let userProfile = { name: 'Google User', email: 'Connected', picture: null };
+          try {
+            const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+              headers: { Authorization: `Bearer ${accessToken}` }
+            });
+            if (profileRes.ok) {
+              const data = await profileRes.json();
+              userProfile = {
+                id: data.sub,
+                name: data.name || data.email?.split('@')[0] || 'Google User',
+                email: data.email,
+                picture: data.picture || null,
+                givenName: data.given_name || data.name,
+                connectedAt: new Date().toISOString()
+              };
+            }
+          } catch (profileErr) {
+            console.warn('[GoogleOAuth] Could not fetch profile:', profileErr);
+          }
+
+          if (!hasResolved) {
+            hasResolved = true;
+            clearTimeout(timeout);
+            cleanup();
+
+            if (mainWindow) {
+              if (mainWindow.isMinimized()) mainWindow.restore();
+              mainWindow.focus();
+            }
+
+            resolve({
+              accessToken,
+              expiresIn,
+              userProfile
+            });
+          }
+          return;
+        }
+
+        res.writeHead(404);
+        res.end('Not Found');
+      } catch (err) {
+        console.error('[GoogleOAuth] Loopback error:', err);
+        if (!hasResolved) {
+          hasResolved = true;
+          clearTimeout(timeout);
+          cleanup();
+          reject(err);
+        }
+      }
+    });
+
+    googleAuthServer.listen(0, '127.0.0.1', () => {
+      const port = googleAuthServer.address().port;
+      const redirectUri = `http://127.0.0.1:${port}/callback`;
+      const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
+        `client_id=${encodeURIComponent(activeClientId.trim())}` +
+        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+        `&response_type=code` +
+        `&scope=${encodeURIComponent(GDRIVE_OAUTH_SCOPE)}` +
+        `&code_challenge=${encodeURIComponent(codeChallenge)}` +
+        `&code_challenge_method=S256` +
+        `&prompt=select_account` +
+        `&access_type=offline`;
+
+      console.log(`[GoogleOAuth] Started PKCE loopback auth on ${redirectUri}`);
+      shell.openExternal(authUrl);
+    });
+
+    googleAuthServer.on('error', (err) => {
+      console.error('[GoogleOAuth] Server socket error:', err);
+      if (!hasResolved) {
+        hasResolved = true;
+        clearTimeout(timeout);
+        cleanup();
+        reject(err);
+      }
+    });
+  });
+});
+
+ipcMain.handle('google:logout', () => {
+  if (googleAuthServer) {
+    try { googleAuthServer.close(); } catch {}
+    googleAuthServer = null;
+  }
+  return { success: true };
+});
 
 app.on('window-all-closed', () => {
   if (activeSession.userDb) {

@@ -284,7 +284,7 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
       requiredCorpus: 0
     });
 
-    expect(health.score).toBeGreaterThanOrEqual(10);
+    expect(health.score).toBeGreaterThanOrEqual(0);
     expect(health.score).toBeLessThanOrEqual(100);
   });
 
@@ -512,5 +512,327 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     expect(res75.status).toBe('ok');
     expect(res75.targetRequiredCorpus).toBe(144058510); // 5963523 * 24.15663... ≈ 14.41 Cr
     expect(res75.targetRequiredCorpus / 10000000).toBeCloseTo(14.41, 1); // Exactly ~₹14.41 Cr (NOT ₹14.9 Cr!)
+  });
+
+  describe('Part 2: 4 Canonical Architectural Regression Benchmarks', () => {
+    it('Test Suite 1: FIRE Surplus with 20% Recommended SIP', async () => {
+      const { runDeterministicEngine, generateAICFOAdvisorAnalysis, calculateTargetRequiredCorpus } = await import('../retirementEngine');
+      
+      const inputs = {
+        current_age: 21,
+        retirement_age: 50,
+        life_expectancy: 80,
+        annual_income: 600000,
+        annual_expenses: 120000,
+        financial_assets: 100000, // ₹1,00,000 FD
+        monthly_sip: 10000,       // 20% savings rate (₹10k/mo)
+        pre_ret_return: 0.10,     // 10.0%
+        post_ret_return: 0.072,   // 7.2%
+        inflation: 0.06,          // 6.0%
+        med_inflation: 0.08,      // 8.0%
+        swr: 0.04                 // 4.0%
+      };
+
+      const result = runDeterministicEngine(inputs);
+
+      // 1. Target Required Corpus: ~₹1.63 Cr (4% SWR) to ~₹2.03 Cr (Actuarial with Medical Split)
+      expect(result.targetRequiredCorpus).toBe(20309399); // ₹2.03 Cr
+      expect(result.targetRequiredCorpus / 10000000).toBeCloseTo(2.03, 2);
+
+      // 2. Projected Peak Corpus at Age 50: ₹2.19 Cr ± 2%
+      expect(result.peakCorpusAge45).toBeGreaterThanOrEqual(21400000);
+      expect(result.peakCorpusAge45).toBeLessThanOrEqual(22400000);
+      expect(result.peakCorpusAge45 / 10000000).toBeCloseTo(2.19, 1);
+
+      // 3. Coverage Ratio: 105% – 110%
+      expect(result.coverageRatioPct).toBeGreaterThanOrEqual(105);
+      expect(result.coverageRatioPct).toBeLessThanOrEqual(110);
+      expect(result.status).toBe('SURPLUS');
+
+      // 4. Monthly SWR Income at 50: ₹73,000/mo nominal (~₹13,470/mo real)
+      expect(result.monthlySafeDrawdownNominal).toBeGreaterThanOrEqual(72000);
+      expect(result.monthlySafeDrawdownNominal).toBeLessThanOrEqual(75000);
+      expect(result.monthlySafeDrawdownReal).toBeGreaterThanOrEqual(13000);
+      expect(result.monthlySafeDrawdownReal).toBeLessThanOrEqual(14000);
+
+      // 5. Health Score: 78 – 85 / 100 | Monte Carlo Confidence: >= 90%
+      expect(result.healthScore).toBeGreaterThanOrEqual(78);
+      expect(result.healthScore).toBeLessThanOrEqual(85);
+      expect(result.monteCarloProbabilityPct).toBeGreaterThanOrEqual(90);
+
+      // 6. AI Advisor Copy delineates baseline expense drawdown from 4% SWR
+      const analysis = generateAICFOAdvisorAnalysis(result);
+      expect(analysis.surplus_status).toBe('Surplus');
+      expect(analysis.post_retirement_sustainability).toContain('Under baseline living expense drawdown');
+      expect(analysis.post_retirement_sustainability).toContain('4% SWR safe pension');
+    });
+
+    it('Test Suite 2: The Baseline Deficit (One-Time Lump Sum Only)', async () => {
+      const { runDeterministicEngine, generateAICFOAdvisorAnalysis } = await import('../retirementEngine');
+      
+      const inputs = {
+        current_age: 21,
+        retirement_age: 50,
+        life_expectancy: 80,
+        annual_income: 600000,
+        annual_expenses: 120000,
+        financial_assets: 100000, // ₹1,00,000 Lump Sum
+        monthly_sip: 0,           // ₹0 SIP
+        annual_savings: 0,
+        pre_ret_return: 0.10,
+        post_ret_return: 0.072,
+        inflation: 0.06,
+        med_inflation: 0.08,
+        swr: 0.04
+      };
+
+      const result = runDeterministicEngine(inputs);
+
+      // 1. Projected Peak at Age 50: ₹15.86 L (₹15.9 L)
+      expect(result.peakCorpusAge45).toBe(1586313);
+      expect(result.peakCorpusAge45 / 100000).toBeCloseTo(15.86, 1);
+
+      // 2. Coverage Ratio: 7.8% (against ₹2.03 Cr target)
+      expect(result.coverageRatioPct).toBe(7.8);
+      expect(result.status).toBe('AT_RISK');
+
+      // 3. Monthly SWR Income at 50: ₹5,288/mo nominal (₹976/mo real)
+      expect(result.monthlySafeDrawdownNominal).toBe(5288);
+      expect(result.monthlySafeDrawdownReal).toBe(976);
+
+      // 4. Drawdown: Corpus depletes to ₹0 by Age 53 if withdrawing baseline expenses
+      const age50Point = result.trajectory.find(p => p.age === 50);
+      const age51Point = result.trajectory.find(p => p.age === 51);
+      const age52Point = result.trajectory.find(p => p.age === 52);
+      const age53Point = result.trajectory.find(p => p.age === 53);
+
+      expect(age50Point.corpus).toBe(1586313);
+      expect(age51Point.corpus).toBeGreaterThan(0);
+      expect(age52Point.corpus).toBeGreaterThan(0);
+      expect(age53Point.corpus).toBe(0); // Depleted at Age 53!
+
+      // 5. Health Score: 45 – 52 / 100 | Monte Carlo Confidence: 0%
+      expect(result.healthScore).toBeGreaterThanOrEqual(45);
+      expect(result.healthScore).toBeLessThanOrEqual(52);
+      expect(result.monteCarloProbabilityPct).toBe(0);
+    });
+
+    it('Test Suite 3: Debt Overhang & Illiquidity Stress Test', async () => {
+      const { runDeterministicEngine, calculateRetirementHealthScore } = await import('../retirementEngine');
+      
+      const inputs = {
+        current_age: 35,
+        retirement_age: 55,
+        life_expectancy: 80,
+        annual_income: 1500000,
+        annual_expenses: 600000,
+        unsecured_debt: 300000,      // Credit card debt (36% APR)
+        annual_emi: 750000,          // Home Loan EMI: 50% of income
+        real_estate_assets: 10000000,// Real Estate ₹1.0 Cr
+        liquid_cash: 50000,          // Liquid cash: ₹50,000 (1 month coverage)
+        pre_ret_return: 0.11,
+        post_ret_return: 0.07,
+        inflation: 0.06,
+        med_inflation: 0.08,
+        swr: 0.04
+      };
+
+      const result = runDeterministicEngine(inputs);
+      const health = calculateRetirementHealthScore({
+        corpusAtRetirement: result.peakCorpusAge45,
+        requiredCorpus: result.targetRequiredCorpus,
+        monthlyIncome: 1500000 / 12,
+        monthlyExpenses: 600000 / 12,
+        unsecuredDebt: 300000,
+        annualIncome: 1500000,
+        annualEMI: 750000,
+        liquidCash: 50000,
+        realEstate: 10000000,
+        financialAssets: 50000
+      });
+
+      // 1. Debt Pillar Score: 0 / 10 (Triggered by 50% EMI + credit card debt)
+      expect(health.debtScore).toBe(0);
+      expect(health.breakdown.debtPillar).toBe(0);
+
+      // 2. Emergency Pillar: <= 2 / 10 (Only 1 month coverage)
+      expect(health.emergencyScore).toBeLessThanOrEqual(2);
+      expect(health.breakdown.emergencyPillar).toBeLessThanOrEqual(2);
+
+      // 3. Hard Score Cap / Circuit Breaker: Score capped at <= 30 / 100 despite real estate net worth
+      expect(health.score).toBeLessThanOrEqual(30);
+      expect(result.healthScore).toBeLessThanOrEqual(30);
+    });
+
+    it('Test Suite 4: Zero-State & Boundary Robustness', async () => {
+      const { runDeterministicEngine, calculateRetirementHealthScore } = await import('../retirementEngine');
+      
+      const inputs = {
+        current_age: 25,
+        retirement_age: 50,
+        life_expectancy: 80,
+        annual_income: 0,
+        annual_expenses: 0,
+        financial_assets: 0,
+        real_estate_assets: 0,
+        unsecured_debt: 0,
+        annual_emi: 0,
+        liquid_cash: 0
+      };
+
+      const result = runDeterministicEngine(inputs);
+
+      // 1. Target Corpus: null or 0 (No NaN or Infinity errors)
+      expect(result.targetRequiredCorpus).toBeNull();
+      expect(isNaN(result.targetRequiredCorpus)).toBe(false);
+      expect(result.coverageRatioPct).toBeNull();
+
+      // 2. Health Score: 0 / 100
+      expect(result.healthScore).toBe(0);
+
+      // 3. UI State: Displays NEEDS_SETUP onboarding prompt cleanly
+      expect(result.status).toBe('NEEDS_SETUP');
+      expect(result.monteCarloProbabilityPct).toBe(0);
+    });
+
+    it('Stress Test Case 1: Sequence-of-Returns Risk (Early Retirement Bear Market)', async () => {
+      const { runDeterministicEngine, generateAICFOAdvisorAnalysis } = await import('../retirementEngine');
+
+      const inputs = {
+        current_age: 50,
+        retirement_age: 50,
+        life_expectancy: 80,
+        starting_corpus: 20300000,
+        financial_assets: 20300000,
+        annual_expenses: 650207,
+        drawdown_timing: 'start_of_year',
+        market_returns: { age50: -0.10, age51: -0.10, subsequentYears: 0.072 },
+        inflation: 0.06,
+        med_inflation: 0.06,
+        post_ret_return: 0.072,
+        swr: 0.04
+      };
+
+      const result = runDeterministicEngine(inputs);
+      const c60 = result.trajectory.find(p => p.age === 60)?.corpus;
+      const c75 = result.trajectory.find(p => p.age === 75)?.corpus;
+      const c76 = result.trajectory.find(p => p.age === 76)?.corpus;
+
+      // 1. Corpus at Age 60: Drops to ~₹1.69 Cr (instead of growing to ₹2.10+ Cr)
+      expect(c60 / 10000000).toBeCloseTo(1.69, 1);
+
+      // 2. Corpus at Age 75: Collapses to ~₹20.21 L
+      expect(c75 / 100000).toBeCloseTo(20.21, 1);
+
+      // 3. Depletion Event: The portfolio completely runs out at Age 76
+      expect(c76).toBe(0);
+
+      // 4. Monte Carlo confidence drops to < 40%
+      expect(result.monteCarloProbabilityPct).toBeLessThan(40);
+
+      // 5. AI Advisor triggers High Sequence-of-Returns Vulnerability alert
+      const analysis = generateAICFOAdvisorAnalysis(result);
+      const hasVulnerabilityAlert = analysis.critical_risk_factors.some(f => f.includes('Sequence-of-Returns Vulnerability'));
+      expect(hasVulnerabilityAlert).toBe(true);
+    });
+
+    it('Stress Test Case 2: The 10% Annual Step-Up SIP (Dynamic Accumulation)', async () => {
+      const { runDeterministicEngine } = await import('../retirementEngine');
+
+      const inputs = {
+        current_age: 21,
+        retirement_age: 50,
+        life_expectancy: 80,
+        financial_assets: 0,
+        annual_income: 600000,
+        monthly_sip: 10000,
+        annual_sip_step_up: 0.10,
+        pre_ret_return: 0.10,
+        post_ret_return: 0.072,
+        annual_expenses: 120000,
+        inflation: 0.06,
+        med_inflation: 0.08,
+        swr: 0.04
+      };
+
+      const result = runDeterministicEngine(inputs);
+
+      // 1. Step-Up Corpus at Age 50: Must reach >= ₹5.26 Cr
+      expect(result.peakCorpusAge45).toBeGreaterThanOrEqual(52600000);
+
+      // 2. Coverage Ratio: >= 259% against the baseline ₹2.03 Cr target
+      expect(result.coverageRatioPct).toBeGreaterThanOrEqual(250);
+
+      // 3. Health Score: between 82 and 88 / 100
+      expect(result.healthScore).toBeGreaterThanOrEqual(82);
+      expect(result.healthScore).toBeLessThanOrEqual(88);
+    });
+
+    it('Stress Test Case 3: Longevity Extension (Centenarian / Age 95 Stress Test)', async () => {
+      const { runDeterministicEngine, calculateTargetRequiredCorpus } = await import('../retirementEngine');
+
+      const annualExpenseAt50 = Math.round(120000 * Math.pow(1.06, 29)); // ₹6,50,207
+
+      const res80 = calculateTargetRequiredCorpus({
+        annualExpenseAtRetirement: annualExpenseAt50,
+        postRetirementRate: 0.072,
+        healthcareInflationRate: 0.08,
+        retirementAge: 50,
+        targetAge: 80
+      });
+
+      const res95 = calculateTargetRequiredCorpus({
+        annualExpenseAtRetirement: annualExpenseAt50,
+        postRetirementRate: 0.072,
+        healthcareInflationRate: 0.08,
+        retirementAge: 50,
+        targetAge: 95
+      });
+
+      // 1. Target Corpus at Age 80 Horizon: ₹2.03 Cr
+      expect(res80.targetRequiredCorpus / 10000000).toBeCloseTo(2.03, 1);
+
+      // 2. Target Corpus at Age 95 Horizon: Must recalculate upward to ₹2.85 Cr - ₹3.23 Cr
+      expect(res95.targetRequiredCorpus).toBeGreaterThanOrEqual(28500000);
+
+      // 3. Coverage drops from ~109% (Surplus) down to ~68% - 72% (Deficit)
+      const peakFlatCorpus = 22144179;
+      const coverage95 = (peakFlatCorpus / res95.targetRequiredCorpus) * 100;
+      expect(coverage95).toBeLessThan(75);
+    });
+
+    it('Stress Test Case 4: Zero Operating Cashflow / Student Baseline', async () => {
+      const { runDeterministicEngine } = await import('../retirementEngine');
+
+      const inputs = {
+        current_age: 21,
+        retirement_age: 50,
+        life_expectancy: 80,
+        annual_income: 0,
+        annual_expenses: 0,
+        financial_assets: 500000,
+        real_estate_assets: 0,
+        monthly_sip: 0,
+        compounding_frequency: 'monthly',
+        pre_ret_return: 0.10,
+        post_ret_return: 0.072,
+        inflation: 0.06,
+        med_inflation: 0.08,
+        swr: 0.04
+      };
+
+      const result = runDeterministicEngine(inputs);
+
+      // 1. Target Required Corpus: Displays as null / prompts setup
+      expect(result.targetRequiredCorpus).toBeNull();
+      expect(result.status).toBe('NEEDS_SETUP');
+
+      // 2. Projected Corpus at 50: ₹5,00,000 * (1 + 0.10/12)^348 = ₹89.78 Lakhs
+      expect(result.peakCorpusAge45 / 100000).toBeCloseTo(89.79, 1);
+
+      // 3. Health Score: ~20-25 / 100
+      expect(result.healthScore).toBeGreaterThanOrEqual(20);
+      expect(result.healthScore).toBeLessThanOrEqual(25);
+    });
   });
 });

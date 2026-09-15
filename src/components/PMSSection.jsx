@@ -1648,6 +1648,7 @@ export default function PMSSection({ owners, showToast }) {
                                   alt={primaryOwner.name} 
                                   className="w-6 h-6 rounded-full border border-white object-cover animate-fade-in" 
                                   src={getOwnerAvatar(primaryOwner.name)}
+                                  referrerPolicy="no-referrer"
                                   title={primaryOwner.name}
                                 />
                                 <span className="font-semibold text-xs text-[#002d1f]">{primaryOwner.name}</span>

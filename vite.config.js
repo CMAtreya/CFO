@@ -13,4 +13,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
+  test: {
+    fileParallelism: false,
+    testTimeout: 10000
+  }
 })

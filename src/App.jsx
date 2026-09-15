@@ -18,6 +18,7 @@ import { useToast } from './hooks/useToast';
 import { DB, isElectronApp } from './utils/db';
 import { theme } from './utils/constants';
 import { restoreAllFamilyMembers } from './utils/avatarHelper';
+import { switchUserSyncSession } from './utils/googleDriveSync';
 
 import FDSection from './components/FDSection';
 import MFSection from './components/MFSection';
@@ -132,7 +133,9 @@ export default function App() {
             await DB.loadAll(username);
             let ownersData = DB.get('owners');
             if (!Array.isArray(ownersData) || ownersData.length === 0) {
-              ownersData = await restoreAllFamilyMembers();
+              const defaultOwner = [{ id: 'owner_1', name: username, relationship: 'Self', is_primary: 1, age: 35 }];
+              await DB.set('owners', defaultOwner);
+              ownersData = defaultOwner;
             }
             setOwners(ownersData);
             if (session.isLocked) {
@@ -162,7 +165,9 @@ export default function App() {
           await DB.loadAll(savedUser);
           let ownersData = DB.get("owners");
           if (!Array.isArray(ownersData) || ownersData.length === 0) {
-            ownersData = await restoreAllFamilyMembers();
+            const defaultOwner = [{ id: 'owner_1', name: savedUser, relationship: 'Self', is_primary: 1, age: 35 }];
+            await DB.set('owners', defaultOwner);
+            ownersData = defaultOwner;
           }
           setOwners(ownersData);
           setIsAuthenticated(true);
@@ -240,15 +245,34 @@ export default function App() {
     await DB.loadAll(finalUsername);
     let loadedOwners = DB.get('owners');
     if (!Array.isArray(loadedOwners) || loadedOwners.length === 0) {
-      loadedOwners = await restoreAllFamilyMembers();
+      const defaultOwner = [{ id: 'owner_1', name: finalUsername, relationship: 'Self', is_primary: 1, age: 35 }];
+      await DB.set('owners', defaultOwner);
+      loadedOwners = defaultOwner;
     }
     setOwners(loadedOwners);
+    switchUserSyncSession(finalUsername);
     if (targetSection) {
       setActive(targetSection);
     }
     setDbReady(true);
     setIsAuthenticated(true);
     checkAndTriggerOnboarding(finalUsername, isNewSignup);
+  };
+
+  const handleAccountDeleted = () => {
+    DB.clearMemoryCache();
+    switchUserSyncSession('');
+    sessionStorage.removeItem('mycfo_session');
+    sessionStorage.removeItem('mycfo_active_section');
+    sessionStorage.removeItem('mycfo_active_tab');
+    localStorage.removeItem('mycfo_current_user');
+    setCurrentUser('');
+    setOwners([]);
+    setActive('dashboard');
+    setTopTab('portfolio');
+    setAuthPage('login');
+    setIsAuthenticated(false);
+    showToast('Your account and all associated data have been permanently deleted.', 'info');
   };
 
   // Loading splash
@@ -309,7 +333,7 @@ export default function App() {
   }
 
   // Main App - All sections wired up
-  const commonProps = { owners, showToast, onNavigateToSection: setActive, onNavigateToTab: setTopTab };
+  const commonProps = { owners, showToast, onNavigateToSection: setActive, onNavigateToTab: setTopTab, onAccountDeleted: handleAccountDeleted };
 
   const sections = {
     dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
@@ -431,6 +455,7 @@ export default function App() {
       }}>
         <Header
           sidebarWidth={0}
+          showToast={showToast}
           onProfileClick={() => setActive('profile')}
           onLogoClick={() => {
             setActive('dashboard');
@@ -454,6 +479,7 @@ export default function App() {
               console.error('Logout IPC failed:', err);
             }
             DB.clearMemoryCache();
+            switchUserSyncSession('');
             sessionStorage.removeItem('mycfo_session');
             sessionStorage.removeItem('mycfo_active_section');
             sessionStorage.removeItem('mycfo_active_tab');

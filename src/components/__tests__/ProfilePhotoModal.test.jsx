@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { DB } from '../../utils/db';
-import { getFamilyAvatar } from '../OwnersSection';
+import { getFamilyAvatar } from '../../utils/avatarHelper';
 
 // Node environment localStorage polyfill for vitest
 if (typeof globalThis.localStorage === 'undefined') {

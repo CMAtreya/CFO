@@ -5,7 +5,7 @@ import { ConfirmDialog, SectionNavigationContext } from './SharedComponents';
 import { exportStyledReport } from '../utils/excelStyler';
 import ProfilePhotoModal from './ProfilePhotoModal';
 import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
-import { getFamilyAvatar, restoreAllFamilyMembers } from '../utils/avatarHelper';
+import { getFamilyAvatar, generateInitialsAvatarSvg, restoreAllFamilyMembers } from '../utils/avatarHelper';
 import { deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
 
 const RELATIONSHIPS = [
@@ -28,8 +28,6 @@ const MEMBER_COLORS = [
   { bg: 'bg-[#ba1a1a]', text: 'text-[#ba1a1a]', border: 'border-[#ba1a1a]', hex: '#ba1a1a', lightBg: 'bg-rose-50' },
   { bg: 'bg-[#535f70]', text: 'text-[#535f70]', border: 'border-[#535f70]', hex: '#535f70', lightBg: 'bg-slate-50' },
 ];
-
-export { getFamilyAvatar };
 
 export default function OwnersSection({ owners = [], setOwners, showToast, onNavigateToSection, onNavigateToTab }) {
   const [showModal, setShowModal] = useState(false);
@@ -644,6 +642,11 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                         <img 
                           src={avatarUrl} 
                           alt={member.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = generateInitialsAvatarSvg(member.name, member.relationship);
+                          }}
                           className={`w-12 h-12 rounded-full object-cover border-2 ${palette.border} shadow-2xs group-hover:opacity-80 transition-opacity`}
                         />
                         <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
@@ -1059,6 +1062,11 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                 <img
                   src={getFamilyAvatar(form)}
                   alt="Member Preview"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = generateInitialsAvatarSvg(form?.name || 'Member', form?.relationship || 'Member');
+                  }}
                   className="w-12 h-12 rounded-full object-cover border-2 border-[#002d1f]/20 shadow-xs shrink-0"
                 />
                 <div className="flex-1 min-w-0">

@@ -4,8 +4,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   register:          (data) => ipcRenderer.invoke('auth:register', data),
   login:             (data) => ipcRenderer.invoke('auth:login', data),
+  googleAuth:        (data) => ipcRenderer.invoke('auth:googleAuth', data),
   logout:            ()     => ipcRenderer.invoke('auth:logout'),
+  deleteAccount:     (data) => ipcRenderer.invoke('auth:deleteAccount', data),
   unlock:            (data) => ipcRenderer.invoke('auth:unlock', data),
+  updatePassword:    (data) => ipcRenderer.invoke('auth:updatePassword', data),
   activity:          ()     => ipcRenderer.invoke('auth:activity'),
   getSession:        ()     => ipcRenderer.invoke('auth:getSession'),
   onSessionExpired:  (cb)   => {
@@ -59,6 +62,19 @@ contextBridge.exposeInMainWorld('api', {
     fetchNav:     (params) => ipcRenderer.invoke('mf:fetchNav', params),
     batchUpdate:  (params) => ipcRenderer.invoke('mf:batchUpdate', params),
     search:       (params) => ipcRenderer.invoke('mf:search', params),
+  },
+  storage: {
+    getStorageInfo:    ()          => ipcRenderer.invoke('storage:getStorageInfo'),
+    selectFolder:      ()          => ipcRenderer.invoke('storage:selectFolder'),
+    relocateDatabase:  (targetDir) => ipcRenderer.invoke('storage:relocateDatabase', { targetDir }),
+    openStorageFolder: ()          => ipcRenderer.invoke('storage:openStorageFolder'),
+  },
+  google: {
+    login:  (params) => {
+      const payload = typeof params === 'string' ? { clientId: params } : (params || {});
+      return ipcRenderer.invoke('google:login', payload);
+    },
+    logout: () => ipcRenderer.invoke('google:logout')
   }
 });
 
@@ -72,7 +88,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setSetting:  (key, value)       => ipcRenderer.invoke('db:setSetting', { key, value }),
   exportAll:   ()                 => ipcRenderer.invoke('db:exportAll'),
   importAll:   (data)             => ipcRenderer.invoke('db:importAll', data),
-  getDbPath:   ()                 => ipcRenderer.invoke('db:getPath'),
+  login:          (data) => ipcRenderer.invoke('auth:login', data),
+  googleAuth:     (data) => ipcRenderer.invoke('auth:googleAuth', data),
+  logout:         ()     => ipcRenderer.invoke('auth:logout'),
+  deleteAccount:  (data) => ipcRenderer.invoke('auth:deleteAccount', data),
+  updatePassword: (data) => ipcRenderer.invoke('auth:updatePassword', data),
   getSystemInfo: ()               => ipcRenderer.invoke('system:getInfo'),
   fetchUrl:      (url, options)   => ipcRenderer.invoke('net:fetchUrl', { url, options }),
   isElectron:  true,
@@ -108,5 +128,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     fetchNav:     (params) => ipcRenderer.invoke('mf:fetchNav', params),
     batchUpdate:  (params) => ipcRenderer.invoke('mf:batchUpdate', params),
     search:       (params) => ipcRenderer.invoke('mf:search', params),
+  },
+  storage: {
+    getStorageInfo:    ()          => ipcRenderer.invoke('storage:getStorageInfo'),
+    selectFolder:      ()          => ipcRenderer.invoke('storage:selectFolder'),
+    relocateDatabase:  (targetDir) => ipcRenderer.invoke('storage:relocateDatabase', { targetDir }),
+    openStorageFolder: ()          => ipcRenderer.invoke('storage:openStorageFolder'),
+  },
+  google: {
+    login:  (params) => {
+      const payload = typeof params === 'string' ? { clientId: params } : (params || {});
+      return ipcRenderer.invoke('google:login', payload);
+    },
+    logout: () => ipcRenderer.invoke('google:logout')
   }
 });

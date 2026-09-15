@@ -18,9 +18,8 @@ const formatMoney = (value) => `₹${(Number(value) || 0).toLocaleString('en-IN'
 const formatCompactMoney = (value) => {
   const numberValue = Number(value) || 0;
   const absoluteValue = Math.abs(numberValue);
-  if (absoluteValue >= 1e7) return `₹${(numberValue / 1e7).toFixed(2)} Crore`;
-  if (absoluteValue >= 1e5) return `₹${(numberValue / 1e5).toFixed(2)} Lakh`;
-  if (absoluteValue >= 1e3) return `₹${(numberValue / 1e3).toFixed(1)}K`;
+  if (absoluteValue >= 1e7) return `₹${(numberValue / 1e7).toFixed(2)} Cr`;
+  if (absoluteValue >= 1e5) return `₹${(numberValue / 1e5).toFixed(2)} L`;
   return `₹${numberValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 };
 

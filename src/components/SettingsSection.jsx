@@ -8,25 +8,29 @@ import {
   BACKUP_TABLES 
 } from '../utils/backupEngine';
 import { 
-  uploadBackupToGoogleDrive, 
-  listGoogleDriveBackups, 
-  downloadBackupFromGoogleDrive,
-  getGoogleClientId,
-  setGoogleClientId,
-  hasConfiguredGoogleClientId 
-} from '../utils/googleDriveService';
+  getSyncState,
+  subscribeToSyncStatus,
+  loginWithGoogle,
+  logoutFromGoogle,
+  syncDatabaseToGoogleDrive,
+  restoreDatabaseFromGoogleDrive,
+  inspectAndGroupDriveBackups,
+  listAllDriveBackups,
+  setAutoSyncEnabled
+} from '../utils/googleDriveSync';
 import { secretQuestions, relationships } from '../utils/constants';
 import ProfilePhotoModal from './ProfilePhotoModal';
 import OneShotAssetAllocationCard from './OneShotAssetAllocationCard';
 import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
+import ChooseBackupModal from './ChooseBackupModal';
+import DeleteAccountConfirmModal from './DeleteAccountConfirmModal';
 import { saveOwnerSafely, deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
-import { getFamilyAvatar, restoreAllFamilyMembers } from '../utils/avatarHelper';
+import { getFamilyAvatar, generateInitialsAvatarSvg, restoreAllFamilyMembers } from '../utils/avatarHelper';
 
-export { getFamilyAvatar };
-
-export default function SettingsSection({ owners: propOwners = [], setOwners, showToast }) {
+export default function SettingsSection({ owners: propOwners = [], setOwners, showToast, onAccountDeleted }) {
   const [activeTab, setActiveTab] = useState('general');
   const [dbPath, setDbPath] = useState('Browser LocalStorage (Per-User Partitioned)');
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   
   // ─── 1. Family Members & Profile State ─────────────────────────────────────
   const [ownersList, setOwnersList] = useState(() => {
@@ -164,13 +168,21 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   });
 
   // ─── 5. Cloud Backup & Migration State ─────────────────────────────────────
+  const [googleSyncState, setGoogleSyncState] = useState(() => getSyncState());
   const [isExportingDrive, setIsExportingDrive] = useState(false);
+  const [isRestoringDrive, setIsRestoringDrive] = useState(false);
   const [driveBackups, setDriveBackups] = useState([]);
+  const [totalDriveFiles, setTotalDriveFiles] = useState(0);
   const [isLoadingDriveList, setIsLoadingDriveList] = useState(false);
-  const [showDriveModal, setShowDriveModal] = useState(false);
-  const [showConfigModal, setShowConfigModal] = useState(false);
-  const [customClientId, setCustomClientId] = useState(getGoogleClientId());
+  const [showChooseBackupModal, setShowChooseBackupModal] = useState(false);
   const [restoringFileId, setRestoringFileId] = useState(null);
+
+  useEffect(() => {
+    const unsub = subscribeToSyncStatus((state) => {
+      setGoogleSyncState(state);
+    });
+    return () => unsub();
+  }, []);
 
   // Local file restore preview
   const [previewBackup, setPreviewBackup] = useState(null);
@@ -181,10 +193,34 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   // Danger zone table selector
   const [selectedTableToClear, setSelectedTableToClear] = useState('stocks');
 
-  useEffect(() => {
-    if (isElectronApp && DB.getDbPath) {
-      DB.getDbPath().then(p => setDbPath(p));
+  // ─── 6. Non-C Drive Storage & Relocation State ─────────────────────────────
+  const [storageInfo, setStorageInfo] = useState({
+    currentPath: dbPath,
+    driveLetter: 'C:',
+    isNonCDrive: false,
+    isPortable: false,
+    availableDrives: []
+  });
+  const [isRelocating, setIsRelocating] = useState(false);
+  const [showBrowserGuideModal, setShowBrowserGuideModal] = useState(false);
+  const [selectedBrowserTab, setSelectedBrowserTab] = useState('chrome');
+  const [showPortableGuideModal, setShowPortableGuideModal] = useState(false);
+
+  const loadStorageDetails = async () => {
+    if (isElectronApp && DB.getStorageInfo) {
+      const info = await DB.getStorageInfo();
+      if (info) {
+        setStorageInfo(info);
+        if (info.currentPath) setDbPath(info.currentPath);
+      }
+    } else if (isElectronApp && DB.getDbPath) {
+      const p = await DB.getDbPath();
+      setDbPath(p);
     }
+  };
+
+  useEffect(() => {
+    loadStorageDetails();
   }, []);
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
@@ -359,84 +395,143 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
 
   // ─── Google Drive Handlers ─────────────────────────────────────────────────
 
-  const handleExportToGoogleDrive = async () => {
-    if (!hasConfiguredGoogleClientId()) {
-      setShowConfigModal(true);
-      return;
-    }
-
-    setIsExportingDrive(true);
+  const handleConnectGoogleSync = async () => {
     try {
-      const backupPackage = exportFullDatabasePackage();
-      const res = await uploadBackupToGoogleDrive(backupPackage);
+      if (showToast) showToast('Connecting to Google Account...', 'info');
+      const res = await loginWithGoogle();
       if (showToast) {
-        showToast(`✅ Successfully saved backup to Google Drive folder "MyCFO Backups" (${res.totalRecords} records)`, 'success');
+        showToast(`✅ Connected as ${res.userProfile?.name || res.userProfile?.email}!`, 'success');
+      }
+      if (res.existingCloudBackup?.found && showToast) {
+        showToast(`☁️ Cloud backup found! Click "Restore from Google Drive" to load your data.`, 'info');
       }
     } catch (err) {
-      if (err.message && (err.message.includes('401') || err.message.includes('invalid_client') || err.message.includes('OAuth'))) {
-        setShowConfigModal(true);
+      if (showToast) showToast(`❌ Google Sign-In Failed: ${err.message}`, 'error');
+    }
+  };
+
+  const handleDisconnectGoogleSync = () => {
+    logoutFromGoogle();
+    if (showToast) showToast('Disconnected Google Account cloud sync.', 'info');
+  };
+
+  const handleExportToGoogleDrive = async () => {
+    setIsExportingDrive(true);
+    try {
+      const res = await syncDatabaseToGoogleDrive();
+      if (showToast) {
+        showToast(`✅ Cloud Sync Complete! Saved ${res.totalRecords} records to Google Drive.`, 'success');
       }
-      if (showToast) showToast(`❌ Google Drive Export Failed: ${err.message}`, 'error');
+    } catch (err) {
+      if (showToast) showToast(`❌ Google Drive Sync Failed: ${err.message}`, 'error');
     } finally {
       setIsExportingDrive(false);
     }
   };
 
   const handleOpenDriveImportModal = async () => {
-    if (!hasConfiguredGoogleClientId()) {
-      setShowConfigModal(true);
-      return;
-    }
-
-    setShowDriveModal(true);
     setIsLoadingDriveList(true);
+    if (showToast) showToast('Connecting to Google Drive and scanning backups...', 'info');
     try {
-      const files = await listGoogleDriveBackups();
-      setDriveBackups(files);
-    } catch (err) {
-      if (err.message && (err.message.includes('401') || err.message.includes('invalid_client') || err.message.includes('OAuth'))) {
-        setShowConfigModal(true);
+      const inspection = await inspectAndGroupDriveBackups(null, null, true);
+      if (!inspection || inspection.totalFiles === 0 || !inspection.distinctVersions || inspection.distinctVersions.length === 0) {
+        if (showToast) showToast('No MyCFO cloud backups were found in your Google Drive ("MyCFO Backups" folder).', 'info');
+        return;
       }
+      setDriveBackups(inspection.distinctVersions || []);
+      setTotalDriveFiles(inspection.totalFiles || 0);
+      setShowChooseBackupModal(true);
+    } catch (err) {
       if (showToast) showToast(`❌ Failed to list Drive backups: ${err.message}`, 'error');
     } finally {
       setIsLoadingDriveList(false);
     }
   };
 
-  const handleRestoreFromDrive = async (file) => {
-    setRestoringFileId(file.id);
+  const handleRestoreFromDrive = async () => {
+    // When user clicks Restore from Google Drive, inspect and show all available backup versions
+    await handleOpenDriveImportModal();
+  };
+
+  const handleSelectBackupFromChooseModal = async (selectedVersion) => {
+    if (!selectedVersion) return;
+    setIsRestoringDrive(true);
+    setRestoringFileId(selectedVersion.id);
     try {
-      const backupData = await downloadBackupFromGoogleDrive(file.id);
-      const res = await restoreFullDatabasePackage(backupData);
+      if (showToast) showToast(`Restoring backup from ${new Date(selectedVersion.modifiedTime).toLocaleDateString('en-IN')}...`, 'info');
+      const res = await restoreDatabaseFromGoogleDrive(selectedVersion.id);
       if (showToast) {
-        showToast(`✅ Restored backup "${file.name}" (${res.restoredRecordsCount} records)! Refreshing...`, 'success');
+        showToast(`🎉 Restored ${res.restoredRecordsCount} records across ${res.restoredTablesCount} tables! Reloading...`, 'success');
       }
-      setShowDriveModal(false);
+      setShowChooseBackupModal(false);
       setTimeout(() => {
         window.location.reload();
-      }, 1500);
+      }, 1200);
     } catch (err) {
       if (showToast) showToast(`❌ Drive Restoration Failed: ${err.message}`, 'error');
     } finally {
       setRestoringFileId(null);
+      setIsRestoringDrive(false);
     }
   };
 
-  const handleSaveGoogleConfig = () => {
-    if (!customClientId || customClientId.trim().length === 0) {
-      if (showToast) showToast('Please enter a valid Google OAuth Client ID or use File Backup', 'error');
-      return;
+  const handleToggleAutoSyncTab = () => {
+    const nextVal = !googleSyncState.autoSyncEnabled;
+    setAutoSyncEnabled(nextVal);
+    if (showToast) {
+      showToast(nextVal ? '🟢 Real-time Auto-Sync enabled' : '⏸️ Auto-Sync paused', 'info');
     }
-    setGoogleClientId(customClientId);
-    setShowConfigModal(false);
-    if (showToast) showToast('✅ Google OAuth Client ID saved! You can now sync with Google Drive.', 'success');
   };
 
   // ─── Maintenance & Danger Zone Handlers ───────────────────────────────────
 
   const handleReindexCache = () => {
     if (DB.clearMemoryCache) DB.clearMemoryCache();
+    loadStorageDetails();
     if (showToast) showToast('✅ Database cache re-indexed and validated', 'success');
+  };
+
+  const handleRelocateDatabase = async () => {
+    if (!isElectronApp) {
+      showToast?.('Storage relocation is only available in the desktop application.', 'info');
+      return;
+    }
+    const selectResult = await DB.selectStorageFolder();
+    if (selectResult.canceled || !selectResult.selectedPath) return;
+
+    const targetPath = selectResult.selectedPath;
+    const drive = selectResult.driveLetter || targetPath.slice(0, 2).toUpperCase();
+
+    if (drive === 'C:' || drive === 'C') {
+      const confirmC = window.confirm(
+        '⚠️ Notice: You selected a folder on the C: drive.\n\nTo protect your financial database from Windows resets and OS reinstalls, it is strongly recommended to use D:, E:, or an external drive.\n\nDo you still wish to use this folder?'
+      );
+      if (!confirmC) return;
+    }
+
+    setIsRelocating(true);
+    try {
+      const res = await DB.relocateDatabase(targetPath);
+      if (res && res.success) {
+        setDbPath(res.newPath);
+        await loadStorageDetails();
+        showToast?.(`✅ Database successfully relocated to ${res.newPath}`, 'success');
+      } else {
+        showToast?.(`❌ Relocation failed: ${res?.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err) {
+      showToast?.(`❌ Relocation error: ${err.message}`, 'error');
+    } finally {
+      setIsRelocating(false);
+    }
+  };
+
+  const handleOpenStorageFolder = async () => {
+    if (isElectronApp) {
+      await DB.openStorageFolder();
+    } else {
+      showToast?.('Storage folder browsing is only available in the desktop application.', 'info');
+    }
   };
 
   const handleClearSelectedTable = async () => {
@@ -579,6 +674,11 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                       <img
                         src={getFamilyAvatar(primaryOwner)}
                         alt={primaryOwner.name || 'Primary Member'}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = generateInitialsAvatarSvg(primaryOwner?.name || 'User', 'Self');
+                        }}
                         className="w-14 h-14 rounded-2xl object-cover border-2 border-[#004532]/20 shadow-xs group-hover:opacity-80 transition-opacity"
                       />
                       <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
@@ -805,6 +905,11 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                         <img
                           src={getFamilyAvatar(member)}
                           alt={member.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = generateInitialsAvatarSvg(member?.name || 'Member', member?.relationship || 'Member');
+                          }}
                           className="w-11 h-11 rounded-xl object-cover border border-[#bec9c2]/40 shrink-0 group-hover:opacity-80 transition-opacity"
                         />
                         <div className="absolute inset-0 rounded-xl bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
@@ -916,37 +1021,133 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
         {activeTab === 'backup' && (
           <div className="space-y-6">
             <div className="bg-white rounded-3xl border border-[#bec9c2]/30 shadow-xs p-6 sm:p-8 space-y-6">
+              
+              {/* Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#bec9c2]/30">
                 <div>
                   <h3 className="text-base font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
                     <span className="material-symbols-outlined text-xl text-[#004532]">cloud_sync</span>
-                    Cross-Laptop Migration & Full Database Backup
+                    Google Cloud Sync & Cross-Laptop Migration
                   </h3>
                   <p className="text-xs text-[#6f7973] mt-0.5 font-medium">
-                    Export your complete wealth OS database with 100% of your holdings and restore seamlessly on any new laptop.
+                    Continuous real-time database synchronization with Google Drive. Log in on any new laptop to instantly restore 100% of your holdings.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowConfigModal(true)}
-                  className="px-3 py-1.5 rounded-xl bg-[#e1f0da] hover:bg-[#cdebc2] text-[#004532] text-xs font-black border border-[#b3efd4] flex items-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[15px]">tune</span>
-                  <span>Google Cloud Config</span>
-                </button>
               </div>
 
+              {/* Connected Google Account Live Status Banner */}
+              {googleSyncState.isConnected ? (
+                <div className="p-5 rounded-2xl bg-gradient-to-r from-[#f0fdf4] via-[#f8faf6] to-white border border-[#b3efd4] shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    {googleSyncState.userProfile?.picture ? (
+                      <img
+                        src={googleSyncState.userProfile.picture}
+                        alt="Google Account"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = generateInitialsAvatarSvg(googleSyncState.userProfile?.name || 'Google User', 'Self');
+                        }}
+                        className="w-12 h-12 rounded-full object-cover ring-2 ring-[#00e599] shadow-xs"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-[#004532] text-white font-bold flex items-center justify-center text-base shadow-xs">
+                        {googleSyncState.userProfile?.name?.charAt(0) || 'G'}
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-extrabold text-sm text-[#002d1f] m-0">
+                          {googleSyncState.userProfile?.name}
+                        </h4>
+                        <span className="px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#004532] text-[10px] font-black border border-[#86efac] uppercase tracking-wider flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#00a86b] animate-pulse"></span>
+                          Connected & Synced
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#404944] m-0 mt-0.5">{googleSyncState.userProfile?.email}</p>
+                      <p className="text-[11px] text-[#6f7973] m-0 mt-0.5">
+                        Last synced: <strong className="text-[#004532]">{googleSyncState.lastSyncedAt ? new Date(googleSyncState.lastSyncedAt).toLocaleString('en-IN') : 'Never'}</strong>
+                        {googleSyncState.lastSyncMeta?.totalRecords !== undefined && ` • ${googleSyncState.lastSyncMeta.totalRecords} records secured`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-[#b3efd4]">
+                      <span className="text-xs font-bold text-[#002d1f]">Auto-Sync</span>
+                      <button
+                        type="button"
+                        onClick={handleToggleAutoSyncTab}
+                        className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer border-none ${
+                          googleSyncState.autoSyncEnabled ? 'bg-[#00a86b]' : 'bg-[#bec9c2]'
+                        }`}
+                        title="Toggle automatic real-time background sync on database edits"
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                            googleSyncState.autoSyncEnabled ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleDisconnectGoogleSync}
+                      className="px-3 py-1.5 text-xs font-bold text-[#ba1a1a] hover:bg-rose-50 rounded-xl border border-rose-200 transition-all cursor-pointer bg-white"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-5 rounded-2xl bg-[#f8faf6] border border-[#bec9c2]/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-12 h-12 rounded-2xl bg-white flex items-center justify-center shadow-2xs border border-[#bec9c2]/40">
+                      <svg className="w-6 h-6" viewBox="0 0 24 24">
+                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <h4 className="font-extrabold text-sm text-[#002d1f] m-0">Connect Google Account</h4>
+                      <p className="text-xs text-[#6f7973] m-0 mt-0.5">
+                        Enable automated Google Drive database backup and instant cloud migration across any PC or Mac.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleConnectGoogleSync}
+                    className="px-5 py-2.5 bg-[#004532] hover:bg-[#002d1f] text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer border-none active:scale-95 shrink-0"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24">
+                      <path fill="#fff" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                      <path fill="#fff" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                      <path fill="#fff" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                      <path fill="#fff" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                    </svg>
+                    <span>Sign in with Google</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Cloud Sync & File Backup Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 
-                {/* Google Drive Option */}
+                {/* Google Drive Actions Card */}
                 <div className="p-6 rounded-2xl border border-[#b3efd4] bg-gradient-to-br from-[#f0fdf4] to-white flex flex-col justify-between space-y-4 shadow-2xs">
                   <div>
                     <div className="flex items-center gap-2 text-sm font-black text-[#004532]">
-                      <span className="text-lg">☁️</span>
-                      <span>Google Drive Cloud Sync</span>
+                      <span className="material-symbols-outlined text-[20px] text-[#004532]">cloud</span>
+                      <span>Google Drive Operations</span>
                     </div>
                     <p className="text-xs text-[#2e312f] mt-2 leading-relaxed">
-                      Syncs directly with your Google Drive in a dedicated <strong>"MyCFO Backups"</strong> folder. On your new laptop, simply connect Google Drive to restore everything in 1 click.
+                      Syncs directly with your Google Drive in a dedicated <strong>"MyCFO Backups"</strong> folder. Whenever you edit or add an asset, auto-sync preserves the latest snapshot.
                     </p>
                   </div>
 
@@ -960,16 +1161,28 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                       <span className="material-symbols-outlined text-[16px]">
                         {isExportingDrive ? 'hourglass_top' : 'cloud_upload'}
                       </span>
-                      <span>{isExportingDrive ? 'Syncing to Drive...' : 'Export to Google Drive'}</span>
+                      <span>{isExportingDrive ? 'Syncing to Drive...' : 'Sync Now to Google Drive'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreFromDrive()}
+                      disabled={isRestoringDrive}
+                      className="w-full py-2.5 px-4 bg-white hover:bg-[#e8f5e9] text-[#004532] border border-[#b3efd4] text-xs font-black rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">
+                        {isRestoringDrive ? 'hourglass_top' : 'cloud_download'}
+                      </span>
+                      <span>{isRestoringDrive ? 'Restoring Database...' : 'Restore from Google Drive'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleOpenDriveImportModal}
-                      className="w-full py-2.5 px-4 bg-white hover:bg-[#e8f5e9] text-[#004532] border border-[#b3efd4] text-xs font-black rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                      className="w-full py-2 px-4 bg-transparent hover:bg-[#e8f5e9]/50 text-[#004532] text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer border-none"
                     >
-                      <span className="material-symbols-outlined text-[16px]">cloud_download</span>
-                      <span>Import from Google Drive</span>
+                      <span className="material-symbols-outlined text-[15px]">history</span>
+                      <span>Browse Historical Drive Backups</span>
                     </button>
                   </div>
                 </div>
@@ -978,11 +1191,11 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                 <div className="p-6 rounded-2xl border border-[#bec9c2]/50 bg-[#f8faf6] flex flex-col justify-between space-y-4 shadow-2xs">
                   <div>
                     <div className="flex items-center gap-2 text-sm font-black text-[#191c1a]">
-                      <span className="text-lg">💾</span>
+                      <span className="material-symbols-outlined text-[20px] text-[#404944]">save</span>
                       <span>Portable Backup File (.mycfo)</span>
                     </div>
                     <p className="text-xs text-[#404944] mt-2 leading-relaxed">
-                      Download a self-contained, portable <code>.mycfo</code> JSON database package. Transfer it via USB, AirDrop, or local sync folder to your new laptop with zero setup needed.
+                      Download a self-contained, encrypted <code>.mycfo</code> JSON database package. Transfer it via USB, AirDrop, or local sync folder to your new laptop with zero setup needed.
                     </p>
                   </div>
 
@@ -1011,6 +1224,47 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                 </div>
 
               </div>
+
+              {/* Step-by-Step Multi-Laptop Migration Guide */}
+              <div className="p-5 rounded-2xl bg-[#f8faf6] border border-[#bec9c2]/30 space-y-3">
+                <h4 className="font-extrabold text-xs text-[#002d1f] m-0 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-base text-[#004532]">laptop_chromebook</span>
+                  How Multi-Laptop Google Cloud Migration Works
+                </h4>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3.5 bg-white rounded-xl border border-[#bec9c2]/30 space-y-1">
+                    <div className="flex items-center gap-2 font-bold text-[#004532]">
+                      <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[10px] font-black flex items-center justify-center">1</span>
+                      <span>Connect Google</span>
+                    </div>
+                    <p className="text-[11px] text-[#404944] m-0 leading-relaxed">
+                      Sign in with your Google Account on your primary laptop. Auto-Sync continuously uploads changes to your private Google Drive.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 bg-white rounded-xl border border-[#bec9c2]/30 space-y-1">
+                    <div className="flex items-center gap-2 font-bold text-[#004532]">
+                      <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[10px] font-black flex items-center justify-center">2</span>
+                      <span>Install on New Laptop</span>
+                    </div>
+                    <p className="text-[11px] text-[#404944] m-0 leading-relaxed">
+                      Install MyCFO on your second laptop (or open the web app). Sign in with the exact same Google account.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 bg-white rounded-xl border border-[#bec9c2]/30 space-y-1">
+                    <div className="flex items-center gap-2 font-bold text-[#004532]">
+                      <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[10px] font-black flex items-center justify-center">3</span>
+                      <span>1-Click Restore</span>
+                    </div>
+                    <p className="text-[11px] text-[#404944] m-0 leading-relaxed">
+                      Click "Restore from Google Drive". All 17+ tables, family profiles, snapshots, and asset holdings load seamlessly!
+                    </p>
+                  </div>
+                </div>
+              </div>
+
             </div>
           </div>
         )}
@@ -1279,52 +1533,169 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
 
         {/* ════════════════════ TAB 6: DATABASE & SCHEMA LEDGER ══════════════ */}
         {activeTab === 'diagnostics' && (
-          <div className="bg-white rounded-3xl border border-[#bec9c2]/30 shadow-xs p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#bec9c2]/30">
-              <div>
-                <h3 className="text-base font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
-                  <span className="material-symbols-outlined text-xl text-[#004532]">dns</span>
-                  Database Storage Engine & Schema Ledger
-                </h3>
-                <p className="text-xs text-[#6f7973] mt-0.5 font-medium">
-                  Live table inventory, storage partition paths, and database re-indexing maintenance tools.
-                </p>
+          <div className="space-y-6">
+            
+            {/* Storage Drive Security & Non-C Relocation Center */}
+            <div className="bg-white rounded-3xl border border-[#bec9c2]/30 shadow-xs p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#bec9c2]/30">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-xl text-[#004532]">hard_drive</span>
+                    Non-C Drive Storage & Safety Controller
+                  </h3>
+                  <p className="text-xs text-[#6f7973] mt-0.5 font-medium">
+                    Protect your SQLite financial ledger against OS reinstalls by keeping databases on non-C drives (D:\, E:\, USB).
+                  </p>
+                </div>
+                
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBrowserGuideModal(true)}
+                    className="px-3 py-2 bg-[#f8faf6] hover:bg-[#e1f0da] text-[#004532] border border-[#b3efd4] rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">download</span>
+                    <span>Browser Download Guide</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPortableGuideModal(true)}
+                    className="px-3 py-2 bg-[#f8faf6] hover:bg-[#e1f0da] text-[#004532] border border-[#b3efd4] rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">usb</span>
+                    <span>Portable Mode Info</span>
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={handleReindexCache}
-                className="px-3.5 py-2 bg-[#f8faf6] hover:bg-[#ecefeb] text-[#181c1a] border border-[#bec9c2]/60 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                <span className="material-symbols-outlined text-[16px] text-[#004532]">refresh</span>
-                <span>Re-index Database Cache</span>
-              </button>
-            </div>
 
-            <div className="p-4 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/30 text-xs text-[#404944] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="font-bold text-[#181c1a]">Active Storage Engine Path:</span>
-              <code className="text-[#002d1f] font-mono bg-white px-3 py-1 rounded-lg border border-[#bec9c2]/40 font-bold text-[11px]">
-                {dbPath}
-              </code>
-            </div>
-
-            {/* Table Record Ledger */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-black text-[#181c1a] uppercase tracking-wider m-0">
-                17 Database Tables Record Inventory ({totalRecords} Total Records)
-              </h4>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {tableCounts.map(t => (
-                  <div key={t.name} className="p-3.5 rounded-2xl bg-[#f8faf6] border border-[#bec9c2]/30 flex items-center justify-between hover:bg-white hover:border-[#004532]/30 transition-all">
-                    <span className="text-xs font-bold text-[#181c1a] capitalize">{t.name.replace(/_/g, ' ')}</span>
-                    <span className={`text-xs font-black px-2.5 py-0.5 rounded-full ${
-                      t.count > 0 ? 'bg-[#e1f0da] text-[#004532] border border-[#b3efd4]' : 'bg-gray-100 text-gray-400'
-                    }`}>
-                      {t.count}
-                    </span>
+              {/* Drive Health Banner */}
+              <div className={`p-5 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                storageInfo.isNonCDrive || storageInfo.isPortable
+                  ? 'bg-emerald-50/70 border-emerald-300/80 text-emerald-950'
+                  : 'bg-amber-50/80 border-amber-300 text-amber-950'
+              }`}>
+                <div className="flex items-start gap-3">
+                  <span className={`material-symbols-outlined text-2xl shrink-0 p-2 rounded-xl ${
+                    storageInfo.isNonCDrive || storageInfo.isPortable ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
+                  }`}>
+                    {storageInfo.isNonCDrive || storageInfo.isPortable ? 'verified_user' : 'warning'}
+                  </span>
+                  <div>
+                    <h4 className="text-sm font-black m-0 flex items-center gap-2">
+                      {storageInfo.isNonCDrive || storageInfo.isPortable
+                        ? `Secured on Non-C Drive (${storageInfo.driveLetter || 'D:'})`
+                        : 'Database is Storing on C: Drive'}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                        storageInfo.isNonCDrive || storageInfo.isPortable ? 'bg-emerald-200/80 text-emerald-900' : 'bg-amber-200 text-amber-900'
+                      }`}>
+                        {storageInfo.isPortable ? 'Portable Mode Active' : storageInfo.isNonCDrive ? 'Non-C Safe' : 'C: Drive Notice'}
+                      </span>
+                    </h4>
+                    <p className="text-xs mt-1 m-0 leading-relaxed opacity-90">
+                      {storageInfo.isNonCDrive || storageInfo.isPortable
+                        ? 'Your databases are stored on a separate partition and will survive Windows OS reinstalls, formatting, and C:\\ drive resets.'
+                        : 'Windows OS resets or formatting will erase C:\\ drive files. We recommend relocating your database folder to D:\\, E:\\, or an external drive.'}
+                    </p>
                   </div>
-                ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isRelocating}
+                    onClick={handleRelocateDatabase}
+                    className="px-4 py-2.5 bg-[#004532] hover:bg-[#002d1f] text-white rounded-xl text-xs font-black transition-all cursor-pointer border-none flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">drive_file_move</span>
+                    <span>{isRelocating ? 'Relocating Database...' : 'Relocate to Non-C Drive...'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenStorageFolder}
+                    className="px-3.5 py-2.5 bg-white hover:bg-[#f1f4f0] text-[#181c1a] border border-[#bec9c2]/60 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-[#004532]">folder_open</span>
+                    <span>Open in Explorer</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Storage Path & Available Partitions */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="p-4 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/30 space-y-1.5">
+                  <span className="font-bold text-[#6f7973] uppercase text-[10px] tracking-wider block">Active Database Storage Directory</span>
+                  <code className="text-[#002d1f] font-mono bg-white px-3 py-1.5 rounded-xl border border-[#bec9c2]/40 font-bold text-xs block break-all shadow-2xs">
+                    {storageInfo.currentPath || dbPath}
+                  </code>
+                </div>
+
+                <div className="p-4 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/30 space-y-1.5">
+                  <span className="font-bold text-[#6f7973] uppercase text-[10px] tracking-wider block">Detected Available Drive Partitions</span>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {storageInfo.availableDrives && storageInfo.availableDrives.length > 0 ? (
+                      storageInfo.availableDrives.map(drv => (
+                        <span
+                          key={drv}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${
+                            drv.toUpperCase().startsWith('C')
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
+                              : 'bg-[#e1f0da] text-[#004532] border-[#b3efd4]'
+                          }`}
+                        >
+                          {drv} {drv.toUpperCase().startsWith('C') ? '(OS Drive)' : '(Safe Data Drive)'}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-[#6f7973] italic">Scanning system drives...</span>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
+
+            {/* Schema Ledger & Tables Inventory */}
+            <div className="bg-white rounded-3xl border border-[#bec9c2]/30 shadow-xs p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#bec9c2]/30">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-xl text-[#004532]">dns</span>
+                    Database Storage Engine & Schema Ledger
+                  </h3>
+                  <p className="text-xs text-[#6f7973] mt-0.5 font-medium">
+                    Live table inventory, storage partition paths, and database re-indexing maintenance tools.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleReindexCache}
+                  className="px-3.5 py-2 bg-[#f8faf6] hover:bg-[#ecefeb] text-[#181c1a] border border-[#bec9c2]/60 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-[#004532]">refresh</span>
+                  <span>Re-index Database Cache</span>
+                </button>
+              </div>
+
+              {/* Table Record Ledger */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-black text-[#181c1a] uppercase tracking-wider m-0">
+                  17 Database Tables Record Inventory ({totalRecords} Total Records)
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {tableCounts.map(t => (
+                    <div key={t.name} className="p-3.5 rounded-2xl bg-[#f8faf6] border border-[#bec9c2]/30 flex items-center justify-between hover:bg-white hover:border-[#004532]/30 transition-all">
+                      <span className="text-xs font-bold text-[#181c1a] capitalize">{t.name.replace(/_/g, ' ')}</span>
+                      <span className={`text-xs font-black px-2.5 py-0.5 rounded-full ${
+                        t.count > 0 ? 'bg-[#e1f0da] text-[#004532] border border-[#b3efd4]' : 'bg-gray-100 text-gray-400'
+                      }`}>
+                        {t.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
           </div>
         )}
 
@@ -1383,6 +1754,34 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               </div>
             </div>
 
+            {/* Permanently Delete Account */}
+            <div className="bg-white rounded-3xl border-2 border-rose-400 shadow-sm p-6 sm:p-8 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-black text-rose-950 m-0 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-xl text-rose-600">person_remove</span>
+                    Permanently Delete MyCFO Account
+                  </h3>
+                  <p className="text-xs text-rose-800/90 leading-relaxed m-0 mt-1">
+                    Delete your account ({DB.getCurrentUser() || 'current account'}), unbind linked credentials, and completely destroy your isolated database files.
+                  </p>
+                </div>
+                <span className="px-3 py-1 bg-rose-100 text-rose-800 rounded-full text-[10px] font-black uppercase tracking-wider self-start sm:self-center border border-rose-200">
+                  Critical
+                </span>
+              </div>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteAccountModal(true)}
+                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer border-none shadow-sm flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[16px]">delete_forever</span>
+                  <span>Delete Account & Wipe Vault</span>
+                </button>
+              </div>
+            </div>
+
           </div>
         )}
 
@@ -1414,6 +1813,11 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                 <img
                   src={getFamilyAvatar(memberForm)}
                   alt="Member Preview"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = generateInitialsAvatarSvg(memberForm?.name || 'Member', memberForm?.relationship || 'Member');
+                  }}
                   className="w-12 h-12 rounded-xl object-cover border-2 border-[#004532]/20 shadow-xs shrink-0"
                 />
                 <div className="flex-1">
@@ -1653,82 +2057,201 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
         </div>
       )}
 
-      {/* ─── MODAL: GOOGLE OAUTH CLIENT ID CONFIG ────────────────────────────── */}
-      {showConfigModal && (
+
+
+      {/* ─── MODAL: BROWSER DOWNLOAD STORAGE GUIDANCE ──────────────────────── */}
+      {showBrowserGuideModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-lg w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-xl w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between mb-4 border-b border-[#bec9c2]/30 pb-3">
-              <h3 className="text-sm font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
-                <span className="material-symbols-outlined text-lg text-[#004532]">cloud</span>
-                Google Drive Direct Sync Setup
-              </h3>
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-[#e1f0da] text-[#004532]">
+                  <span className="material-symbols-outlined text-xl">download_for_offline</span>
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#002d1f] m-0">
+                    Prevent Browser Saving to C: Drive
+                  </h3>
+                  <p className="text-[11px] text-[#6f7973] m-0 font-medium">
+                    Configure your web browser to prompt where to save downloads (D:\, E:\, etc.).
+                  </p>
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowConfigModal(false)}
+                onClick={() => setShowBrowserGuideModal(false)}
                 className="text-[#6f7973] hover:text-[#181c1a] text-lg font-bold bg-transparent border-none cursor-pointer p-0"
               >
                 ✕
               </button>
             </div>
 
-            <div className="space-y-3.5 mb-5">
-              <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-950 leading-relaxed">
-                <strong>Why is this required?</strong> Google Drive API requires an OAuth 2.0 Client ID registered in Google Cloud for your app origin (<code>{typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'}</code>).
-              </div>
-
-              <div className="text-xs text-[#404944] space-y-1.5">
-                <p className="font-bold text-[#181c1a] m-0">How to get your free Google Client ID in 2 minutes:</p>
-                <ol className="list-decimal pl-4 space-y-1 m-0 text-[11px]">
-                  <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" className="text-[#004532] font-bold underline">Google Cloud Console &rarr; Credentials</a>.</li>
-                  <li>Click <strong>Create Credentials &rarr; OAuth client ID</strong> (Web application).</li>
-                  <li>Add <code>{typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'}</code> to <strong>Authorized JavaScript origins</strong>.</li>
-                  <li>Paste the generated Client ID below:</li>
-                </ol>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-[#181c1a]">Google OAuth Client ID:</label>
-                <input
-                  type="text"
-                  value={customClientId}
-                  onChange={(e) => setCustomClientId(e.target.value)}
-                  placeholder="e.g. 123456789-abc.apps.googleusercontent.com"
-                  className="w-full px-3.5 py-2.5 text-xs border border-[#bec9c2] rounded-xl focus:outline-none focus:border-[#004532] font-mono bg-[#f8faf6]"
-                />
-              </div>
-
-              <div className="p-3 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/30 flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-bold text-[#181c1a] m-0">Don't want to create a Google Cloud key?</p>
-                  <p className="text-[10px] text-[#6f7973] m-0">Download a portable .mycfo backup file instantly.</p>
-                </div>
+            {/* Browser Selector Tabs */}
+            <div className="flex gap-1.5 p-1 bg-[#f8faf6] rounded-xl border border-[#bec9c2]/40 mb-4 overflow-x-auto">
+              {[
+                { id: 'chrome', label: 'Google Chrome' },
+                { id: 'edge', label: 'Microsoft Edge' },
+                { id: 'firefox', label: 'Mozilla Firefox' },
+                { id: 'brave', label: 'Brave Browser' }
+              ].map(b => (
                 <button
+                  key={b.id}
                   type="button"
-                  onClick={() => {
-                    setShowConfigModal(false);
-                    handleDownloadLocalBackup();
-                  }}
-                  className="px-3 py-1.5 bg-white hover:bg-[#ecefeb] text-[#181c1a] border border-[#bec9c2]/60 text-[11px] font-bold rounded-xl transition-all cursor-pointer shadow-2xs"
+                  onClick={() => setSelectedBrowserTab(b.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border-none cursor-pointer shrink-0 ${
+                    selectedBrowserTab === b.id
+                      ? 'bg-[#004532] text-white shadow-2xs'
+                      : 'bg-transparent text-[#6f7973] hover:text-[#181c1a]'
+                  }`}
                 >
-                  Download File
+                  {b.label}
                 </button>
+              ))}
+            </div>
+
+            {/* Step Instructions */}
+            <div className="space-y-3 text-xs text-[#404944] bg-[#f8faf6] p-4 rounded-2xl border border-[#bec9c2]/30">
+              {selectedBrowserTab === 'chrome' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <p className="m-0 leading-relaxed">Open Chrome and paste <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold">chrome://settings/downloads</code> in the URL address bar.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <p className="m-0 leading-relaxed">Toggle <strong>ON</strong> the option: <em className="font-bold text-[#181c1a]">"Ask where to save each file before downloading"</em>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
+                    <p className="m-0 leading-relaxed">Click <strong>"Change"</strong> next to Location and set default folder to <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold">D:\Downloads</code>.</p>
+                  </div>
+                </div>
+              )}
+
+              {selectedBrowserTab === 'edge' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <p className="m-0 leading-relaxed">Open Edge and go to <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold">edge://settings/downloads</code>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <p className="m-0 leading-relaxed">Toggle <strong>ON</strong>: <em className="font-bold text-[#181c1a]">"Ask me what to do with each download"</em>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
+                    <p className="m-0 leading-relaxed">Set your default download location to <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold">D:\Downloads</code>.</p>
+                  </div>
+                </div>
+              )}
+
+              {selectedBrowserTab === 'firefox' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <p className="m-0 leading-relaxed">Open Firefox and navigate to <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold">about:preferences</code>.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <p className="m-0 leading-relaxed">Under <strong>Files and Applications &gt; Downloads</strong>, select <em className="font-bold text-[#181c1a]">"Always ask you where to save files"</em>.</p>
+                  </div>
+                </div>
+              )}
+
+              {selectedBrowserTab === 'brave' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <p className="m-0 leading-relaxed">Open Brave Settings &gt; Additional Settings &gt; <strong>Downloads</strong> (<code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold">brave://settings/downloads</code>).</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#004532] text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <p className="m-0 leading-relaxed">Enable <em className="font-bold text-[#181c1a]">"Ask where to save each file before downloading"</em>.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-4 border-t border-[#bec9c2]/30 mt-4">
+              <button
+                type="button"
+                onClick={() => setShowBrowserGuideModal(false)}
+                className="px-5 py-2 bg-[#004532] hover:bg-[#002d1f] text-white text-xs font-black rounded-xl border-none cursor-pointer shadow-xs"
+              >
+                Got It, Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL: PORTABLE MODE ZERO-INSTALL GUIDE ─────────────────────────── */}
+      {showPortableGuideModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-xl w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between mb-4 border-b border-[#bec9c2]/30 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-[#e1f0da] text-[#004532]">
+                  <span className="material-symbols-outlined text-xl">usb</span>
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#002d1f] m-0">
+                    MyCFO Portable Mode (Zero-Install on C:)
+                  </h3>
+                  <p className="text-[11px] text-[#6f7973] m-0 font-medium">
+                    Run MyCFO directly from any D:\, E:\, or encrypted USB drive with 0% footprint on C:\.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPortableGuideModal(false)}
+                className="text-[#6f7973] hover:text-[#181c1a] text-lg font-bold bg-transparent border-none cursor-pointer p-0"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs text-[#404944]">
+              <div className="p-4 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/30 space-y-2">
+                <h4 className="text-xs font-black text-[#002d1f] m-0 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-[#004532]">check_circle</span>
+                  How Portable Mode Works
+                </h4>
+                <p className="m-0 leading-relaxed text-[#404944]">
+                  With the portable executable (<code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold font-mono">MyCFO-Portable.exe</code>), no installer is executed. You simply place the file anywhere on a non-C drive (e.g. <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold font-mono">D:\MyCFO\MyCFO-Portable.exe</code>).
+                </p>
+                <p className="m-0 leading-relaxed text-[#404944]">
+                  MyCFO will automatically create and keep all SQLite databases (<code className="font-mono font-bold text-[#181c1a]">registry.db</code>, <code className="font-mono font-bold text-[#181c1a]">users/</code>) inside <code className="bg-white px-2 py-0.5 rounded border text-[#004532] font-bold font-mono">D:\MyCFO\data\</code>.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
+                  <span className="font-black text-emerald-950 text-xs block">🛡️ Complete Isolation</span>
+                  <p className="m-0 text-[11px] text-emerald-900 leading-relaxed">
+                    Zero data is written to Windows <code className="font-mono">AppData\Roaming</code> or <code className="font-mono">C:\Program Files</code>.
+                  </p>
+                </div>
+
+                <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
+                  <span className="font-black text-emerald-950 text-xs block">🚀 Plug & Play Portability</span>
+                  <p className="m-0 text-[11px] text-emerald-900 leading-relaxed">
+                    Carry your entire financial office and records on a secure BitLocker external drive.
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="flex gap-2.5 justify-end pt-3 border-t border-[#bec9c2]/30">
+            <div className="flex justify-end pt-4 border-t border-[#bec9c2]/30 mt-4">
               <button
                 type="button"
-                onClick={() => setShowConfigModal(false)}
-                className="px-4 py-2 text-xs font-bold text-[#6f7973] hover:text-[#181c1a] bg-transparent border-none cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveGoogleConfig}
+                onClick={() => setShowPortableGuideModal(false)}
                 className="px-5 py-2 bg-[#004532] hover:bg-[#002d1f] text-white text-xs font-black rounded-xl border-none cursor-pointer shadow-xs"
               >
-                Save & Connect Drive
+                Close Guide
               </button>
             </div>
           </div>
@@ -1758,6 +2281,27 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
         ownerToDelete={deleteModalTarget}
         remainingOwners={ownersList.filter(o => o.id !== deleteModalTarget?.id)}
         ownerStats={deleteModalTarget ? getOwnershipMetrics().ownerMetrics[deleteModalTarget.id] : null}
+      />
+
+      {/* ─── MODAL: CHOOSE GOOGLE DRIVE BACKUP VERSION MODAL ─────────────── */}
+      <ChooseBackupModal
+        isOpen={showChooseBackupModal}
+        onClose={() => setShowChooseBackupModal(false)}
+        distinctVersions={driveBackups}
+        totalFiles={totalDriveFiles}
+        onSelectBackup={handleSelectBackupFromChooseModal}
+        isLoading={isRestoringDrive}
+        title="Restore from Google Drive"
+        description="Select which backup snapshot from your Google Drive you would like to restore into your workspace."
+      />
+
+      {/* ─── MODAL: PERMANENT ACCOUNT DELETION MODAL ──────────────────────── */}
+      <DeleteAccountConfirmModal
+        isOpen={showDeleteAccountModal}
+        onClose={() => setShowDeleteAccountModal(false)}
+        currentUser={DB.getCurrentUser()}
+        onAccountDeleted={onAccountDeleted}
+        showToast={showToast}
       />
 
     </div>

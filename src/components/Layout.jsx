@@ -3,9 +3,10 @@ import { Icon } from './SharedComponents';
 import { theme } from '../utils/constants';
 import { NotificationPopover } from './NotificationPopover';
 import { DB } from '../utils/db';
-import { getFamilyAvatar } from '../utils/avatarHelper';
+import { getFamilyAvatar, generateInitialsAvatarSvg } from '../utils/avatarHelper';
+import GoogleSyncButton from './GoogleSyncButton';
 
-export const SECTIONS = [
+const SECTIONS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'divider1', divider: true, label: 'LIQUID ASSETS' },
   { id: 'savings', label: 'Savings Accounts', icon: 'bank' },
@@ -175,7 +176,8 @@ export const Header = ({
   activeTopTab = 'portfolio', 
   onTopTabChange, 
   onNavigateToSection,
-  onLogout 
+  onLogout,
+  showToast 
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [primaryOwner, setPrimaryOwner] = useState(() => {
@@ -200,7 +202,7 @@ export const Header = ({
     };
   }, []);
 
-  const overdueCount = DB.getPageAudit ? (DB.getPageAudit(30)?.totalOverdue || 0) : 0;
+  const overdueCount = DB.getPageAudit ? (DB.getPageAudit()?.totalOverdue || 0) : 0;
 
   const topTabs = [
     { key: 'portfolio', label: 'Portfolio' },
@@ -356,6 +358,9 @@ export const Header = ({
           />
         </div>
 
+        {/* Google Drive Cloud Sync Button */}
+        <GoogleSyncButton showToast={showToast} />
+
         {/* Settings Icon Button */}
         <button 
           type="button" 
@@ -455,6 +460,11 @@ export const Header = ({
           <img 
             src={getFamilyAvatar(primaryOwner)} 
             alt={primaryOwner?.name || 'Profile'}
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = generateInitialsAvatarSvg(primaryOwner?.name || 'User', 'Self');
+            }}
             style={{ 
               width: 28, 
               height: 28, 

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useContext } from 'react';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId } from '../utils/formatters';
-import { SectionNavigationContext } from './SharedComponents';
+import { SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
@@ -10,17 +10,17 @@ import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
 const fmtCurr = (val, compact = false, decimals = 0) => {
   const num = Number(val) || 0;
+  const absNum = Math.abs(num);
+  const prefix = num < 0 ? '-' : '';
   if (compact) {
-    if (Math.abs(num) >= 10000007) return `₹${(num / 10000000).toFixed(2)} Cr`;
-    if (Math.abs(num) >= 100005) return `₹${(num / 100000).toFixed(2)} L`;
-    if (Math.abs(num) >= 1000) return `₹${(num / 1000).toFixed(1)} k`;
+    if (absNum >= 1e7) return `${prefix}₹${(absNum / 1e7).toFixed(2)} Cr`;
+    if (absNum >= 1e5) return `${prefix}₹${(absNum / 1e5).toFixed(2)} L`;
+    return `${prefix}₹${absNum.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
   }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
+  return `${prefix}₹${absNum.toLocaleString('en-IN', {
     maximumFractionDigits: decimals,
     minimumFractionDigits: decimals
-  }).format(num);
+  })}`;
 };
 
 const getRate = (r) => {
@@ -73,7 +73,7 @@ export default function SavingsSection({ owners = [], showToast }) {
       return;
     }
 
-    const bal = Number(form.balance) || 0;
+    const bal = Number(String(form.balance).replace(/,/g, '')) || 0;
     const parsedRate = parseFloat(form.interestRate);
     const rate = isNaN(parsedRate) ? 0 : Number(parsedRate.toFixed(2));
 
@@ -649,7 +649,7 @@ export default function SavingsSection({ owners = [], showToast }) {
                           <td className="p-3">
                             {owner ? (
                               <div className="flex items-center gap-1.5">
-                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} className="w-5 h-5 rounded-full object-cover" />
+                                <img src={getOwnerAvatar(owner.name)} alt={owner.name} referrerPolicy="no-referrer" className="w-5 h-5 rounded-full object-cover" />
                                 <span className="font-semibold text-[#191c1a]">{owner.name}</span>
                               </div>
                             ) : (
@@ -863,11 +863,10 @@ export default function SavingsSection({ owners = [], showToast }) {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Balance (₹) *</label>
-                  <input
-                    type="number"
-                    placeholder="e.g. 250000"
+                  <IndianNumberInput
+                    placeholder="e.g. 2,50,000"
                     value={form.balance}
-                    onChange={e => handleInputChange('balance', e.target.value)}
+                    onChange={val => handleInputChange('balance', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
                   />
                 </div>

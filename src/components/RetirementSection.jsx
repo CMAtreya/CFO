@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import ReactDOM from 'react-dom';
 import { DB } from '../utils/db';
 import { formatINR, calculateInsuranceCoverage } from '../utils/financeEngines';
+import { IndianNumberInput } from './SharedComponents';
 import {
   calculateCurrentCorpus,
   calculateInflationAdjustedExpenses,
@@ -330,6 +331,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const [editingItem, setEditingItem] = useState(null);
   const [showExpenseGapPopup, setShowExpenseGapPopup] = useState(false);
 
+  // Wealth Journey Interactive Hover Tooltip State
+  const [hoveredWealthPoint, setHoveredWealthPoint] = useState(null);
+  const [hoverCursorPos, setHoverCursorPos] = useState(null);
+  const svgContainerRef = useRef(null);
+
   // Form States (String based for smooth input handling)
   const [formAssumption, setFormAssumption] = useState({
     currentAge: String(defaultUserAge),
@@ -557,9 +563,41 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const range = maxVal - minVal;
 
     const svgPoints = chartTrajectory.map((p, idx) => {
+      const matchMilestone = (deterministicEngineResult.trajectoryMilestones || []).find(m => m.age === p.age) 
+        || (trajectory || []).find(m => m.age === p.age) 
+        || {};
       const x = padding + (idx / Math.max(1, chartTrajectory.length - 1)) * (chartWidth - padding * 2);
       const y = chartHeight - padding - ((p.corpus - minVal) / range) * (chartHeight - padding * 2.5);
-      return { ...p, x, y };
+      
+      const phase = p.phase || (p.age < retirementAge ? 'Accumulation' : (p.age === retirementAge ? 'Retirement' : 'Drawdown'));
+      const annualExpense = Number(matchMilestone.annual_expenses ?? matchMilestone.annualExpense ?? matchMilestone.expenseThisYear ?? 0);
+      const savingsInflow = Number(matchMilestone.savings_inflow ?? matchMilestone.yearContribution ?? (phase === 'Accumulation' ? annualSavingsToday : 0));
+      const lifeEventsCost = Number(matchMilestone.life_events_cost ?? matchMilestone.lifeEventCost ?? 0);
+      const eventsNames = matchMilestone.events_names || (matchMilestone.events_details ? matchMilestone.events_details.map(d => d.name) : []);
+      const eventsDetails = matchMilestone.events_details || [];
+      const buckets = matchMilestone.buckets || null;
+      const rateApplied = Number(matchMilestone.rateApplied ?? (p.age >= retirementAge ? safeAssumptions.postRetirementRate : safeAssumptions.preRetirementRate));
+
+      return {
+        ...p,
+        ...matchMilestone,
+        x,
+        y,
+        age: p.age,
+        year: p.year,
+        corpus: p.corpus,
+        phase,
+        isRetired: p.age >= retirementAge,
+        annualExpense,
+        monthlyExpense: Math.round(annualExpense / 12),
+        savingsInflow,
+        monthlySavings: Math.round(savingsInflow / 12),
+        lifeEventsCost,
+        eventsNames,
+        eventsDetails,
+        buckets,
+        rateApplied
+      };
     });
 
     const linePath = svgPoints.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
@@ -568,6 +606,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const milestoneSvgDots = wealthJourneyPoints.map(m => {
       const match = svgPoints.find(p => p.age === m.age) || svgPoints[0];
       return {
+        ...match,
         ...m,
         x: match.x,
         y: match.y
@@ -615,9 +654,67 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       deterministicEngineResult,
       aiCfoAnalysis,
       realEstatePct,
-      monthlySavingsRate
+      monthlySavingsRate,
+      totalAnnualIncome,
+      totalAnnualExpenses,
+      yearsToRetirement,
+      currentAge,
+      retirementAge,
+      targetAge,
+      totalAssets: liveCorpusData.totalCorpus,
+      financialAssets: liveCorpusData.financialAssets,
+      realEstate: liveCorpusData.realEstate,
+      status: deterministicEngineResult.status || 'NEEDS_SETUP'
     };
-  }, [safeAssumptions, assumptions, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
+  }, [
+    safeAssumptions,
+    defaultUserAge,
+    totalAnnualIncome,
+    totalAnnualExpenses,
+    liveCorpusData,
+    lifeEvents,
+    activeInsurancePolicies,
+    tick
+  ]);
+
+  // Wealth Journey Interactive Hover Tooltip Handlers
+  const handleSvgMouseMove = useCallback((e) => {
+    if (!svgContainerRef.current || !calculations?.svgPoints || calculations.svgPoints.length === 0) return;
+    const rect = svgContainerRef.current.getBoundingClientRect();
+    const mouseX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const mouseY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    const svgWidth = rect.width;
+
+    // Convert pixel mouseX to SVG viewBox 0-500 x coordinate
+    const viewBoxX = (mouseX / Math.max(1, svgWidth)) * 500;
+    
+    // Find nearest svg point along x axis
+    let closest = calculations.svgPoints[0];
+    let minDiff = Math.abs(calculations.svgPoints[0].x - viewBoxX);
+    
+    for (let i = 1; i < calculations.svgPoints.length; i++) {
+      const diff = Math.abs(calculations.svgPoints[i].x - viewBoxX);
+      if (diff < minDiff) {
+        minDiff = diff;
+        closest = calculations.svgPoints[i];
+      }
+    }
+
+    setHoveredWealthPoint(closest);
+    setHoverCursorPos({
+      x: closest.x,
+      y: closest.y,
+      pixelX: mouseX,
+      pixelY: mouseY,
+      containerWidth: rect.width,
+      containerHeight: rect.height
+    });
+  }, [calculations?.svgPoints]);
+
+  const handleSvgMouseLeave = useCallback(() => {
+    setHoveredWealthPoint(null);
+    setHoverCursorPos(null);
+  }, []);
 
   // Recalculate Trigger
   const handleRecalculatePlan = () => {
@@ -661,6 +758,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const handleSaveIncome = async (e) => {
     e.preventDefault();
     if (!formIncome.name || !formIncome.amount) return;
+    const cleanNum = (val) => {
+      if (typeof val === 'number') return val;
+      if (!val) return 0;
+      return Number(String(val).replace(/,/g, '').trim()) || 0;
+    };
     const selectedOwner = (owners || []).find(o => String(o.id) === String(formIncome.owner_id)) || primaryOwner;
     const resolvedOwnerName = selectedOwner?.name || formIncome.owner || primaryOwner?.name || 'Primary Member';
     const resolvedOwnerId = selectedOwner?.id || formIncome.owner_id || primaryOwner?.id || 'owner_1';
@@ -670,7 +772,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       updated = updated.map(item => item.id === editingItem.id ? {
         ...item,
         name: formIncome.name.trim(),
-        amount: Number(formIncome.amount),
+        amount: cleanNum(formIncome.amount),
         owner: resolvedOwnerName,
         owner_id: resolvedOwnerId
       } : item);
@@ -678,7 +780,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       updated.push({
         id: `inc_${Date.now()}`,
         name: formIncome.name.trim(),
-        amount: Number(formIncome.amount),
+        amount: cleanNum(formIncome.amount),
         owner: resolvedOwnerName,
         owner_id: resolvedOwnerId
       });
@@ -730,6 +832,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const handleSaveExpense = async (e) => {
     e.preventDefault();
     if (!formExpense.name || !formExpense.monthlyAmount) return;
+    const cleanNum = (val) => {
+      if (typeof val === 'number') return val;
+      if (!val) return 0;
+      return Number(String(val).replace(/,/g, '').trim()) || 0;
+    };
     const selectedOwner = (owners || []).find(o => String(o.id) === String(formExpense.owner_id));
     const resolvedOwnerName = formExpense.owner_id === 'shared' ? 'Household / Shared' : (selectedOwner?.name || formExpense.owner || 'Household');
     const resolvedOwnerId = formExpense.owner_id || 'shared';
@@ -739,7 +846,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       updated = updated.map(item => item.id === editingItem.id ? {
         ...item,
         name: formExpense.name.trim(),
-        monthlyAmount: Number(formExpense.monthlyAmount),
+        monthlyAmount: cleanNum(formExpense.monthlyAmount),
         owner: resolvedOwnerName,
         owner_id: resolvedOwnerId
       } : item);
@@ -747,7 +854,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       updated.push({
         id: `exp_${Date.now()}`,
         name: formExpense.name.trim(),
-        monthlyAmount: Number(formExpense.monthlyAmount),
+        monthlyAmount: cleanNum(formExpense.monthlyAmount),
         owner: resolvedOwnerName,
         owner_id: resolvedOwnerId
       });
@@ -799,6 +906,11 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const handleSaveLifeEvent = async (e) => {
     e.preventDefault();
     if (!formEvent.name || !formEvent.amount || !formEvent.year) return;
+    const cleanNum = (val) => {
+      if (typeof val === 'number') return val;
+      if (!val) return 0;
+      return Number(String(val).replace(/,/g, '').trim()) || 0;
+    };
     const selectedOwner = (owners || []).find(o => String(o.id) === String(formEvent.owner_id));
     const resolvedOwnerName = formEvent.owner_id === 'shared' ? 'All Family' : (selectedOwner?.name || formEvent.owner || primaryOwner?.name || 'Primary Member');
     const resolvedOwnerId = formEvent.owner_id || primaryOwner?.id || 'owner_1';
@@ -809,7 +921,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         ...item,
         name: formEvent.name.trim(),
         year: Number(formEvent.year),
-        amount: Number(formEvent.amount),
+        amount: cleanNum(formEvent.amount),
         category: formEvent.category,
         owner: resolvedOwnerName,
         owner_id: resolvedOwnerId
@@ -819,7 +931,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         id: `evt_${Date.now()}`,
         name: formEvent.name.trim(),
         year: Number(formEvent.year),
-        amount: Number(formEvent.amount),
+        amount: cleanNum(formEvent.amount),
         category: formEvent.category,
         owner: resolvedOwnerName,
         owner_id: resolvedOwnerId
@@ -913,6 +1025,19 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </button>
           </div>
         </header>
+
+        {/* Negative Operating Cashflow Alert */}
+        {totalAnnualIncome > 0 && totalAnnualExpenses > totalAnnualIncome && (
+          <div className="mb-6 p-4 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-3 text-rose-900 shadow-2xs">
+            <span className="material-symbols-outlined text-rose-600 text-xl mt-0.5">warning</span>
+            <div>
+              <h4 className="text-xs font-black uppercase tracking-wider text-rose-700 m-0">Negative Operating Cashflow Detected</h4>
+              <p className="text-xs font-semibold text-rose-800 mt-1 mb-0 leading-relaxed">
+                Annual expenses ({formatINR(totalAnnualExpenses, true)}/yr) exceed total earnings ({formatINR(totalAnnualIncome, true)}/yr). Your current savings rate is 0%. Please review income and expense frequencies.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* ─── TOP KPI GRID (4 Cards) ────────────────────────────────────────── */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
@@ -1089,13 +1214,13 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           </div>
 
           {/* Center Column: Wealth Journey Projected (6 cols - Dynamic Mathematical SVG) */}
-          <div className="col-span-1 lg:col-span-6 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col justify-between">
+          <div className="col-span-1 lg:col-span-6 bg-white p-6 rounded-xl shadow-xs border border-[#bfc9c2]/30 h-[400px] flex flex-col justify-between relative">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-1.5">
                 <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
                 <RetirementInfoTooltip
                   title="Multi-Bucket Wealth Journey Model"
-                  content="Exact year-by-year trajectory. Pre-retirement accumulates savings into asset buckets (Equity 12%, Debt 7%, Gold 8%, Real Estate 7%, Retirals 8%). Post-retirement subtracts inflated living expenses proportionally across all active buckets."
+                  content="Exact year-by-year trajectory. Pre-retirement accumulates savings into asset buckets (Equity 12%, Debt 7%, Gold 8%, Real Estate 7%, Retirals 8%). Post-retirement subtracts inflated living expenses proportionally across all active buckets. Hover over any point on the journey to inspect age details."
                   formula="Accumulation: Corpus × (1 + r) + Contribution - LifeEvents | Drawdown: Bucket[k] × (1 + r[k]) - NetExpense × (Bucket[k] / Total)"
                   position="bottom-left"
                 />
@@ -1110,7 +1235,12 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               </div>
             </div>
 
-            <div className="flex-1 relative w-full border-b border-l border-[#bfc9c2]/40 pl-2 pb-6 pt-4">
+            <div 
+              ref={svgContainerRef}
+              onMouseMove={handleSvgMouseMove}
+              onMouseLeave={handleSvgMouseLeave}
+              className="flex-1 relative w-full border-b border-l border-[#bfc9c2]/40 pl-2 pb-6 pt-4 cursor-crosshair group/chart"
+            >
               
               {/* Dynamic SVG Chart Area */}
               <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 500 200">
@@ -1131,36 +1261,176 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <path d={calculations.areaPath} fill="url(#area-gradient)"></path>
                 <path className="stroke-[#1b6b51] fill-none" d={calculations.linePath} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"></path>
 
-                {/* Dynamic Milestone Dots */}
-                {calculations.milestoneSvgDots.map((dot, idx) => (
-                  <g key={dot.age || idx} className="group cursor-pointer">
+                {/* Vertical Guideline & Active Indicator on Hover */}
+                {hoveredWealthPoint && (
+                  <g className="pointer-events-none">
+                    <line 
+                      x1={hoveredWealthPoint.x} 
+                      y1="10" 
+                      x2={hoveredWealthPoint.x} 
+                      y2="185" 
+                      stroke="#1b6b51" 
+                      strokeWidth="1.5" 
+                      strokeDasharray="3 3"
+                      strokeOpacity="0.6"
+                    />
                     <circle 
-                      className="fill-white stroke-[#1b6b51] hover:fill-[#1b6b51] transition-all" 
-                      cx={dot.x} 
-                      cy={dot.y} 
-                      r="5" 
+                      cx={hoveredWealthPoint.x} 
+                      cy={hoveredWealthPoint.y} 
+                      r="9" 
+                      className="fill-[#1b6b51]/20 stroke-[#1b6b51]/40" 
+                      strokeWidth="1.5"
+                    />
+                    <circle 
+                      cx={hoveredWealthPoint.x} 
+                      cy={hoveredWealthPoint.y} 
+                      r="5.5" 
+                      className="fill-[#1b6b51] stroke-white" 
                       strokeWidth="2.5"
                     />
-                    <text 
-                      className="text-[10px] font-extrabold fill-[#002d1f]" 
-                      textAnchor="middle" 
-                      x={dot.x} 
-                      y={Math.max(12, dot.y - 10)}
-                    >
-                      {formatINR(dot.corpus, true)}
-                    </text>
-                    {/* X-Axis Age Labels */}
-                    <text 
-                      className="text-[10px] font-bold fill-[#404944]" 
-                      textAnchor="middle" 
-                      x={dot.x} 
-                      y="196"
-                    >
-                      {dot.age}
-                    </text>
                   </g>
-                ))}
+                )}
+
+                {/* Dynamic Milestone Dots */}
+                {calculations.milestoneSvgDots.map((dot, idx) => {
+                  const isHovered = hoveredWealthPoint?.age === dot.age;
+                  return (
+                    <g 
+                      key={dot.age || idx} 
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredWealthPoint(dot)}
+                    >
+                      <circle 
+                        className={`transition-all duration-150 ${isHovered ? 'fill-[#1b6b51] stroke-white scale-125' : 'fill-white stroke-[#1b6b51] hover:fill-[#1b6b51]'}`} 
+                        cx={dot.x} 
+                        cy={dot.y} 
+                        r={isHovered ? 6.5 : 5} 
+                        strokeWidth="2.5"
+                      />
+                      <text 
+                        className={`text-[10px] transition-all duration-150 ${isHovered ? 'font-black fill-[#1b6b51]' : 'font-extrabold fill-[#002d1f]'}`} 
+                        textAnchor="middle" 
+                        x={dot.x} 
+                        y={Math.max(12, dot.y - 10)}
+                      >
+                        {formatINR(dot.corpus, true)}
+                      </text>
+                      {/* X-Axis Age Labels */}
+                      <text 
+                        className={`text-[10px] transition-all duration-150 ${isHovered ? 'font-black fill-[#1b6b51]' : 'font-bold fill-[#404944]'}`} 
+                        textAnchor="middle" 
+                        x={dot.x} 
+                        y="196"
+                      >
+                        {dot.age}
+                      </text>
+                    </g>
+                  );
+                })}
               </svg>
+
+              {/* Rich Floating Popover Card on Hover */}
+              {hoveredWealthPoint && hoverCursorPos && (
+                <div 
+                  className="absolute pointer-events-none z-30 transition-all duration-75 ease-out shadow-xl rounded-xl border border-slate-700/60 bg-[#0c1e17]/95 backdrop-blur-md text-white p-3.5 w-64 text-left"
+                  style={{
+                    left: `${Math.max(10, Math.min(hoverCursorPos.containerWidth - 266, hoverCursorPos.pixelX - 130))}px`,
+                    top: hoverCursorPos.pixelY > 150 ? `${Math.max(8, hoverCursorPos.pixelY - 150)}px` : `${Math.min(hoverCursorPos.containerHeight - 165, hoverCursorPos.pixelY + 15)}px`
+                  }}
+                >
+                  {/* Popover Header */}
+                  <div className="flex items-center justify-between border-b border-slate-700/50 pb-2 mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-white tracking-wide">
+                        Age {hoveredWealthPoint.age}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-medium">
+                        ({hoveredWealthPoint.year})
+                      </span>
+                    </div>
+                    <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                      hoveredWealthPoint.age === Number(safeAssumptions.retirementAge)
+                        ? 'bg-[#1b6b51] text-emerald-100 border border-emerald-400/30'
+                        : hoveredWealthPoint.phase === 'Accumulation'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                    }`}>
+                      {hoveredWealthPoint.age === Number(safeAssumptions.retirementAge) 
+                        ? 'Retirement Point' 
+                        : hoveredWealthPoint.phase === 'Accumulation' 
+                        ? 'Accumulation' 
+                        : 'Drawdown'}
+                    </span>
+                  </div>
+
+                  {/* Popover Body */}
+                  <div className="space-y-2 text-xs">
+                    {/* Projected Corpus */}
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400 text-[11px]">Projected Corpus:</span>
+                      <span className="font-extrabold text-emerald-400 text-xs">
+                        {formatINR(hoveredWealthPoint.corpus, true)}
+                      </span>
+                    </div>
+
+                    {/* Exact Full Value */}
+                    <div className="text-[10px] text-slate-400/90 text-right -mt-1 font-mono">
+                      ₹{Number(hoveredWealthPoint.corpus || 0).toLocaleString('en-IN')}
+                    </div>
+
+                    {/* Return Rate Applied */}
+                    {hoveredWealthPoint.rateApplied > 0 && (
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-400">Return Rate Applied:</span>
+                        <span className="font-semibold text-slate-200">
+                          {Math.round(hoveredWealthPoint.rateApplied * 1000) / 10}% / yr
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Savings or Expenses */}
+                    {hoveredWealthPoint.phase === 'Accumulation' ? (
+                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
+                        <span className="text-slate-400">Annual Savings Inflow:</span>
+                        <span className="font-semibold text-emerald-300">
+                          +{formatINR(hoveredWealthPoint.savingsInflow, true)}/yr
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
+                        <span className="text-slate-400">Living Expense Drawdown:</span>
+                        <span className="font-semibold text-amber-300">
+                          -{formatINR(hoveredWealthPoint.annualExpense, true)}/yr
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Monthly rate subtext */}
+                    <div className="text-[10px] text-slate-400 text-right -mt-1">
+                      {hoveredWealthPoint.phase === 'Accumulation'
+                        ? `(≈ +${formatINR(hoveredWealthPoint.monthlySavings)}/mo)`
+                        : `(≈ -${formatINR(hoveredWealthPoint.monthlyExpense)}/mo)`}
+                    </div>
+
+                    {/* Milestone Life Events (if any this year) */}
+                    {hoveredWealthPoint.lifeEventsCost > 0 && (
+                      <div className="mt-1.5 p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-200">
+                        <div className="font-bold flex items-center gap-1">
+                          <span>🎉</span> Life Milestone Outflow:
+                        </div>
+                        <div className="flex justify-between items-center mt-0.5">
+                          <span className="truncate max-w-[130px] text-slate-300">
+                            {hoveredWealthPoint.eventsNames?.join(', ') || 'Milestone'}
+                          </span>
+                          <span className="font-bold text-amber-300">
+                            -{formatINR(hoveredWealthPoint.lifeEventsCost, true)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Captions */}
               <div className="absolute -bottom-1 w-full text-center text-[10px] font-bold text-[#404944] uppercase tracking-wider">
@@ -1867,11 +2137,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
-                <input 
-                  type="number" 
+                <IndianNumberInput 
                   placeholder="Annual Amount (₹)"
                   value={formIncome.amount}
-                  onChange={e => setFormIncome({ ...formIncome, amount: e.target.value })}
+                  onChange={val => setFormIncome({ ...formIncome, amount: val })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
@@ -2097,11 +2366,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
-                <input 
-                  type="number" 
+                <IndianNumberInput 
                   placeholder="Monthly Amount (₹)"
                   value={formExpense.monthlyAmount}
-                  onChange={e => setFormExpense({ ...formExpense, monthlyAmount: e.target.value })}
+                  onChange={val => setFormExpense({ ...formExpense, monthlyAmount: val })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
@@ -2275,11 +2543,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />
-                <input 
-                  type="number" 
+                <IndianNumberInput 
                   placeholder="Amount (₹)"
                   value={formEvent.amount}
-                  onChange={e => setFormEvent({ ...formEvent, amount: e.target.value })}
+                  onChange={val => setFormEvent({ ...formEvent, amount: val })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
                   required
                 />

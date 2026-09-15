@@ -15,9 +15,10 @@ import {
   getFamilyIncome
 } from '../utils/financeEngines';
 import { calculateCoverageByOwner } from '../utils/insuranceEngine';
+import { buildLivePortfolioSnapshot } from '../utils/snapshotEngine';
 
 // Helper to parse snapshot data with exact Reports engine fidelity
-export const parseSnapshotRecord = (s, liveFallback = null) => {
+const parseSnapshotRecord = (s, liveFallback = null) => {
   if (!s) return null;
 
   let totals = s.totals;
@@ -224,6 +225,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
 
     const handleSync = () => reloadData();
     window.addEventListener('mycfo:snapshots-updated', handleSync);
+    window.addEventListener('mycfo:data-changed', handleSync);
     window.addEventListener('mycfo:assets-updated', handleSync);
     window.addEventListener('mycfo:insurance-updated', handleSync);
     window.addEventListener('mycfo:retirement-updated', handleSync);
@@ -231,6 +233,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
 
     return () => {
       window.removeEventListener('mycfo:snapshots-updated', handleSync);
+      window.removeEventListener('mycfo:data-changed', handleSync);
       window.removeEventListener('mycfo:assets-updated', handleSync);
       window.removeEventListener('mycfo:insurance-updated', handleSync);
       window.removeEventListener('mycfo:retirement-updated', handleSync);
@@ -393,54 +396,12 @@ export default function SnapshotsSection({ owners = [], showToast }) {
   const handleTakeSnapshot = async (e) => {
     e.preventDefault();
 
-    const snapshotId = genId();
-    const totals = {
-      netWorth: livePortfolio.netWorth,
-      totalAssets: livePortfolio.totalAssets,
-      totalLiabilities: livePortfolio.totalLiabilities,
-      totalSanctioned: livePortfolio.totalSanctioned,
-      totalMonthlyEMI: livePortfolio.totalMonthlyEMI,
-      savings: livePortfolio.savings,
-      fd: livePortfolio.fd,
-      stocks: livePortfolio.stocks,
-      mf: livePortfolio.mf,
-      retirals: livePortfolio.retirals,
-      bonds: livePortfolio.bonds,
-      commodities: livePortfolio.commodities,
-      pms: livePortfolio.pms,
-      property: livePortfolio.property,
-      insurance: livePortfolio.insurance,
-      totalSumAssured: livePortfolio.totalSumAssured,
-      totalAnnualPremium: livePortfolio.totalAnnualPremium,
-      loans: livePortfolio.totalLiabilities,
-      debtToAssetRatio: livePortfolio.debtToAssetRatio
-    };
-
-    const newSnapshot = {
-      id: snapshotId,
-      snapshotDate: form.snapshotDate || today(),
+    const newSnapshot = buildLivePortfolioSnapshot(DB.get.bind(DB), {
       notes: form.notes.trim() || 'Periodic Wealth Allocation Snapshot',
+      snapshotDate: form.snapshotDate || today(),
       ownerFilter: form.ownerFilter || 'ALL',
-      netWorth: livePortfolio.netWorth,
-      totalAssets: livePortfolio.totalAssets,
-      totalLiabilities: livePortfolio.totalLiabilities,
-      savings: livePortfolio.savings,
-      fd: livePortfolio.fd,
-      stocks: livePortfolio.stocks,
-      mf: livePortfolio.mf,
-      retirals: livePortfolio.retirals,
-      bonds: livePortfolio.bonds,
-      commodities: livePortfolio.commodities,
-      pms: livePortfolio.pms,
-      property: livePortfolio.property,
-      insurance: livePortfolio.insurance,
-      loans: livePortfolio.totalLiabilities,
-      totals,
-      byOwner: livePortfolio.byOwner,
-      by_owner_json: JSON.stringify(livePortfolio.byOwner),
-      totals_json: JSON.stringify(totals),
-      created_at: new Date().toISOString()
-    };
+      isAutomated: false
+    });
 
     // Sort chronologically by snapshotDate ascending
     const updated = [...snapshots, newSnapshot].sort((a, b) => 
@@ -448,7 +409,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
     );
 
     // Save to Database and LocalStorage
-    await DB.set('snapshots', updated);
+    await DB.set('snapshots', updated, { skipAutoSnapshot: true });
     setSnapshots(updated);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mycfo:snapshots-updated'));
@@ -622,9 +583,15 @@ export default function SnapshotsSection({ owners = [], showToast }) {
                               Latest
                             </span>
                           )}
-                          {snapshot.isAutomated && (
-                            <span className="px-2 py-0.5 bg-[#004532]/10 text-[#004532] rounded text-[10px] font-bold">
+                          {snapshot.isAutomated ? (
+                            <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200/60 rounded text-[10px] font-bold flex items-center gap-0.5">
+                              <span className="material-symbols-outlined text-[12px]">auto_awesome</span>
                               Auto
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-[#004532]/10 text-[#004532] rounded text-[10px] font-bold flex items-center gap-0.5">
+                              <span className="material-symbols-outlined text-[12px]">bookmark</span>
+                              Milestone
                             </span>
                           )}
                         </div>
