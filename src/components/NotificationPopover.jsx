@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DB } from '../utils/db';
+import { formatDateLocalized } from '../utils/localeConfig';
 
 function formatAuditDate(isoString) {
   if (!isoString) return 'Never updated';
@@ -19,7 +20,7 @@ function formatAuditDate(isoString) {
     if (isToday) return `Today, ${timeStr}`;
     if (isYesterday) return `Yesterday, ${timeStr}`;
     
-    return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, ${timeStr}`;
+    return `${formatDateLocalized(d, 'short')}, ${timeStr}`;
   } catch (e) {
     return 'Never updated';
   }

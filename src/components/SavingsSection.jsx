@@ -8,19 +8,10 @@ import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
+import { formatCurrencyLocalized, getCurrencySymbol, getDepositInsuranceInfo, currLabel, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
+
 const fmtCurr = (val, compact = false, decimals = 0) => {
-  const num = Number(val) || 0;
-  const absNum = Math.abs(num);
-  const prefix = num < 0 ? '-' : '';
-  if (compact) {
-    if (absNum >= 1e7) return `${prefix}₹${(absNum / 1e7).toFixed(2)} Cr`;
-    if (absNum >= 1e5) return `${prefix}₹${(absNum / 1e5).toFixed(2)} L`;
-    return `${prefix}₹${absNum.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
-  }
-  return `${prefix}₹${absNum.toLocaleString('en-IN', {
-    maximumFractionDigits: decimals,
-    minimumFractionDigits: decimals
-  })}`;
+  return formatCurrencyLocalized(val, compact, decimals > 0);
 };
 
 const getRate = (r) => {
@@ -30,7 +21,10 @@ const getRate = (r) => {
   return 0;
 };
 
-export default function SavingsSection({ owners = [], showToast }) {
+export default function SavingsSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
+  const depositInsurance = getDepositInsuranceInfo();
   const [data, setData] = useState(() => DB.get('savings') || []);
   const [pendingImport, setPendingImport] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -212,7 +206,7 @@ export default function SavingsSection({ owners = [], showToast }) {
     setData(finalData);
     setPendingImport(null);
     const totalBal = allocatedItems.reduce((sum, item) => sum + (Number(item.balance) || 0), 0);
-    if (showToast) showToast(`Allocated ${allocatedItems.length} Savings accounts (₹${Math.round(totalBal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Savings accounts (${fmtCurr(Math.round(totalBal))}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export Excel
@@ -227,7 +221,7 @@ export default function SavingsSection({ owners = [], showToast }) {
       'Branch',
       'Account Owner',
       'Nominee',
-      'Current Balance (₹)',
+      `Current Balance (${currencySymbol})`,
       'Interest Rate (%)'
     ];
 
@@ -263,7 +257,7 @@ export default function SavingsSection({ owners = [], showToast }) {
       filename: `MyCFO_Savings_Accounts_${new Date().toISOString().split('T')[0]}.xlsx`,
       sheetName: 'Savings Accounts',
       title: 'MyCFO — Liquid Savings & Bank Accounts Report',
-      subtitle: `Summary: ${data.length} Accounts | Total Balance: ₹${totalBal.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${new Date().toISOString().split('T')[0]}`,
+      subtitle: `Summary: ${data.length} Accounts | Total Balance: ${fmtCurr(totalBal)} | Generated on ${formatDateLocalized(new Date(), 'short')}`,
       headers,
       rows,
       summaryRow,
@@ -305,12 +299,12 @@ export default function SavingsSection({ owners = [], showToast }) {
 
     const topBankPct = totalBalance > 0 ? ((topBankVal / totalBalance) * 100).toFixed(1) : "0.0";
 
-    // 5. DICGC Coverage Computation (₹5,00,000 Insurance limit per bank per depositor)
+    // 5. Deposit Insurance Coverage Computation (FDIC in US vs DICGC in India)
     let insuredBalanceTotal = 0;
     let uninsuredBalanceTotal = 0;
     Object.values(bankTotals).forEach(val => {
-      insuredBalanceTotal += Math.min(500000, val);
-      if (val > 500000) uninsuredBalanceTotal += (val - 500000);
+      insuredBalanceTotal += Math.min(depositInsurance.limit, val);
+      if (val > depositInsurance.limit) uninsuredBalanceTotal += (val - depositInsurance.limit);
     });
 
     const dicgcCoveragePct = totalBalance > 0 ? ((insuredBalanceTotal / totalBalance) * 100).toFixed(1) : "100.0";
@@ -388,6 +382,22 @@ export default function SavingsSection({ owners = [], showToast }) {
   return (
     <div className="w-full text-[#191c1a] antialiased">
       <div className="w-full py-2">
+
+        {/* Breadcrumb Navigation: Assets > Savings */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">Savings</span>
+        </nav>
 
         {/* Header Section */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -551,7 +561,7 @@ export default function SavingsSection({ owners = [], showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">shield</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>DICGC Protection &amp; Bank Concentration:</strong> Peak bank exposure is <strong>{summaryMetrics.topBankPct}% in {summaryMetrics.topBank || 'Primary Bank'}</strong> ({fmtCurr(summaryMetrics.topBankVal, true)}). {summaryMetrics.dicgcCoveragePct}% of total deposits ({fmtCurr(summaryMetrics.insuredBalanceTotal, true)}) are fully covered under the DICGC ₹5,00,000 statutory limit per bank.
+                <strong>{depositInsurance.name} Protection &amp; Bank Concentration:</strong> Peak bank exposure is <strong>{summaryMetrics.topBankPct}% in {summaryMetrics.topBank || 'Primary Bank'}</strong> ({fmtCurr(summaryMetrics.topBankVal, true)}). {summaryMetrics.dicgcCoveragePct}% of total deposits ({fmtCurr(summaryMetrics.insuredBalanceTotal, true)}) are fully covered under the {depositInsurance.name} {depositInsurance.formattedLimit} statutory limit per bank.
               </p>
             </li>
           </ul>
@@ -862,9 +872,9 @@ export default function SavingsSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Balance (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Balance ({currencySymbol}) *</label>
                   <IndianNumberInput
-                    placeholder="e.g. 2,50,000"
+                    placeholder={isUS ? "e.g. 25,000" : "e.g. 2,50,000"}
                     value={form.balance}
                     onChange={val => handleInputChange('balance', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"

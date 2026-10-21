@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DB } from '../utils/db';
 import { fvCompoundPeriodic } from '../utils/financeEngines';
+import { formatCurrencyLocalized, getCurrencySymbol, getRegionLocale } from '../utils/localeConfig';
 
 const TAX_RATE = 0.3;
 const MODE_LABELS = ['FD', 'CAGR', 'SIP', 'PF/PPF', 'Retirement', 'FI', 'Net Worth', 'Passive Income'];
@@ -10,20 +11,11 @@ const COMPOUNDING_PERIODS = {
   yearly: 1,
 };
 
-const formatMoney = (value) => `₹${(Number(value) || 0).toLocaleString('en-IN', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})}`;
+const formatMoney = (value) => formatCurrencyLocalized(value, false, true);
 
-const formatCompactMoney = (value) => {
-  const numberValue = Number(value) || 0;
-  const absoluteValue = Math.abs(numberValue);
-  if (absoluteValue >= 1e7) return `₹${(numberValue / 1e7).toFixed(2)} Cr`;
-  if (absoluteValue >= 1e5) return `₹${(numberValue / 1e5).toFixed(2)} L`;
-  return `₹${numberValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const formatCompactMoney = (value) => formatCurrencyLocalized(value, true, false);
 
-const formatNumber = (value) => (Number(value) || 0).toLocaleString('en-IN');
+const formatNumber = (value) => (Number(value) || 0).toLocaleString(getRegionLocale());
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -1190,8 +1182,8 @@ export default function InterestCalculator() {
                   <tr key={row.label || row.year || index} style={{ borderBottom: '1px solid rgba(190,201,194,0.3)', background: isFinal ? 'rgba(6,95,70,0.04)' : '#ffffff' }}>
                     <td style={{ padding: '14px 24px', fontSize: 14, color: '#181c1a' }}>{row.label || `Year ${row.year}`}</td>
                     <td style={{ padding: '14px 24px', fontSize: 14, color: '#181c1a' }}>{formatMoney(startValue)}</td>
-                    <td style={{ padding: '14px 24px', fontSize: 14, color: '#065f46' }}>{gainValue >= 0 ? `+${formatMoney(gainValue).slice(1)}` : formatMoney(gainValue)}</td>
-                    <td style={{ padding: '14px 24px', fontSize: 14, color: '#ba1a1a' }}>{taxValue ? `-${formatMoney(taxValue).slice(1)}` : '₹0.00'}</td>
+                    <td style={{ padding: '14px 24px', fontSize: 14, color: '#065f46' }}>{gainValue >= 0 ? `+${formatMoney(gainValue)}` : formatMoney(gainValue)}</td>
+                    <td style={{ padding: '14px 24px', fontSize: 14, color: '#ba1a1a' }}>{taxValue ? `-${formatMoney(Math.abs(taxValue))}` : `${getCurrencySymbol()}0.00`}</td>
                     <td style={{ padding: '14px 24px', fontSize: 14, color: isFinal ? '#065f46' : '#181c1a', fontWeight: 700 }}>{formatMoney(endValue)}</td>
                   </tr>
                 );

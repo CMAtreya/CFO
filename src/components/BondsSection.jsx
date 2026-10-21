@@ -8,27 +8,16 @@ import { validateImportFile, downloadImportTemplate, extractSheetRows, getImport
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
 
-// Format currency using Indian number system (e.g. ₹28,45,000 or ₹3,450.00)
+// Regional currency formatting
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
-  const num = Number(value) || 0;
-  const formatted = num.toLocaleString('en-IN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  return showSymbol ? `\u20B9${formatted}` : formatted;
+  return formatCurrencyLocalized(value, false, decimals > 0);
 };
 
-// Compact Indian format (e.g. ₹1.50L or ₹2.40Cr)
+// Compact format
 const formatIndianCurrencyCompact = (value) => {
-  const num = Number(value) || 0;
-  if (Math.abs(num) >= 1e7) {
-    return `\u20B9${(num / 1e7).toFixed(2)}Cr`;
-  }
-  if (Math.abs(num) >= 1e5) {
-    return `\u20B9${(num / 1e5).toFixed(2)}L`;
-  }
-  return `\u20B9${num.toLocaleString('en-IN')}`;
+  return formatCurrencyLocalized(value, true);
 };
 
 const daysUntil = (dStr) => {
@@ -52,7 +41,9 @@ const getOwnerBadgeStyle = (ownerNameStr) => {
   return "bg-[#ffe080] text-[#231b00]"; // default Self / Spouse
 };
 
-export default function BondsSection({ owners, showToast }) {
+export default function BondsSection({ owners, showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [data, setData] = useState([]);
   const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
@@ -412,8 +403,8 @@ export default function BondsSection({ owners, showToast }) {
       "Category",
       "Owner",
       "Quantity",
-      "Face Value (₹)",
-      "Purchase / Invested Cost (₹)",
+      `Face Value (${currencySymbol})`,
+      `Purchase / Invested Cost (${currencySymbol})`,
       "Coupon Rate (%)",
       "Maturity Date",
       "Credit Rating",
@@ -466,7 +457,7 @@ export default function BondsSection({ owners, showToast }) {
       filename: `MyCFO_Bonds_Debentures_${today()}.xlsx`,
       sheetName: "Bonds & Debentures",
       title: "MyCFO — Fixed Income Bonds & Debentures Report",
-      subtitle: `Summary: ${data.length} Bonds | Invested Cost: ₹${totalCost.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${data.length} Bonds | Invested Cost: ${currencySymbol}${totalCost.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -605,7 +596,7 @@ export default function BondsSection({ owners, showToast }) {
     setData(finalData);
     setPendingImport(null);
     const totalMkt = allocatedItems.reduce((sum, item) => sum + (Number(item.valueAtMarket) || Number(item.valueAtCost) || 0), 0);
-    showToast(`Allocated ${allocatedItems.length} Bonds (₹${Math.round(totalMkt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
+    showToast(`Allocated ${allocatedItems.length} Bonds (${formatCurrencyLocalized(Math.round(totalMkt))}) to ${targetOwnerName}!`, "success");
   };
 
   const openAddDrawer = () => {
@@ -735,6 +726,22 @@ export default function BondsSection({ owners, showToast }) {
         }
       `}</style>
       <div className="w-full py-2">
+        {/* Breadcrumb Navigation: Assets > Bonds */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">Bonds</span>
+        </nav>
+
         {/* Hero Header */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -1260,7 +1267,7 @@ export default function BondsSection({ owners, showToast }) {
                         </div>
                         <div className="flex flex-col">
                           <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Maturity Date</span>
-                          <span>{bond.maturityDate ? new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Perpetual'}</span>
+                          <span>{bond.maturityDate ? formatDateLocalized(bond.maturityDate, 'short') : 'Perpetual'}</span>
                         </div>
                         <div className="flex flex-col text-right">
                           <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Market Value</span>
@@ -1337,7 +1344,7 @@ export default function BondsSection({ owners, showToast }) {
                         <td className="px-6 py-4 text-right font-mono font-bold text-[#191c1a]">{formatIndianCurrency(bond.valueAtCost)}</td>
                         <td className="px-6 py-4 text-right font-mono font-semibold text-[#191c1a]">{Number(bond.yield).toFixed(2)}%</td>
                         <td className="px-6 py-4 text-right font-mono font-semibold text-[#191c1a]">
-                          {bond.maturityDate ? new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Perpetual'}
+                          {bond.maturityDate ? formatDateLocalized(bond.maturityDate, 'short') : 'Perpetual'}
                         </td>
                         <td className="px-6 py-4 text-right font-mono font-bold">
                           <span className={gainVal >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'}>
@@ -1429,7 +1436,7 @@ export default function BondsSection({ owners, showToast }) {
                       <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 mb-3 flex items-start gap-2 text-xs text-red-800 font-bold">
                         <span className="material-symbols-outlined text-red-600 text-base mt-0.5">report_problem</span>
                         <div>
-                          <span>Bond Matured: Matured on {new Date(bond.maturityDate).toLocaleDateString('en-IN')}. Collect principal or execute reinvestment.</span>
+                          <span>Bond Matured: Matured on {formatDateLocalized(bond.maturityDate)}. Collect principal or execute reinvestment.</span>
                         </div>
                       </div>
                     )}
@@ -1438,7 +1445,7 @@ export default function BondsSection({ owners, showToast }) {
                       <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 mb-3 flex items-start gap-2 text-xs text-amber-800 font-bold">
                         <span className="material-symbols-outlined text-amber-600 text-base mt-0.5">alarm</span>
                         <div>
-                          <span>Maturing Soon: Reaches maturity in {daysLeft} days on {new Date(bond.maturityDate).toLocaleDateString('en-IN')}.</span>
+                          <span>Maturing Soon: Reaches maturity in {daysLeft} days on {formatDateLocalized(bond.maturityDate)}.</span>
                         </div>
                       </div>
                     )}
@@ -1458,7 +1465,7 @@ export default function BondsSection({ owners, showToast }) {
                       </div>
                       <div>
                         <p className="text-[9px] text-[#404944] uppercase font-bold mb-0.5">Maturity Date</p>
-                        <p>{bond.maturityDate ? new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Perpetual'}</p>
+                        <p>{bond.maturityDate ? formatDateLocalized(bond.maturityDate, 'short') : 'Perpetual'}</p>
                       </div>
                     </div>
                   </div>
@@ -1482,7 +1489,7 @@ export default function BondsSection({ owners, showToast }) {
                   <div key={bond.id} className="flex gap-3 border-l-2 border-[#004532] pl-3 py-1">
                     <div>
                       <p className="text-xs font-bold text-[#191c1a]">{bond.securityName}</p>
-                      <p className="text-[10px] text-[#404944]">{new Date(bond.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                      <p className="text-[10px] text-[#404944]">{formatDateLocalized(bond.maturityDate, 'short')}</p>
                     </div>
                     <div className="ml-auto text-right font-semibold text-xs text-[#004532]">
                       {formatIndianCurrencyCompact(bond.valueAtMarket || bond.valueAtCost)}
@@ -1609,7 +1616,7 @@ export default function BondsSection({ owners, showToast }) {
                 {/* Face Value & Coupon & Yield */}
                 <div className="grid grid-cols-3 gap-4">
                   <div className="flex flex-col gap-1.5 col-span-1">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Face Value *</label>
+                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Face Value ({currencySymbol}) *</label>
                     <IndianNumberInput
                       value={form.valueAtCost}
                       onChange={val => setForm({ ...form, valueAtCost: val, valueAtMarket: form.valueAtMarket || val })}
@@ -1648,7 +1655,7 @@ export default function BondsSection({ owners, showToast }) {
                 {/* Market Value & Maturity Date */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Current Market Value</label>
+                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Current Market Value ({currencySymbol})</label>
                     <IndianNumberInput
                       value={form.valueAtMarket}
                       onChange={val => setForm({ ...form, valueAtMarket: val })}

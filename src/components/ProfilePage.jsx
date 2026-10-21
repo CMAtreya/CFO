@@ -7,6 +7,9 @@ import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
 import SettingsSection from './SettingsSection';
 import { getFamilyAvatar, generateInitialsAvatarSvg, restoreAllFamilyMembers } from '../utils/avatarHelper';
 import { saveOwnerSafely, deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
+import { calculateAgeFromDob, getOwnerAge, getChildProfileByAge } from '../utils/financeEngines';
+import { fmtDate } from '../utils/formatters';
+import { getRegionVariant } from '../utils/localeConfig';
 
 const RELATIONSHIPS = [
   'Self',
@@ -202,6 +205,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
   const [memberForm, setMemberForm] = useState({
     name: '',
     relationship: 'Self',
+    dob: '',
     age: 35,
     aadhaar: '',
     ckyc: '',
@@ -407,6 +411,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     setMemberForm({
       name: '',
       relationship: owners.length === 0 ? 'Self' : 'Spouse',
+      dob: '',
       age: 35,
       occupation: 'Executive / Salaried',
       riskProfile: 'Moderate',
@@ -421,19 +426,85 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
 
   const openEditModal = (owner) => {
     setEditingOwner(owner);
+    const initialAge = owner.dob ? calculateAgeFromDob(owner.dob, owner.age ?? 35) : (owner.age !== undefined && owner.age !== null ? owner.age : 35);
+    const isChild = (owner.relationship || '') === 'Child';
+    const autoChild = isChild ? getChildProfileByAge(initialAge) : null;
+
     setMemberForm({
       name: owner.name || '',
       relationship: owner.relationship || 'Self',
-      age: owner.age !== undefined && owner.age !== null ? owner.age : 35,
-      occupation: owner.occupation || 'Executive / Salaried',
-      riskProfile: owner.riskProfile || 'Moderate',
-      taxRegime: owner.taxRegime || 'New Regime (Sec 115BAC)',
+      dob: owner.dob || '',
+      age: initialAge,
+      occupation: owner.occupation || autoChild?.occupation || 'Executive / Salaried',
+      riskProfile: owner.riskProfile || autoChild?.riskProfile || 'Moderate',
+      taxRegime: owner.taxRegime || autoChild?.taxRegime || 'New Regime (Sec 115BAC)',
       nomineeName: owner.nomineeName || '',
       notes: owner.notes || '',
       photo: owner.photo || owner.avatar || '',
       is_primary: owner.is_primary ? 1 : 0
     });
     setShowMemberModal(true);
+  };
+
+  // Indian Child Auto-Profile Event Handlers
+  const handleRelationshipChange = (newRel) => {
+    if (newRel === 'Child') {
+      const currentAge = memberForm.dob 
+        ? calculateAgeFromDob(memberForm.dob, memberForm.age) 
+        : (memberForm.age === 35 || !memberForm.age ? 10 : Number(memberForm.age));
+      const childProfile = getChildProfileByAge(currentAge);
+      setMemberForm(prev => ({
+        ...prev,
+        relationship: 'Child',
+        age: currentAge,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setMemberForm(prev => ({
+        ...prev,
+        relationship: newRel,
+        ...(prev.relationship === 'Child' ? {
+          occupation: 'Executive / Salaried',
+          riskProfile: 'Moderate',
+          taxRegime: 'New Regime (Sec 115BAC)'
+        } : {})
+      }));
+    }
+  };
+
+  const handleDobChange = (dobVal) => {
+    const calculated = dobVal ? calculateAgeFromDob(dobVal, memberForm.age) : memberForm.age;
+    if (memberForm.relationship === 'Child') {
+      const childProfile = getChildProfileByAge(calculated);
+      setMemberForm(prev => ({
+        ...prev,
+        dob: dobVal,
+        age: calculated,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setMemberForm(prev => ({ ...prev, dob: dobVal, age: calculated }));
+    }
+  };
+
+  const handleAgeChange = (ageVal) => {
+    const numAge = Number(ageVal) >= 0 ? Number(ageVal) : 0;
+    if (memberForm.relationship === 'Child') {
+      const childProfile = getChildProfileByAge(numAge);
+      setMemberForm(prev => ({
+        ...prev,
+        age: ageVal,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setMemberForm(prev => ({ ...prev, age: ageVal }));
+    }
   };
 
   const handleSaveMember = async (e) => {
@@ -445,12 +516,16 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
 
     try {
       const photoVal = memberForm.photo || (editingOwner ? (editingOwner.photo || editingOwner.avatar) : '');
+      const calculatedAge = memberForm.dob 
+        ? calculateAgeFromDob(memberForm.dob, memberForm.age) 
+        : (Number(memberForm.age) || 35);
 
       const memberToSave = {
         id: editingOwner ? editingOwner.id : undefined,
         name: memberForm.name.trim(),
         relationship: memberForm.relationship,
-        age: Number(memberForm.age) || 35,
+        dob: (memberForm.dob || '').trim(),
+        age: calculatedAge,
         occupation: memberForm.occupation,
         riskProfile: memberForm.riskProfile,
         taxRegime: memberForm.taxRegime,
@@ -510,8 +585,8 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     const updated = {
       officeName: officeForm.officeName.trim() || `${currentU} Family Office`,
       entityType: officeForm.entityType || 'Joint Family Office',
-      baseCurrency: officeForm.baseCurrency || 'INR (₹)',
-      taxJurisdiction: officeForm.taxJurisdiction || 'India (Resident)',
+      baseCurrency: 'INR (₹)',
+      taxJurisdiction: 'India (Resident)',
       tier: officeForm.tier || 'Private Wealth Tier'
     };
     DB.set('family_office_profile', [updated]);
@@ -1126,7 +1201,9 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                             </div>
                             <div className="flex items-center gap-2 mt-0.5">
                               <span className="text-[10px] font-bold text-[#404944]">{owner.relationship || 'Self'}</span>
-                              <span className="text-[10px] font-semibold text-[#1b6b51]">Age: {owner.age || 35}</span>
+                              <span className="text-[10px] font-semibold text-[#1b6b51]">
+                                Age: {getOwnerAge(owner)}{owner.dob ? ` (${fmtDate(owner.dob)})` : ''}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -1281,7 +1358,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                               </span>
                               <span className="px-2 py-0.5 bg-[#e1f0da] text-[#1b6b51] rounded text-[10px] font-bold flex items-center gap-1">
                                 <span className="material-symbols-outlined text-[12px]">cake</span>
-                                {owner.age || 35} Yrs
+                                {getOwnerAge(owner)} Yrs{owner.dob ? ` • DOB: ${fmtDate(owner.dob)}` : ''}
                               </span>
                               <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${lifeStage.color}`}>
                                 {lifeStage.label}
@@ -1789,12 +1866,12 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#404944] mb-1">Relationship / Entity *</label>
                   <select
                     value={memberForm.relationship}
-                    onChange={(e) => setMemberForm({ ...memberForm, relationship: e.target.value })}
+                    onChange={(e) => handleRelationshipChange(e.target.value)}
                     className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f] bg-white"
                   >
                     {RELATIONSHIPS.map((r) => (
@@ -1804,22 +1881,77 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 </div>
 
                 <div>
+                  <label className="block text-xs font-bold text-[#404944] mb-1">Date of Birth (DOB)</label>
+                  <input
+                    type="date"
+                    value={memberForm.dob || ''}
+                    onChange={(e) => handleDobChange(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f] bg-white"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs font-bold text-[#404944] mb-1">Age (Years) *</label>
                   <input
                     type="number"
                     required
-                    min="1"
+                    min="0"
                     max="120"
                     value={memberForm.age}
-                    onChange={(e) => setMemberForm({ ...memberForm, age: Number(e.target.value) || 35 })}
+                    onChange={(e) => handleAgeChange(e.target.value)}
                     className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f]"
                   />
                 </div>
               </div>
 
+              {/* Indian Child Legal & Financial Auto-Profile Card */}
+              {memberForm.relationship === 'Child' && (() => {
+                const childAge = memberForm.dob ? calculateAgeFromDob(memberForm.dob, memberForm.age) : (Number(memberForm.age) || 0);
+                const profile = getChildProfileByAge(childAge);
+                return (
+                  <div className="p-3.5 bg-gradient-to-r from-emerald-50 to-[#f0fbf6] border border-emerald-300/80 rounded-2xl space-y-2 shadow-2xs animate-in fade-in duration-200">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#004532]">
+                        <span className="text-base">🇮🇳</span>
+                        <span>Auto-Configured for India (Age: {profile.age} yrs)</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
+                        {profile.roleDescription}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-[#2d493a] leading-relaxed m-0 font-medium">
+                      {profile.legalNote}
+                    </p>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="bg-white/90 p-2 rounded-xl border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Occupation / Role</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.roleDescription}</span>
+                      </div>
+                      <div className="bg-white/90 p-2 rounded-xl border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Risk Appetite</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.riskProfile}</span>
+                      </div>
+                      <div className="bg-white/90 p-2 rounded-xl border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Tax Filing Regime</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.taxRegime}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">Occupation / Role</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#404944]">Occupation / Role</label>
+                    {memberForm.relationship === 'Child' && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                        Auto (Child)
+                      </span>
+                    )}
+                  </div>
                   <select
                     value={memberForm.occupation}
                     onChange={(e) => setMemberForm({ ...memberForm, occupation: e.target.value })}
@@ -1832,7 +1964,14 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">Risk Appetite</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#404944]">Risk Appetite</label>
+                    {memberForm.relationship === 'Child' && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                        Auto (Child)
+                      </span>
+                    )}
+                  </div>
                   <select
                     value={memberForm.riskProfile}
                     onChange={(e) => setMemberForm({ ...memberForm, riskProfile: e.target.value })}
@@ -1858,12 +1997,20 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#404944] mb-1">Tax Filing Regime</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#404944]">Tax Filing Regime</label>
+                    {memberForm.relationship === 'Child' && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                        Auto (Child)
+                      </span>
+                    )}
+                  </div>
                   <select
                     value={memberForm.taxRegime}
                     onChange={(e) => setMemberForm({ ...memberForm, taxRegime: e.target.value })}
                     className="w-full px-3.5 py-2 text-xs font-semibold border border-[#bec9c2] rounded-xl outline-none focus:border-[#002d1f] bg-white"
                   >
+                    <option value="Clubbed with Parent (Sec 64(1A))">Clubbed with Parent (Sec 64(1A))</option>
                     <option value="New Regime (Sec 115BAC)">New Regime (Sec 115BAC)</option>
                     <option value="Old Tax Regime">Old Tax Regime</option>
                   </select>

@@ -1,0 +1,245 @@
+/**
+ * MyCFO V10.0 Base Styles & Typography Hierarchy
+ */
+
+@import '@fontsource-variable/outfit';
+@import '@fontsource-variable/jetbrains-mono';
+@import './tokens.css';
+@import './glass.css';
+
+/* Universal Reset */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  background-color: var(--color-canvas-base);
+  color: var(--color-ink-primary);
+  font-family: var(--font-family-display);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Lenis Recommended Root Attributes */
+html.lenis, html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+.lenis.lenis-scrolling iframe {
+  pointer-events: none;
+}
+
+body {
+  min-height: 100vh;
+  background: #FAFCFA;
+  background-image: radial-gradient(at 50% 0%, #FFFFFF 0%, #F5F9F6 50%, #EDF4F0 100%);
+  background-attachment: fixed;
+  overflow-x: hidden;
+  position: relative;
+  line-height: var(--line-height-body);
+}
+
+/* Accessible Focus States */
+:focus-visible {
+  outline: 2px solid var(--color-brand-mint);
+  outline-offset: 3px;
+  border-radius: var(--radius-xs);
+}
+
+/* Typography Hierarchy */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-family-display);
+  font-weight: 700;
+  color: var(--color-ink-primary);
+  line-height: var(--line-height-heading);
+}
+
+.display-hero {
+  font-size: var(--font-size-display-hero);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--letter-spacing-display);
+  font-weight: 800;
+  color: var(--color-ink-primary);
+}
+
+.display-section {
+  font-size: var(--font-size-display-section);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--letter-spacing-display);
+  font-weight: 750;
+  color: var(--color-ink-primary);
+}
+
+.text-gradient-emerald {
+  background: linear-gradient(135deg, #004532 20%, #00674E 65%, #10B981 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.text-muted {
+  color: var(--color-ink-muted);
+}
+
+.text-mono {
+  font-family: var(--font-family-mono);
+  letter-spacing: var(--letter-spacing-mono);
+}
+
+.text-mono-xs {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-mono-xs);
+  letter-spacing: var(--letter-spacing-mono);
+  color: var(--color-ink-muted);
+}
+
+/* Real DOM Layout - Content First & Fully Interactive */
+.story-scroll-container {
+  position: relative;
+  width: 100%;
+  z-index: var(--z-content);
+  pointer-events: auto;
+}
+
+.story-section {
+  position: relative;
+  min-height: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4.5rem var(--space-xl);
+  max-width: 1240px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.interactive-content {
+  pointer-events: auto;
+}
+
+/* SVG Flight Lines Layer */
+.flight-lines-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: var(--z-flight-lines);
+  overflow: visible;
+}
+
+/* Accessibility: prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .webgl-canvas-container {
+    opacity: 0.45;
+  }
+}
+
+/* ==========================================================================
+   MOBILE RESPONSIVE NAVIGATION & BUTTONS (< 900px and < 640px)
+   ========================================================================== */
+@media (max-width: 900px) {
+  .desktop-nav {
+    display: none !important;
+  }
+  .desktop-only-badge {
+    display: none !important;
+  }
+  .desktop-only-action {
+    display: none !important;
+  }
+  .mobile-nav-toggle-btn {
+    display: inline-flex !important;
+  }
+}
+
+/* Hide Floating Right Rail on Tablets and Mobile so it never covers content */
+@media (max-width: 1024px) {
+  .desktop-chapter-rail {
+    display: none !important;
+  }
+}
+
+/* Mobile Handheld Viewports (< 768px) */
+@media (max-width: 768px) {
+  button, a, input, select {
+    touch-action: manipulation;
+  }
+
+  .story-section {
+    padding: 3rem 1.25rem !important;
+  }
+
+  .display-hero {
+    font-size: 2.25rem !important;
+    line-height: 1.15 !important;
+    word-break: break-word !important;
+  }
+
+  .display-section {
+    font-size: 1.75rem !important;
+    line-height: 1.2 !important;
+  }
+
+  /* Touch-Optimized Primary & Secondary Action Buttons */
+  .cta-gradient-button,
+  .cta-secondary-button {
+    min-height: 44px !important;
+    padding: 0.75rem 1.4rem !important;
+    font-size: 0.92rem !important;
+    letter-spacing: -0.01em !important;
+  }
+
+  /* Full-width button stacking on narrow phones */
+  .hero-cta-group {
+    flex-direction: column !important;
+    width: 100% !important;
+  }
+
+  .hero-cta-group a,
+  .hero-cta-group button {
+    width: 100% !important;
+    justify-content: center !important;
+    text-align: center !important;
+  }
+
+  /* 2x2 Responsive Platform Selector Grid on Phones */
+  .platform-selector-group {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.5rem !important;
+    width: 100% !important;
+  }
+
+  .platform-selector-group button {
+    justify-content: center !important;
+    min-height: 42px !important;
+    width: 100% !important;
+  }
+}
+

@@ -5,7 +5,7 @@ import mycfoLogo from '../assets/ChatGPT Image May 13, 2026, 10_06_31 AM.png';
 import { theme, secretQuestions } from '../utils/constants';
 import { hashPassword, verifyPassword } from '../utils/formatters';
 import { DB } from '../utils/db';
-import { authenticateAndRestoreWithGoogle, restoreDatabaseFromGoogleDrive, setAutoSyncEnabled } from '../utils/googleDriveSync';
+import { authenticateAndRestoreWithGoogle, restoreDatabaseFromGoogleDrive } from '../utils/googleDriveSync';
 import MigrationRestoreModal from './MigrationRestoreModal';
 import ChooseBackupModal from './ChooseBackupModal';
 

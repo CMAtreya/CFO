@@ -1,22 +1,193 @@
 // Finance engines: compound interest, FD maturity, SIP, CAGR helpers, Net Worth, Allocation, and Retirement simulations
 // All rates are in percentage (e.g., 7.5 for 7.5%) or decimal as specified
 
+import { formatCurrencyLocalized, getRegionVariant } from './localeConfig';
+
 export function formatINR(amount, compact = false) {
-  const n = Math.round(Number(amount) || 0); // rupees should never show fractional paise in summary UI
+  const n = Number(amount) || 0;
   const absNum = Math.abs(n);
   const prefix = n < 0 ? '-' : '';
+  const isUS = getRegionVariant() === 'US';
+  const sym = isUS ? '$' : '₹';
+
   if (compact) {
-    if (absNum >= 1e7) {
-      const cr = absNum / 1e7;
-      return `${prefix}₹${cr % 1 === 0 ? cr.toFixed(0) : cr.toFixed(cr >= 10 ? 1 : 2)} Cr`;
+    if (isUS) {
+      if (absNum >= 1e9) {
+        const b = absNum / 1e9;
+        const formatted = b % 1 === 0 ? b.toString() : b.toFixed(2);
+        return `${prefix}${sym}${formatted} B`;
+      }
+      if (absNum >= 1e6) {
+        const m = absNum / 1e6;
+        const formatted = m % 1 === 0 ? m.toString() : m.toFixed(2);
+        return `${prefix}${sym}${formatted} M`;
+      }
+      if (absNum >= 1e3) {
+        const k = absNum / 1e3;
+        const formatted = k % 1 === 0 ? k.toString() : parseFloat(k.toFixed(1)).toString();
+        return `${prefix}${sym}${formatted} K`;
+      }
+      return `${prefix}${sym}${Math.round(absNum).toLocaleString('en-US')}`;
+    } else {
+      if (absNum >= 1e7) {
+        const cr = absNum / 1e7;
+        const formatted = cr % 1 === 0 ? cr.toString() : cr.toFixed(2);
+        return `${prefix}${sym}${formatted} Cr`;
+      }
+      if (absNum >= 1e5) {
+        const l = absNum / 1e5;
+        const formatted = parseFloat(l.toFixed(2)).toString();
+        return `${prefix}${sym}${formatted} L`;
+      }
+      return `${prefix}${sym}${Math.round(absNum).toLocaleString('en-IN')}`;
     }
-    if (absNum >= 1e5) {
-      const l = absNum / 1e5;
-      return `${prefix}₹${l % 1 === 0 ? l.toFixed(0) : l.toFixed(l >= 10 ? 1 : 2)} L`;
-    }
-    return `${prefix}₹${absNum.toLocaleString('en-IN')}`;
   }
-  return `${prefix}₹${absNum.toLocaleString('en-IN')}`;
+
+  const locale = isUS ? 'en-US' : 'en-IN';
+  return `${prefix}${sym}${Math.round(absNum).toLocaleString(locale)}`;
+}
+
+export function calculateAgeFromDob(dob, fallbackAge = 35) {
+  if (!dob) return Number(fallbackAge) || 35;
+  let birthDate = null;
+  if (typeof dob === 'string') {
+    const parts = dob.trim().split(/[-/]/);
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        // YYYY-MM-DD
+        birthDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      } else if (parts[2].length === 4) {
+        // DD-MM-YYYY or MM-DD-YYYY
+        birthDate = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+      }
+    }
+  }
+  if (!birthDate || isNaN(birthDate.getTime())) {
+    birthDate = new Date(dob);
+  }
+  if (isNaN(birthDate.getTime())) return Number(fallbackAge) || 35;
+
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const m = today.getMonth() - birthDate.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+    age--;
+  }
+  return Math.max(0, age);
+}
+
+export function getOwnerAge(owner, fallback = 35) {
+  if (!owner) return Number(fallback) || 35;
+  const rawDob = owner.dob || owner.date_of_birth || owner.birthDate;
+  if (rawDob) {
+    return calculateAgeFromDob(rawDob, owner.age ?? fallback);
+  }
+  return Number(owner.age) || Number(fallback) || 35;
+}
+
+/**
+ * Automatically determine occupation/role, risk appetite, and Indian tax filing regime
+ * for a child based on their age in accordance with the Indian Income Tax Act (Sec 64(1A) clubbing)
+ * and long/medium-term financial horizon standards.
+ * 
+ * Rules for India:
+ * - Age 0–5 (Toddler / Pre-School):
+ *     occupation: 'Student / Minor' (role: 'Toddler / Pre-Schooler (Minor)')
+ *     riskProfile: 'Growth / Aggressive' (15+ yr horizon until higher education, maximum equity compounding)
+ *     taxRegime: 'Clubbed with Parent (Sec 64(1A))' (Minor child income is clubbed with parent under Section 64(1A))
+ * - Age 6–14 (School Student):
+ *     occupation: 'Student / Minor' (role: 'School Student (Minor)')
+ *     riskProfile: 'Growth / Aggressive' (10+ yr horizon for long-term growth)
+ *     taxRegime: 'Clubbed with Parent (Sec 64(1A))'
+ * - Age 15–17 (High School / Near College):
+ *     occupation: 'Student / Minor' (role: 'High School Student (Minor)')
+ *     riskProfile: 'Moderate' (1–3 yr horizon to college admissions; capital preservation prioritized)
+ *     taxRegime: 'Clubbed with Parent (Sec 64(1A))'
+ * - Age 18–22 (College / University):
+ *     occupation: 'Student / Minor' (role: 'College / University Student')
+ *     riskProfile: 'Growth / Aggressive' (Young adult / major; long-term wealth building)
+ *     taxRegime: 'New Regime (Sec 115BAC)' (Major; eligible for independent PAN & tax filing)
+ * - Age 23+ (Adult Child):
+ *     occupation: 'Executive / Salaried' (role: 'Adult Child / Working Professional')
+ *     riskProfile: 'Growth / Aggressive'
+ *     taxRegime: 'New Regime (Sec 115BAC)'
+ */
+export function getChildProfileByAge(age) {
+  const numAge = Math.max(0, Number(age) || 0);
+
+  if (numAge < 6) {
+    return {
+      age: numAge,
+      occupation: 'Student / Minor',
+      roleDescription: 'Toddler / Pre-Schooler (Minor)',
+      riskProfile: 'Growth / Aggressive',
+      taxRegime: 'Clubbed with Parent (Sec 64(1A))',
+      isMinor: true,
+      legalNote: 'Minor child under Indian law. Income is clubbed with parent under Section 64(1A) with ₹1,500 exemption per child (Sec 10(32)). 15+ year runway favors aggressive compounding.',
+      horizonYears: Math.max(1, 18 - numAge)
+    };
+  }
+
+  if (numAge <= 14) {
+    return {
+      age: numAge,
+      occupation: 'Student / Minor',
+      roleDescription: 'School Student (Minor)',
+      riskProfile: 'Growth / Aggressive',
+      taxRegime: 'Clubbed with Parent (Sec 64(1A))',
+      isMinor: true,
+      legalNote: 'Minor child in school. Income clubbed with parent under Indian IT Act Sec 64(1A). 10+ year runway enables growth-oriented equity compounding.',
+      horizonYears: Math.max(1, 18 - numAge)
+    };
+  }
+
+  if (numAge <= 17) {
+    return {
+      age: numAge,
+      occupation: 'Student / Minor',
+      roleDescription: 'High School Student (Minor)',
+      riskProfile: 'Moderate',
+      taxRegime: 'Clubbed with Parent (Sec 64(1A))',
+      isMinor: true,
+      legalNote: 'Approaching college admission (1–3 yrs). Risk profile shifts to Moderate to safeguard capital against market volatility. Income clubbed under Sec 64(1A).',
+      horizonYears: Math.max(1, 18 - numAge)
+    };
+  }
+
+  if (numAge <= 22) {
+    return {
+      age: numAge,
+      occupation: 'Student / Minor',
+      roleDescription: 'College / University Student',
+      riskProfile: 'Growth / Aggressive',
+      taxRegime: 'New Regime (Sec 115BAC)',
+      isMinor: false,
+      legalNote: 'Major (18+ yrs). Independent legal individual with personal PAN eligibility. Files independently under default New Tax Regime (Sec 115BAC).',
+      horizonYears: Math.max(1, 25 - numAge)
+    };
+  }
+
+  return {
+    age: numAge,
+    occupation: 'Executive / Salaried',
+    roleDescription: 'Adult Child / Working Professional',
+    riskProfile: 'Growth / Aggressive',
+    taxRegime: 'New Regime (Sec 115BAC)',
+    isMinor: false,
+    legalNote: 'Adult child (23+ yrs). Independent taxpayer and earning professional under default New Tax Regime (Sec 115BAC).',
+    horizonYears: 0
+  };
+}
+
+export function isSalaryIncomeSource(inc) {
+  if (!inc) return false;
+  const str = String(inc.name || inc.category || inc.type || inc.source || '').toLowerCase();
+  return str.includes('salary') || str.includes('salaried') || str.includes('wage') || str.includes('employment') || str.includes('stipend');
+}
+
+export function isOwnerRetired(owner, retirementAge = 58) {
+  const age = getOwnerAge(owner, 35);
+  return age >= Number(retirementAge || 58);
 }
 
 export function getOrdinalSuffix(num) {
@@ -1053,20 +1224,42 @@ export function generateDashboardRecommendations(data, userAge = 35) {
 
 export function getFamilyIncome(dbGetter = null, fallback = 150000) {
   const get = dbGetter || (typeof window !== 'undefined' && window.DB?.get ? window.DB.get.bind(window.DB) : () => []);
-  const incomeSources = get("income_sources") || [];
+  const getObj = typeof window !== 'undefined' && window.DB?.getObj ? window.DB.getObj.bind(window.DB) : () => null;
+  const incomeSources = getObj("income_sources", null) || get("income_sources") || [];
+  const assumptions = getObj("retirement_assumptions", null) || {};
+  const retirementAge = Number(assumptions.retirementAge) || 58;
+  const owners = get("owners") || [];
+  const primaryOwner = owners.find(o => o.is_primary) || owners[0] || {};
+  const primaryAge = getOwnerAge(primaryOwner, Number(assumptions.currentAge) || 45);
+
   if (incomeSources.length > 0) {
     return incomeSources.reduce((s, inc) => {
+      const isSalary = isSalaryIncomeSource(inc);
+      let ownerRetired = primaryAge >= retirementAge;
+      if (inc.owner_id) {
+        const owner = owners.find(o => String(o.id) === String(inc.owner_id));
+        if (owner) {
+          ownerRetired = isOwnerRetired(owner, retirementAge);
+        }
+      }
+      if (isSalary && ownerRetired) {
+        return s; // Salary drops to 0 after retirement
+      }
       const amt = Number(inc.amount || 0);
       const freq = (inc.frequency || 'Monthly').toLowerCase();
       if (freq === 'annual' || freq === 'yearly') return s + (amt / 12);
       return s + amt;
     }, 0);
   }
-  return fallback;
+  return primaryAge >= retirementAge ? 0 : fallback;
 }
 
 export default {
   formatINR,
+  calculateAgeFromDob,
+  getOwnerAge,
+  isSalaryIncomeSource,
+  isOwnerRetired,
   getOrdinalSuffix,
   fvCompoundPeriodic,
   fvCompoundMonthly,

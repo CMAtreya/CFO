@@ -66,7 +66,9 @@ export function inferCategoryFromName(schemeName = '') {
     else if (name.includes('elss') || name.includes('tax saver') || name.includes('tax advantage') || name.includes('tax relief') || name.includes('long term equity')) fundSubType = 'ELSS (Tax Saver)';
     else if (name.includes('index') || name.includes('nifty') || name.includes('sensex') || name.includes('etf')) fundSubType = 'Index / ETF';
     else if (name.includes('focused') || name.includes('focus 25') || name.includes('focus 30') || name.includes('focused equity')) fundSubType = 'Focused';
-    else if (name.includes('value') || name.includes('contra') || name.includes('special situations')) fundSubType = 'Value / Contra';
+    else if (name.includes('contra') || name.includes('contrarian')) fundSubType = 'Contra';
+    else if (name.includes('value') || name.includes('p/e') || name.includes('pe fund') || name.includes('equity p/e')) fundSubType = 'Value';
+    else if (name.includes('special situations')) fundSubType = 'Flexi Cap';
     else if (name.includes('multicap') || name.includes('multi cap') || name.includes('multi-cap')) fundSubType = 'Multi Cap';
     else if (name.includes('dividend yield') || name.includes('dividend opportunity')) fundSubType = 'Dividend Yield';
     else if (name.includes('pharma') || name.includes('healthcare') || name.includes('tech') || name.includes('technology') || 

@@ -14,11 +14,14 @@ import ProfilePage from './components/ProfilePage';
 import FinancialHealthScore from './components/FinancialHealthScore';
 import { EdgeBackButton, SectionNavigationContext, Toast } from './components/SharedComponents';
 import OnboardingWalkthrough from './components/OnboardingWalkthrough';
+import ErrorBoundary from './components/ErrorBoundary';
 import { useToast } from './hooks/useToast';
+import { motion, AnimatePresence } from 'framer-motion';
 import { DB, isElectronApp } from './utils/db';
 import { theme } from './utils/constants';
 import { restoreAllFamilyMembers } from './utils/avatarHelper';
 import { switchUserSyncSession } from './utils/googleDriveSync';
+import { useRegionVariant, getCurrencySymbol } from './utils/localeConfig';
 
 import FDSection from './components/FDSection';
 import MFSection from './components/MFSection';
@@ -43,6 +46,8 @@ import PMSSection from './components/PMSSection';
 import PropertySection from './components/PropertySection';
 import ReportsSection from './components/ReportsSection';
 import CustomAssetPage from './components/CustomAssetPage';
+import MobileBottomNav from './components/MobileBottomNav';
+import IosPwaInstallPrompt from './components/IosPwaInstallPrompt';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -52,17 +57,64 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [topTab, setTopTabState] = useState(() => sessionStorage.getItem('mycfo_active_tab') || 'portfolio');
   const [owners, setOwners] = useState([]);
+  const [historyStack, setHistoryStack] = useState([]);
   const { toast, showToast, hideToast } = useToast();
+  const { region, isUS } = useRegionVariant();
+  const currencySymbol = isUS ? '$' : '₹';
+
+  const pushHistory = (currentSec, currentT) => {
+    setHistoryStack(prev => {
+      const last = prev[prev.length - 1];
+      if (last && last.section === currentSec && last.tab === currentT) {
+        return prev;
+      }
+      return [...prev.slice(-25), { section: currentSec, tab: currentT }];
+    });
+  };
 
   const setActive = (section) => {
-    setActiveState(section);
-    sessionStorage.setItem('mycfo_active_section', section);
+    if (section !== active) {
+      pushHistory(active, topTab);
+      setActiveState(section);
+      sessionStorage.setItem('mycfo_active_section', section);
+      if (section === 'assets') {
+        setTopTabState('assets');
+        sessionStorage.setItem('mycfo_active_tab', 'assets');
+      }
+    }
   };
 
   const setTopTab = (tab) => {
-    setTopTabState(tab);
-    sessionStorage.setItem('mycfo_active_tab', tab);
+    if (tab !== topTab || active !== 'dashboard') {
+      pushHistory(active, topTab);
+      setTopTabState(tab);
+      sessionStorage.setItem('mycfo_active_tab', tab);
+    }
   };
+
+  const goBack = () => {
+    if (historyStack.length > 0) {
+      const prev = historyStack[historyStack.length - 1];
+      setHistoryStack(old => old.slice(0, -1));
+      setActiveState(prev.section);
+      sessionStorage.setItem('mycfo_active_section', prev.section);
+      setTopTabState(prev.tab);
+      sessionStorage.setItem('mycfo_active_tab', prev.tab);
+      return;
+    }
+    if (typeof active === 'string' && active.startsWith('custom_asset_')) {
+      setActiveState('assets');
+      return;
+    }
+    if (active !== 'dashboard' || topTab !== 'portfolio') {
+      setActiveState('dashboard');
+      setTopTabState('portfolio');
+      sessionStorage.setItem('mycfo_active_section', 'dashboard');
+      sessionStorage.setItem('mycfo_active_tab', 'portfolio');
+    }
+  };
+
+  const canGoBack = historyStack.length > 0 || active !== 'dashboard' || topTab !== 'portfolio';
 
   const [authPage, setAuthPage] = useState('login');
   const [isLocked, setIsLocked] = useState(false);
@@ -89,26 +141,37 @@ export default function App() {
     }
   };
 
-  const handleCompleteOnboarding = ({ skipped } = {}) => {
+  const handleCompleteOnboarding = ({ skipped, targetSection = 'owners' } = {}) => {
+    // 1. Dismiss walkthrough immediately to prevent any visual hang or freeze
+    setShowOnboarding(false);
+
     const user = DB.getCurrentUser() || currentUser || 'guest';
     const userKey = user.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     
-    // Save completion state permanently in local storage & DB
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`mycfo_u_${userKey}_onboarding_completed`, 'true');
+    // Save completion state permanently in local storage & DB safely
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(`mycfo_u_${userKey}_onboarding_completed`, 'true');
+      }
+      DB.setObj('onboarding_walkthrough_status', {
+        completed: true,
+        completedAt: new Date().toISOString(),
+        skipped: !!skipped,
+        user: user
+      });
+    } catch (err) {
+      console.warn('Error saving onboarding status:', err);
     }
-    DB.setObj('onboarding_walkthrough_status', {
-      completed: true,
-      completedAt: new Date().toISOString(),
-      skipped: !!skipped,
-      user: user
-    });
     
-    setShowOnboarding(false);
+    // Explicitly navigate to member addition tab
+    setActiveState(targetSection || 'owners');
+    sessionStorage.setItem('mycfo_active_section', targetSection || 'owners');
+    setTopTabState('portfolio');
+    sessionStorage.setItem('mycfo_active_tab', 'portfolio');
     showToast(
       skipped 
-        ? 'Onboarding tour dismissed. You can relaunch anytime from Settings.' 
-        : 'Onboarding completed! Welcome to your Private Family Office.', 
+        ? 'Onboarding dismissed. Add your family members to begin.' 
+        : 'Welcome to your Private Family Office! Add your family members to begin.', 
       'success'
     );
   };
@@ -317,10 +380,11 @@ export default function App() {
     return (
       <>
         <GlobalStyles />
+        <IosPwaInstallPrompt />
         {authPage === 'register' ? (
           <RegisterScreen 
             onNavigateToLogin={() => setAuthPage('login')} 
-            onAuthenticated={(user, section = 'dashboard', isNew = true) => handleAuthenticated(user, section, isNew)}
+            onAuthenticated={(user, section = 'owners', isNew = true) => handleAuthenticated(user, section, isNew)}
           />
         ) : (
           <AuthScreen
@@ -333,12 +397,21 @@ export default function App() {
   }
 
   // Main App - All sections wired up
-  const commonProps = { owners, showToast, onNavigateToSection: setActive, onNavigateToTab: setTopTab, onAccountDeleted: handleAccountDeleted };
+  const commonProps = { 
+    owners, 
+    setOwners, 
+    showToast, 
+    onNavigateToSection: setActive, 
+    onNavigateToTab: setTopTab, 
+    onAccountDeleted: handleAccountDeleted,
+    region,
+    currencySymbol
+  };
 
   const sections = {
-    dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
-    assets: <AssetWorkspace onNavigateToSection={setActive} />,
-    profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />,
+    dashboard: <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} region={region} currencySymbol={currencySymbol} />,
+    assets: <AssetWorkspace onNavigateToSection={setActive} region={region} currencySymbol={currencySymbol} />,
+    profile: <ProfilePage owners={owners} setOwners={setOwners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} region={region} currencySymbol={currencySymbol} />,
     savings: <SavingsSection {...commonProps} />,
     fd: <FDSection {...commonProps} />,
     stocks: <StocksSection {...commonProps} />,
@@ -356,23 +429,26 @@ export default function App() {
       setOwners={setOwners}
       showToast={showToast}
       onNavigateToSection={setActive}
+      region={region}
+      currencySymbol={currencySymbol}
     />,
     retirement: <RetirementSection {...commonProps} />,
-    owners: <OwnersSection owners={owners} setOwners={setOwners} showToast={showToast} onNavigateToSection={setActive} onNavigateToTab={setTopTab} />,
+    finscore: <FinancialHealthScore owners={owners} compact={false} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} region={region} currencySymbol={currencySymbol} />,
+    owners: <OwnersSection owners={owners} setOwners={setOwners} showToast={showToast} onNavigateToSection={setActive} onNavigateToTab={setTopTab} region={region} currencySymbol={currencySymbol} />,
     settings: <SettingsSection {...commonProps} />,
   };
 
   const renderSection = () => {
     if (topTab === 'portfolio' && active === 'dashboard') {
-      return <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} />;
+      return <DashboardNew owners={owners} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} region={region} currencySymbol={currencySymbol} />;
     }
 
     if (topTab === 'finscore' && active === 'dashboard') {
-      return <FinancialHealthScore owners={owners} compact={false} />;
+      return <FinancialHealthScore owners={owners} compact={false} onNavigateToSection={setActive} onNavigateToTab={setTopTab} showToast={showToast} region={region} currencySymbol={currencySymbol} />;
     }
 
-    if (topTab === 'assets' && active === 'dashboard') {
-      return <AssetWorkspace onNavigateToSection={setActive} />;
+    if (active === 'assets' || (topTab === 'assets' && active === 'dashboard')) {
+      return <AssetWorkspace onNavigateToSection={setActive} region={region} currencySymbol={currencySymbol} />;
     }
 
     if (topTab === 'loan' && active === 'dashboard') {
@@ -433,17 +509,7 @@ export default function App() {
   };
 
   return (
-    <SectionNavigationContext.Provider value={{ goBack: () => {
-      if (typeof active === 'string' && active.startsWith('custom_asset_')) {
-        setActive('assets');
-        return;
-      }
-      if (active === 'dashboard' && topTab !== 'portfolio') {
-        setTopTab('portfolio');
-        return;
-      }
-      setActive('dashboard');
-    } }}>
+    <SectionNavigationContext.Provider value={{ goBack }}>
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: theme.bg }}>
       <GlobalStyles />
       <div style={{
@@ -456,6 +522,9 @@ export default function App() {
         <Header
           sidebarWidth={0}
           showToast={showToast}
+          activeSection={active}
+          canGoBack={canGoBack}
+          onGoBack={goBack}
           onProfileClick={() => setActive('profile')}
           onLogoClick={() => {
             setActive('dashboard');
@@ -492,16 +561,66 @@ export default function App() {
             setIsAuthenticated(false);
           }}
         />
-        <div style={{ 
+        <div 
+          className="app-main-content-scroll"
+          style={{ 
             flex: 1, 
-            overflowY: 'scroll', 
+            overflowY: 'auto', 
             scrollbarGutter: 'stable',
             padding: '24px 32px 80px 32px',
-            paddingTop: '88px'
+            paddingTop: '88px',
+            scrollBehavior: 'smooth'
           }}>
-          {renderSection()}
+          <ErrorBoundary sectionName={active} onReset={() => { setActive('dashboard'); setTopTab('portfolio'); }}>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`${topTab}-${active}-${region}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{
+                  duration: 0.18,
+                  ease: [0.16, 1, 0.3, 1]
+                }}
+                style={{ width: '100%', willChange: 'opacity, transform' }}
+              >
+                {renderSection()}
+              </motion.div>
+            </AnimatePresence>
+          </ErrorBoundary>
         </div>
-        <EdgeBackButton show={active !== 'dashboard' || topTab !== 'portfolio'} />
+        <MobileBottomNav
+          activeSection={active}
+          activeTopTab={topTab}
+          onNavigateToSection={setActive}
+          onTopTabChange={(tab) => {
+            setActive('dashboard');
+            setTopTab(tab);
+          }}
+          onProfileClick={() => setActive('profile')}
+          onLogout={async () => {
+            try {
+              if (window.api && window.api.logout) {
+                await window.api.logout();
+              }
+            } catch (err) {
+              console.error('Logout IPC failed:', err);
+            }
+            DB.clearMemoryCache();
+            switchUserSyncSession('');
+            sessionStorage.removeItem('mycfo_session');
+            sessionStorage.removeItem('mycfo_active_section');
+            sessionStorage.removeItem('mycfo_active_tab');
+            localStorage.removeItem('mycfo_current_user');
+            setCurrentUser('');
+            setOwners([]);
+            setActive('dashboard');
+            setTopTab('portfolio');
+            setAuthPage('login');
+            setIsAuthenticated(false);
+          }}
+          currencySymbol={currencySymbol}
+        />
       </div>
       {toast && <Toast key={toast.key} msg={toast.msg} type={toast.type} onDone={hideToast} />}
       {isLocked && <LockScreen username={currentUser} onUnlock={() => setIsLocked(false)} />}
@@ -513,6 +632,7 @@ export default function App() {
         currentSection={active}
         currentTab={topTab}
       />
+      <IosPwaInstallPrompt />
     </div>
     </SectionNavigationContext.Provider>
   );

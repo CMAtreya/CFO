@@ -212,15 +212,16 @@ export function setGoogleUserProfile(profile, customUser = null) {
 }
 
 export function isAutoSyncEnabled(customUser = null) {
+  // Auto-sync is disabled per user preference. Sync is only performed explicitly on user click.
   if (typeof localStorage !== 'undefined') {
     const key = getAutoSyncKey(customUser);
     const val = localStorage.getItem(key);
     if (val !== null) return val === 'true';
 
     const legacyVal = localStorage.getItem(STORAGE_KEY_AUTO_SYNC);
-    return legacyVal === null ? true : legacyVal === 'true'; // Default enabled
+    return legacyVal === 'true'; // Default disabled (false)
   }
-  return true;
+  return false;
 }
 
 export function setAutoSyncEnabled(enabled, customUser = null) {
@@ -277,13 +278,35 @@ export function loadGoogleIdentityScript() {
 
 // ─── Google OAuth Sign-In & Token Acquisition ───────────────────────────────
 
-export async function requestGoogleAccessToken(promptOption = '', customUser = null) {
+export async function requestGoogleAccessToken(promptOption = '', customUser = null, isInteractive = true) {
   const userKey = getActiveUser(customUser).toLowerCase();
-  const cached = userAccessTokens.get(userKey);
+  let cached = userAccessTokens.get(userKey);
   const now = Date.now();
 
   if (cached && cached.expiresAt > now + 60000) {
     return cached.token;
+  }
+
+  // Check storage for unexpired token from this active session
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const stored = sessionStorage.getItem(`mycfo_google_token_${userKey}`) || (typeof localStorage !== 'undefined' ? localStorage.getItem(`mycfo_google_token_${userKey}`) : null);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.token && parsed.expiresAt > now + 60000) {
+          cached = parsed;
+          userAccessTokens.set(userKey, cached);
+          return cached.token;
+        }
+      }
+    } catch {}
+  }
+
+  // CRITICAL SAFEGUARD: If this is an automated background action (e.g. auto-sync after saving data),
+  // NEVER open a browser window, prompt, or popup!
+  if (!isInteractive) {
+    console.log(`[GoogleSync] Background auto-sync skipped for '${userKey}': access token expired or not loaded. Interactive sign-in required.`);
+    return null;
   }
 
   const clientId = getGoogleClientId();
@@ -296,11 +319,17 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
       const result = await api.google.login({ clientId, clientSecret });
       if (result && result.accessToken) {
         const expiresAt = Date.now() + ((Number(result.expiresIn) || 3600) * 1000);
-        userAccessTokens.set(userKey, { token: result.accessToken, expiresAt });
+        const tokenRecord = { token: result.accessToken, expiresAt };
+        userAccessTokens.set(userKey, tokenRecord);
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
+          }
+        } catch {}
         if (result.userProfile) {
           setGoogleUserProfile(result.userProfile, customUser);
           if (result.userProfile.name) {
-            userAccessTokens.set(result.userProfile.name.toLowerCase().trim(), { token: result.accessToken, expiresAt });
+            userAccessTokens.set(result.userProfile.name.toLowerCase().trim(), tokenRecord);
           }
         }
         setSyncStatus('IDLE');
@@ -332,13 +361,19 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
             return reject(new Error(`Google Sign-In failed: ${response.error_description || response.error}`));
           }
           const expiresAt = Date.now() + ((Number(response.expires_in) || 3600) * 1000);
-          userAccessTokens.set(userKey, { token: response.access_token, expiresAt });
+          const tokenRecord = { token: response.access_token, expiresAt };
+          userAccessTokens.set(userKey, tokenRecord);
+          try {
+            if (typeof sessionStorage !== 'undefined') {
+              sessionStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
+            }
+          } catch {}
 
           try {
             const profile = await fetchGoogleUserProfile(response.access_token);
             setGoogleUserProfile(profile, customUser);
             if (profile.name) {
-              userAccessTokens.set(profile.name.toLowerCase().trim(), { token: response.access_token, expiresAt });
+              userAccessTokens.set(profile.name.toLowerCase().trim(), tokenRecord);
             }
             setSyncStatus('IDLE');
           } catch (e) {
@@ -545,8 +580,6 @@ export async function authenticateAndRestoreWithGoogle({ isSignUp = false, onPro
       await DB.set('owners', initialOwner);
     }
 
-    // Enable background cloud auto-sync for this user
-    setAutoSyncEnabled(true, finalUsername);
     setSyncStatus('SYNCED');
 
     return {
@@ -584,7 +617,6 @@ export async function completeGoogleBackupImport({
     }
     markGoogleBackupImportedOnSystem(idToMark);
     markGoogleBackupImportedOnSystem(activeUser);
-    setAutoSyncEnabled(true, activeUser);
     return { success: true, restored: false, username: activeUser };
   }
 
@@ -592,7 +624,6 @@ export async function completeGoogleBackupImport({
   const restoreRes = await restoreDatabaseFromGoogleDrive(fileId, customDb, activeUser);
   markGoogleBackupImportedOnSystem(idToMark);
   markGoogleBackupImportedOnSystem(activeUser);
-  setAutoSyncEnabled(true, activeUser);
   setSyncStatus('SYNCED');
 
   return {
@@ -620,6 +651,14 @@ export function logoutFromGoogle(customUser = null) {
 
   if (userKey) {
     userAccessTokens.delete(userKey);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(`mycfo_google_token_${userKey}`);
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`mycfo_google_token_${userKey}`);
+      }
+    } catch {}
   } else {
     userAccessTokens.clear();
   }
@@ -689,16 +728,26 @@ async function getOrCreateBackupsFolder(accessToken) {
 /**
  * Upload or overwrite the latest continuous cloud sync database package
  */
-export async function syncDatabaseToGoogleDrive(customDb = null, customUser = null) {
+export async function syncDatabaseToGoogleDrive(customDb = null, customUser = null, options = {}) {
+  const isInteractive = typeof options === 'boolean' ? options : Boolean(options?.interactive);
   const activeUser = getActiveUser(customUser);
   const profile = getGoogleUserProfile(activeUser);
   if (!profile) {
+    if (!isInteractive) return { skipped: true, reason: 'unauthenticated' };
+    throw new Error('Please sign in with your Google Account to sync data.');
+  }
+
+  const token = await requestGoogleAccessToken('', activeUser, isInteractive);
+  if (!token) {
+    if (!isInteractive) {
+      console.log(`[GoogleSync] Auto-sync skipped for '${activeUser}': interactive login required.`);
+      return { skipped: true, reason: 'auth_required' };
+    }
     throw new Error('Please sign in with your Google Account to sync data.');
   }
 
   setSyncStatus('SYNCING');
   try {
-    const token = await requestGoogleAccessToken('', activeUser);
     const folderId = await getOrCreateBackupsFolder(token);
 
     const backupPayload = exportFullDatabasePackage(customDb);
@@ -1123,47 +1172,9 @@ export const TABLE_SYNC_PRIORITIES = {
   page_import_timestamps: 4000
 };
 
+// Auto-sync is completely disabled per user preference. Sync is only performed explicitly on user click.
 export function triggerAutoSync(targetOrDelay = null) {
-  const activeUser = getActiveUser();
-  if (!activeUser) {
-    return;
-  }
-
-  const profile = getGoogleUserProfile(activeUser);
-  if (!profile || !isAutoSyncEnabled(activeUser)) {
-    return;
-  }
-
-  let delayMs = 3000;
-  if (typeof targetOrDelay === 'number') {
-    delayMs = targetOrDelay;
-  } else if (typeof targetOrDelay === 'string' && TABLE_SYNC_PRIORITIES[targetOrDelay]) {
-    delayMs = TABLE_SYNC_PRIORITIES[targetOrDelay];
-  }
-
-  if (syncDebounceTimer) {
-    clearTimeout(syncDebounceTimer);
-  }
-
-  syncDebounceTimer = setTimeout(async () => {
-    try {
-      const currentActive = getActiveUser();
-      if (currentActive !== activeUser) {
-        return; // Session changed, do not sync for inactive user
-      }
-      console.log(`[GoogleSync] Priority auto-sync for '${activeUser}' (triggered by ${typeof targetOrDelay === 'string' ? targetOrDelay : 'event'}) to Google Drive...`);
-      await syncDatabaseToGoogleDrive(null, activeUser);
-    } catch (e) {
-      console.warn('[GoogleSync] Priority auto-sync background attempt:', e.message);
-    }
-  }, delayMs);
-}
-
-// Automatically subscribe to database change events with priority inspection
-if (typeof window !== 'undefined' && window.addEventListener) {
-  window.addEventListener('mycfo:data-changed', (event) => {
-    const tableKey = event?.detail?.key || null;
-    triggerAutoSync(tableKey);
-  });
+  // Safe no-op: Background auto-sync is disabled. Cloud sync only executes when the user clicks 'Sync Now'.
+  return;
 }
 

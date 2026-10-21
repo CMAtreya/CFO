@@ -6,12 +6,11 @@ import {
   logoutFromGoogle,
   syncDatabaseToGoogleDrive,
   restoreDatabaseFromGoogleDrive,
-  inspectAndGroupDriveBackups,
-  setAutoSyncEnabled,
-  isAutoSyncEnabled
+  inspectAndGroupDriveBackups
 } from '../utils/googleDriveSync';
 import { generateInitialsAvatarSvg } from '../utils/avatarHelper';
 import ChooseBackupModal from './ChooseBackupModal';
+import { formatDateLocalized, getRegionLocale } from '../utils/localeConfig';
 
 export default function GoogleSyncButton({ showToast }) {
   const [syncState, setSyncState] = useState(getSyncState());
@@ -29,18 +28,29 @@ export default function GoogleSyncButton({ showToast }) {
     return () => unsubscribe();
   }, []);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click, Escape key, or region switch
   useEffect(() => {
     function handleClickOutside(event) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
       }
     }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    }
+    const handleClose = () => setIsOpen(false);
+
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
     }
+    window.addEventListener('mycfo:region-changed', handleClose);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mycfo:region-changed', handleClose);
     };
   }, [isOpen]);
 
@@ -59,7 +69,7 @@ export default function GoogleSyncButton({ showToast }) {
           }
         } else if (showToast) {
           const modTime = check.latestVersion?.modifiedTime || check.latestFile?.modifiedTime;
-          showToast(`☁️ Cloud backup available from ${new Date(modTime).toLocaleDateString('en-IN')}. Click 'Restore from Google Drive' to load data.`, 'info');
+          showToast(`☁️ Cloud backup available from ${formatDateLocalized(new Date(modTime), 'short')}. Click 'Restore from Google Drive' to load data.`, 'info');
         }
       }
     } catch (err) {
@@ -81,7 +91,7 @@ export default function GoogleSyncButton({ showToast }) {
   const handleManualSync = async () => {
     setIsSyncingNow(true);
     try {
-      const res = await syncDatabaseToGoogleDrive();
+      const res = await syncDatabaseToGoogleDrive(null, null, { interactive: true });
       if (showToast) {
         showToast(`✅ Cloud Sync Complete! Saved ${res.totalRecords} records to Google Drive.`, 'success');
       }
@@ -125,7 +135,7 @@ export default function GoogleSyncButton({ showToast }) {
   const handleSelectBackupFromModal = async (selectedVersion) => {
     setIsRestoring(true);
     try {
-      if (showToast) showToast(`Restoring backup from ${new Date(selectedVersion.modifiedTime).toLocaleDateString('en-IN')}...`, 'info');
+      if (showToast) showToast(`Restoring backup from ${formatDateLocalized(new Date(selectedVersion.modifiedTime), 'short')}...`, 'info');
       const res = await restoreDatabaseFromGoogleDrive(selectedVersion.id);
       if (showToast) {
         showToast(`🎉 Restored ${res.restoredRecordsCount} records across ${res.restoredTablesCount} tables! Reloading...`, 'success');
@@ -143,14 +153,6 @@ export default function GoogleSyncButton({ showToast }) {
     }
   };
 
-  const handleToggleAutoSync = () => {
-    const nextVal = !syncState.autoSyncEnabled;
-    setAutoSyncEnabled(nextVal);
-    if (showToast) {
-      showToast(nextVal ? '🟢 Real-time Auto-Sync enabled' : '⏸️ Auto-Sync paused', 'info');
-    }
-  };
-
   const formatLastSyncTime = (isoString) => {
     if (!isoString) return 'Never';
     try {
@@ -161,7 +163,7 @@ export default function GoogleSyncButton({ showToast }) {
       if (diffMins < 60) return `${diffMins}m ago`;
       const diffHours = Math.floor(diffMins / 60);
       if (diffHours < 24) return `${diffHours}h ago`;
-      return date.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return date.toLocaleDateString(getRegionLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     } catch {
       return 'Recently';
     }
@@ -172,7 +174,10 @@ export default function GoogleSyncButton({ showToast }) {
       {/* ─── Trigger Button in Header Bar ─── */}
       <button
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setIsOpen(!isOpen);
+        }}
         className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer border ${
           syncState.isConnected
             ? 'bg-white hover:bg-[#f0fdf4] text-[#004532] border-[#b3efd4] hover:border-[#00e599]'
@@ -237,7 +242,7 @@ export default function GoogleSyncButton({ showToast }) {
 
       {/* ─── Interactive Cloud Sync Popover Panel ─── */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white shadow-2xl border border-[#bec9c2]/40 p-5 z-50 animate-fadeIn text-[#191c1a] space-y-4">
+        <div className="absolute right-0 mt-2 w-80 sm:w-84 rounded-2xl bg-white shadow-2xl border border-[#bec9c2]/40 p-5 z-40 animate-fadeIn text-[#191c1a] space-y-4">
           
           {/* Header & Status */}
           <div className="flex items-center justify-between pb-3 border-b border-[#bec9c2]/30">
@@ -247,7 +252,7 @@ export default function GoogleSyncButton({ showToast }) {
               </div>
               <div>
                 <h4 className="font-extrabold text-sm m-0 text-[#002d1f]">Google Cloud Sync</h4>
-                <p className="text-[11px] text-[#6f7973] m-0">Continuous wealth database backup</p>
+                <p className="text-[11px] text-[#6f7973] m-0">Secure wealth database cloud backup</p>
               </div>
             </div>
 
@@ -299,27 +304,6 @@ export default function GoogleSyncButton({ showToast }) {
                   </strong>
                 </div>
               </div>
-
-              {/* Auto-Sync Switch */}
-              <div className="flex items-center justify-between pt-2 border-t border-[#b3efd4]/60">
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[15px] text-[#004532]">sync</span>
-                  <span className="text-xs font-semibold text-[#002d1f]">Real-time Auto-Sync</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleToggleAutoSync}
-                  className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer border-none ${
-                    syncState.autoSyncEnabled ? 'bg-[#00a86b]' : 'bg-[#bec9c2]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-                      syncState.autoSyncEnabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-[#f8faf6] border border-[#bec9c2]/40 text-center space-y-3">
@@ -327,7 +311,7 @@ export default function GoogleSyncButton({ showToast }) {
                 <span className="material-symbols-outlined text-xl">cloud</span>
               </div>
               <p className="text-xs text-[#404944] leading-relaxed">
-                Connect your Google Account to automatically back up all financial holdings to Google Drive and enable instant multi-laptop restore.
+                Connect your Google Account to back up all financial holdings to Google Drive on click and enable instant multi-laptop restore.
               </p>
               <button
                 type="button"

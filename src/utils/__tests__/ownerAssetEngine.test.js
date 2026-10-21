@@ -178,9 +178,47 @@ describe('Universal Owner & Asset Allocation Engine', () => {
     expect(saveRes.success).toBe(true);
     expect(saveRes.savedMember.name).toBe('Aarav M');
     expect(saveRes.savedMember.is_primary).toBe(1);
+    expect(saveRes.savedMember.occupation).toBe('Student / Minor');
+    expect(saveRes.savedMember.riskProfile).toBe('Growth / Aggressive');
+    expect(saveRes.savedMember.taxRegime).toBe('Clubbed with Parent (Sec 64(1A))');
 
     // Previous primary should now be unflagged
     const owners = mockDb.get('owners');
     expect(owners.find(o => o.id === 'owner_1').is_primary).toBe(0);
+  });
+
+  it('automatically auto-profiles child of different age brackets for India', async () => {
+    // High school child nearing college (age 16)
+    const teenChild = {
+      name: 'Rohan M',
+      relationship: 'Child',
+      age: 16
+    };
+    const resTeen = await saveOwnerSafely(teenChild, mockDb);
+    expect(resTeen.savedMember.occupation).toBe('Student / Minor');
+    expect(resTeen.savedMember.riskProfile).toBe('Moderate'); // Capital preservation for higher education
+    expect(resTeen.savedMember.taxRegime).toBe('Clubbed with Parent (Sec 64(1A))');
+
+    // College major child (age 20)
+    const collegeChild = {
+      name: 'Pooja M',
+      relationship: 'Child',
+      age: 20
+    };
+    const resCollege = await saveOwnerSafely(collegeChild, mockDb);
+    expect(resCollege.savedMember.occupation).toBe('Student / Minor');
+    expect(resCollege.savedMember.riskProfile).toBe('Growth / Aggressive');
+    expect(resCollege.savedMember.taxRegime).toBe('New Regime (Sec 115BAC)');
+
+    // Adult child (age 24)
+    const adultChild = {
+      name: 'Anil M',
+      relationship: 'Child',
+      age: 24
+    };
+    const resAdult = await saveOwnerSafely(adultChild, mockDb);
+    expect(resAdult.savedMember.occupation).toBe('Executive / Salaried');
+    expect(resAdult.savedMember.riskProfile).toBe('Growth / Aggressive');
+    expect(resAdult.savedMember.taxRegime).toBe('New Regime (Sec 115BAC)');
   });
 });

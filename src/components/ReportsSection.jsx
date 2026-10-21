@@ -22,6 +22,7 @@ import { exportStyledReport, exportMultiSheetWorkbook } from '../utils/excelStyl
 import { getLastFiveFinancialYears, getCurrentFinancialYear, aggregateAllTaxData } from '../utils/taxComputationEngine';
 import { generateTaxReportPDF, downloadTaxReportInBrowser } from '../utils/taxReportPdfGenerator';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant, getFiscalYearInfo } from '../utils/localeConfig';
 
 const LOAN_TYPE_BADGES = {
   'Home Loan': 'bg-emerald-100 text-emerald-800 border-emerald-300',
@@ -34,6 +35,8 @@ const LOAN_TYPE_BADGES = {
 };
 
 export default function ReportsSection({ owners = [], setOwners, showToast, onNavigateToSection }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [filterType, setFilterType] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('LIVE');
@@ -518,13 +521,13 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     // ──────────────────────────────────────────────────────────────────────────
     // SHEET 1: EXECUTIVE SUMMARY & FINANCIAL KPIS
     // ──────────────────────────────────────────────────────────────────────────
-    const sheet1Headers = ['Metric / Financial Indicator', 'Category / Dimension', 'Scope', 'Value (₹)', 'Benchmark / Context', 'Status'];
+    const sheet1Headers = ['Metric / Financial Indicator', 'Category / Dimension', 'Scope', `Value (${currencySymbol})`, 'Benchmark / Context', 'Status'];
     const sheet1Rows = [
       ['Total Family Net Worth', 'Net Surplus (Assets − Debt)', 'All Entities', portfolioData.netWorth, 'Baseline Solvency', 'ACTIVE'],
       ['Total Gross Assets', 'Portfolio Capitalization', 'All Entities', portfolioData.totalAssets, 'Asset Base', 'ACTIVE'],
       ['Total Outstanding Debt', 'Liabilities & Borrowings', 'All Entities', portfolioData.totalLiabilities, `Debt-to-Asset: ${((portfolioData.totalLiabilities / (portfolioData.totalAssets || 1)) * 100).toFixed(1)}%`, portfolioData.totalLiabilities > 0 ? 'ACTIVE DEBT' : 'DEBT FREE'],
       ['Total Monthly EMI Outflow', 'Monthly Debt Servicing', 'All Entities', portfolioData.totalMonthlyEMI, 'Monthly Cashflow', 'CURRENT'],
-      ['Total Life & Health Cover', 'Sum Assured Protection', 'All Entities', portfolioData.totalSumAssured, `Annual Premium: ₹${portfolioData.totalAnnualPremium}`, 'PROTECTED'],
+      ['Total Life & Health Cover', 'Sum Assured Protection', 'All Entities', portfolioData.totalSumAssured, `Annual Premium: ${currencySymbol}${portfolioData.totalAnnualPremium}`, 'PROTECTED'],
       ['Total Retirement Corpus', 'Provident, NPS & Gratuity', 'All Entities', portfolioData.totalRetiralsCorpus, 'Accumulation Phase', 'COMPOUNDING'],
       ['Liquid Assets Pool', 'Bank, FDs, Stocks, MFs, Gold', 'All Entities', portfolioData.savings + portfolioData.fd + portfolioData.stocks + portfolioData.mf + portfolioData.commodities, 'High Liquidity Buffer', 'LIQUID'],
       ['Non-Liquid Capital', 'Real Estate, PMS & Private Equity', 'All Entities', portfolioData.property + portfolioData.pms + portfolioData.bonds, 'Illiquid Long Term', 'NON-LIQUID']
@@ -543,18 +546,18 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     const sheet2Headers = [
       'Snapshot Date',
       'Snapshot Label',
-      'Net Worth (₹)',
-      'Change vs Previous (₹)',
+      `Net Worth (${currencySymbol})`,
+      `Change vs Previous (${currencySymbol})`,
       'Growth (%)',
-      'Gross Assets (₹)',
-      'Total Debt (₹)',
-      'Stocks (₹)',
-      'Mutual Funds (₹)',
-      'Fixed Deposits (₹)',
-      'Real Estate (₹)',
-      'Gold / Commodities (₹)',
-      'Retirals (₹)',
-      'Savings Bank (₹)'
+      `Gross Assets (${currencySymbol})`,
+      `Total Debt (${currencySymbol})`,
+      `Stocks (${currencySymbol})`,
+      `Mutual Funds (${currencySymbol})`,
+      `Fixed Deposits (${currencySymbol})`,
+      `Real Estate (${currencySymbol})`,
+      `Gold / Commodities (${currencySymbol})`,
+      `Retirals (${currencySymbol})`,
+      `Savings Bank (${currencySymbol})`
     ];
 
     let prevNw = null;
@@ -638,7 +641,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
       { name: 'Savings Accounts (Cash)', val: portfolioData.savings, tier: 'Instant Cash', risk: 'Zero Risk' }
     ];
 
-    const sheet3Headers = ['Asset Category', 'Current Holding Value (₹)', 'Portfolio Weight (%)', 'Liquidity Tier', 'Risk Profile', 'Status'];
+    const sheet3Headers = ['Asset Category', `Current Holding Value (${currencySymbol})`, 'Portfolio Weight (%)', 'Liquidity Tier', 'Risk Profile', 'Status'];
     const sheet3Rows = assetCategories.map(cat => {
       const wt = portfolioData.totalAssets > 0 ? ((cat.val / portfolioData.totalAssets) * 100).toFixed(2) + '%' : '0.00%';
       return [cat.name, cat.val, wt, cat.tier, cat.risk, cat.val > 0 ? 'ACTIVE' : 'EMPTY'];
@@ -648,7 +651,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     // ──────────────────────────────────────────────────────────────────────────
     // SHEET 4: FAMILY MEMBER & OWNER BREAKDOWN
     // ──────────────────────────────────────────────────────────────────────────
-    const sheet4Headers = ['Family Member / Entity', 'Relationship', 'Age', 'PAN Number', 'Total Net Worth (₹)', 'Total Assets (₹)', 'Total Debt (₹)', 'Primary Owner'];
+    const sheet4Headers = ['Family Member / Entity', 'Relationship', 'Age', 'PAN / Tax ID', `Total Net Worth (${currencySymbol})`, `Total Assets (${currencySymbol})`, `Total Debt (${currencySymbol})`, 'Primary Owner'];
     const sheet4Rows = (owners || []).map(o => {
       const ownerSavings = (DB.get('savings') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + Number(a.balance || 0), 0);
       const ownerFd = (DB.get('fd') || []).filter(i => i.owner_id === o.id || i.owner === o.id).reduce((s, a) => s + Number(a.principal || a.amount || 0), 0);
@@ -676,7 +679,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     // ──────────────────────────────────────────────────────────────────────────
     // SHEET 5: COMPREHENSIVE DETAILED HOLDINGS LEDGER (ALL ASSET CLASSES)
     // ──────────────────────────────────────────────────────────────────────────
-    const sheet5Headers = ['Asset Class', 'Asset / Symbol / Scheme Name', 'Category / Subtype', 'Owner / Entity', 'Holdings Qty / Units', 'Invested / Purchase (₹)', 'Current Value (₹)', 'Unrealized Gain / Loss (₹)', 'Status'];
+    const sheet5Headers = ['Asset Class', 'Asset / Symbol / Scheme Name', 'Category / Subtype', 'Owner / Entity', 'Holdings Qty / Units', `Invested / Purchase (${currencySymbol})`, `Current Value (${currencySymbol})`, `Unrealized Gain / Loss (${currencySymbol})`, 'Status'];
     const sheet5Rows = [];
 
     // Stocks
@@ -722,7 +725,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     // ──────────────────────────────────────────────────────────────────────────
     // SHEET 6: LOANS & LIABILITIES SCHEDULE
     // ──────────────────────────────────────────────────────────────────────────
-    const sheet6Headers = ['Loan Facility Name', 'Loan Type', 'Lender / Bank', 'Borrower / Entity', 'Sanctioned Limit (₹)', 'Current Outstanding (₹)', 'Monthly EMI (₹)', 'Interest Rate (%)', 'Tenure / End Date', 'Status'];
+    const sheet6Headers = ['Loan Facility Name', 'Loan Type', 'Lender / Bank', 'Borrower / Entity', `Sanctioned Limit (${currencySymbol})`, `Current Outstanding (${currencySymbol})`, `Monthly EMI (${currencySymbol})`, 'Interest Rate (%)', 'Tenure / End Date', 'Status'];
     const sheet6Rows = loansList.map(l => {
       const owner = owners.find(o => o.id === l.owner_id || o.id === l.owner);
       const sanctioned = Number(l.sanctioned_amount || l.sanctionedAmount || l.original_amount || 0);
@@ -747,7 +750,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
     // ──────────────────────────────────────────────────────────────────────────
     // SHEET 7: INSURANCE & RISK PROTECTION
     // ──────────────────────────────────────────────────────────────────────────
-    const sheet7Headers = ['Policy Name / Plan', 'Insurance Type', 'Insurer / Company', 'Insured Member', 'Sum Assured (₹)', 'Annual Premium (₹)', 'Frequency', 'Policy No.', 'Status'];
+    const sheet7Headers = ['Policy Name / Plan', 'Insurance Type', 'Insurer / Company', 'Insured Member', `Sum Assured (${currencySymbol})`, `Annual Premium (${currencySymbol})`, 'Frequency', 'Policy No.', 'Status'];
     const sheet7Rows = insuranceList.map(i => {
       const owner = owners.find(o => o.id === i.owner_id || o.id === i.ownerId);
       const cover = Number(i.sumAssured ?? i.sum_assured ?? i.coverage ?? 0);
@@ -773,7 +776,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         {
           sheetName: '1. Executive Summary',
           title: `MyCFO — Executive Financial Audit (${snapshotLabel})`,
-          subtitle: `Total Family Net Worth: ₹${portfolioData.netWorth.toLocaleString('en-IN')} | Total Assets: ₹${portfolioData.totalAssets.toLocaleString('en-IN')} | Total Debt: ₹${portfolioData.totalLiabilities.toLocaleString('en-IN')}`,
+          subtitle: `Total Family Net Worth: ${currencySymbol}${portfolioData.netWorth.toLocaleString(isUS ? 'en-US' : 'en-IN')} | Total Assets: ${currencySymbol}${portfolioData.totalAssets.toLocaleString(isUS ? 'en-US' : 'en-IN')} | Total Debt: ${currencySymbol}${portfolioData.totalLiabilities.toLocaleString(isUS ? 'en-US' : 'en-IN')}`,
           headers: sheet1Headers,
           rows: sheet1Rows,
           summaryRow: sheet1Summary,
@@ -782,7 +785,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         {
           sheetName: '2. Snapshot Evolution',
           title: 'MyCFO — Historical Snapshot Progression & Growth Evolution',
-          subtitle: `${sortedSnaps.length} Historical Snapshots Tracked | Side-by-Side Progression & Net Worth Delta (₹ & %)`,
+          subtitle: `${sortedSnaps.length} Historical Snapshots Tracked | Side-by-Side Progression & Net Worth Delta (${currencySymbol} & %)`,
           headers: sheet2Headers,
           rows: sheet2Rows,
           columnMeta: {
@@ -803,7 +806,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         {
           sheetName: '3. Asset Allocation',
           title: 'MyCFO — Strategic Asset Allocation & Liquidity Tiers',
-          subtitle: `Total Capitalization: ₹${portfolioData.totalAssets.toLocaleString('en-IN')} | Across 9 Core Asset Classes`,
+          subtitle: `Total Capitalization: ${currencySymbol}${portfolioData.totalAssets.toLocaleString(isUS ? 'en-US' : 'en-IN')} | Across 9 Core Asset Classes`,
           headers: sheet3Headers,
           rows: sheet3Rows,
           summaryRow: sheet3Summary,
@@ -812,7 +815,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         {
           sheetName: '4. Family Ownership',
           title: 'MyCFO — Family Entity Ownership & Member Distribution',
-          subtitle: `Total Family Wealth: ₹${portfolioData.netWorth.toLocaleString('en-IN')} | Across ${owners.length} Members`,
+          subtitle: `Total Family Wealth: ${currencySymbol}${portfolioData.netWorth.toLocaleString(isUS ? 'en-US' : 'en-IN')} | Across ${owners.length} Members`,
           headers: sheet4Headers,
           rows: sheet4Rows,
           summaryRow: sheet4Summary,
@@ -829,7 +832,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         {
           sheetName: '6. Liabilities Schedule',
           title: 'MyCFO — Debt Servicing & Amortization Schedule',
-          subtitle: `Total Outstanding Debt: ₹${portfolioData.totalLiabilities.toLocaleString('en-IN')} | Monthly EMI: ₹${portfolioData.totalMonthlyEMI.toLocaleString('en-IN')}`,
+          subtitle: `Total Outstanding Debt: ${currencySymbol}${portfolioData.totalLiabilities.toLocaleString(isUS ? 'en-US' : 'en-IN')} | Monthly EMI: ${currencySymbol}${portfolioData.totalMonthlyEMI.toLocaleString(isUS ? 'en-US' : 'en-IN')}`,
           headers: sheet6Headers,
           rows: sheet6Rows,
           summaryRow: sheet6Summary,
@@ -838,7 +841,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         {
           sheetName: '7. Insurance Portfolio',
           title: 'MyCFO — Life, Health & Protection Risk Portfolio',
-          subtitle: `Total Sum Assured: ₹${portfolioData.totalSumAssured.toLocaleString('en-IN')} | Annual Outflow: ₹${portfolioData.totalAnnualPremium.toLocaleString('en-IN')}`,
+          subtitle: `Total Sum Assured: ${currencySymbol}${portfolioData.totalSumAssured.toLocaleString(isUS ? 'en-US' : 'en-IN')} | Annual Outflow: ${currencySymbol}${portfolioData.totalAnnualPremium.toLocaleString(isUS ? 'en-US' : 'en-IN')}`,
           headers: sheet7Headers,
           rows: sheet7Rows,
           summaryRow: sheet7Summary,
@@ -933,19 +936,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
               <span>Export Report (Excel)</span>
             </button>
 
-            {/* Professional Tax Report PDF Button */}
-            <button
-              type="button"
-              onClick={() => handleGenerateTaxReport(selectedTaxFY)}
-              disabled={generatingTaxPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#004532] bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs shadow-xs hover:shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-95 disabled:opacity-50"
-              title="Generate comprehensive CA-grade Tax Report (PDF) with full schedules"
-            >
-              <span className="material-symbols-outlined text-[17px] text-[#b3efd4]">
-                {generatingTaxPdf ? 'hourglass_top' : 'picture_as_pdf'}
-              </span>
-              <span>{generatingTaxPdf ? 'Generating PDF...' : 'Tax Report (PDF)'}</span>
-            </button>
+
           </div>
         </header>
 
@@ -1168,21 +1159,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                 </div>
               </div>
 
-              {/* Download Tax Report Button */}
-              <button
-                type="button"
-                onClick={() => handleGenerateTaxReport(selectedTaxFY)}
-                disabled={generatingTaxPdf}
-                className="inline-flex items-center justify-center gap-2 h-11 px-5 bg-[#002d1f] hover:bg-[#003d2b] active:scale-98 text-white rounded-xl font-bold text-xs shadow-sm hover:shadow-md transition-all cursor-pointer border-none shrink-0 disabled:opacity-50 disabled:cursor-not-allowed group"
-                title="Download 14-page CA-grade Tax Report (PDF) with full schedules"
-              >
-                <span className="material-symbols-outlined text-[19px] text-[#b3efd4] group-hover:scale-110 transition-transform">
-                  {generatingTaxPdf ? 'hourglass_top' : 'picture_as_pdf'}
-                </span>
-                <span className="whitespace-nowrap font-bold text-xs text-white">
-                  {generatingTaxPdf ? 'Generating PDF...' : 'Download Tax Report (PDF)'}
-                </span>
-              </button>
+
 
             </div>
           </div>
@@ -1216,7 +1193,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                   </h4>
                 </div>
                 <span className="text-[9px] text-[#004532] font-semibold mt-1">
-                  {taxViewMode === 'STATUTORY' ? 'Exempt up to ₹1.25L u/s 112A' : 'Active ≥12m Holdings'}
+                  {taxViewMode === 'STATUTORY' ? (isUS ? 'Statutory US Capital Gains Thresholds' : 'Exempt up to ₹1.25L u/s 112A') : 'Active ≥12m Holdings'}
                 </span>
               </div>
 
@@ -1803,14 +1780,14 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                             {isActive ? (
                               <span className="font-black text-[#ba1a1a]">{fmtCurr(outstanding, true)}</span>
                             ) : (
-                              <span className="font-bold text-gray-400">₹0 / closed</span>
+                              <span className="font-bold text-gray-400">{currencySymbol}0 / closed</span>
                             )}
                           </td>
                           <td className="p-3 text-right">
                             {isActive ? (
                               <span className="font-bold text-[#ba1a1a]">{fmtCurr(emi)}/mo</span>
                             ) : (
-                              <span className="font-bold text-gray-400">₹0/mo</span>
+                              <span className="font-bold text-gray-400">{currencySymbol}0/mo</span>
                             )}
                           </td>
                           <td className="p-3 text-right font-extrabold text-[#725c00]">{rate.toFixed(2)}%</td>
@@ -1983,7 +1960,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
                   </div>
                   <div className="bg-[#f8faf6] p-2 rounded-lg border border-[#e1e3e0]">
                     <span className="text-[9px] font-bold text-[#1b6b51] block">15-Yr Debt</span>
-                    <span className="font-black text-[#1b6b51] text-[11px]">{portfolioData.portfolioAmort.projection15Yr > 0 ? fmtCurr(portfolioData.portfolioAmort.projection15Yr, true) : '₹0 Free'}</span>
+                    <span className="font-black text-[#1b6b51] text-[11px]">{portfolioData.portfolioAmort.projection15Yr > 0 ? fmtCurr(portfolioData.portfolioAmort.projection15Yr, true) : `${currencySymbol}0 Free`}</span>
                   </div>
                 </div>
               </div>

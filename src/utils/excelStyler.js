@@ -1,5 +1,6 @@
 import XLSX from 'xlsx-js-style';
 import { IMPORT_SCHEMAS } from './importSchemas';
+import { formatDateLocalized } from './localeConfig';
 
 /**
  * Standard Palette for MyCFO Styled Excel Workbooks
@@ -306,7 +307,7 @@ export function exportStyledReport({
   filename = 'MyCFO_Report.xlsx',
   sheetName = 'Portfolio Report',
   title = 'MyCFO Financial Report',
-  subtitle = `Generated on ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`,
+  subtitle = `Generated on ${formatDateLocalized(new Date(), 'short')}`,
   headers = [],
   rows = [],
   summaryRow = null,
@@ -348,7 +349,7 @@ export function exportMultiSheetWorkbook({
 
     const cleanSheetName = sanitizeSheetName(sheetConfig.sheetName, sheetIdx + 1, usedSheetNames);
     const title = String(sheetConfig.title || 'MyCFO Financial Report');
-    const subtitle = String(sheetConfig.subtitle || `Generated on ${new Date().toLocaleDateString('en-IN')}`);
+    const subtitle = String(sheetConfig.subtitle || `Generated on ${formatDateLocalized(new Date(), 'short')}`);
     const columnMeta = sheetConfig.columnMeta || {};
 
     // Clean data rows (ensure proper width & types)

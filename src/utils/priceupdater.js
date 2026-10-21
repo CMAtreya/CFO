@@ -3,6 +3,8 @@
 // Real-time and Daily Market Price Synchronizer for NSE/BSE Stocks & Mutual Funds
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { ICICI_TO_NSE_MAP, ISIN_TO_STOCK_MAP, guessStockFromRow, searchNSEEquityOnline } from './stockTickerResolver';
+
 /**
  * Checks if the Indian Stock Market (NSE/BSE) is currently live.
  * Regular trading hours: Monday - Friday, 09:15 AM to 03:30 PM IST (UTC+5:30)
@@ -206,6 +208,14 @@ export const fetchStockPrice = async (symbol, exchange = "NSE") => {
     return { success: false, error: 'Symbol is required' };
   }
 
+  // Pre-translate known ICICI Direct broker codes or ISINs
+  let rawClean = String(symbol).trim().toUpperCase();
+  if (ICICI_TO_NSE_MAP[rawClean]) {
+    symbol = ICICI_TO_NSE_MAP[rawClean];
+  } else if (ISIN_TO_STOCK_MAP[rawClean]) {
+    symbol = ISIN_TO_STOCK_MAP[rawClean].symbol;
+  }
+
   // 1. Electron IPC Handler (Bypasses CORS & proxy restrictions in Desktop .exe)
   if (typeof window !== 'undefined') {
     const api = window.api || window.electronAPI;
@@ -241,10 +251,24 @@ export const fetchStockPrice = async (symbol, exchange = "NSE") => {
     }
 
     // Yahoo Finance Chart API endpoint (provides real-time CMP, previous close, highs, lows)
+    let json = null;
     const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSymbol)}?interval=1d&range=1d`;
-    const json = await fetchJson(yahooUrl);
+    try {
+      json = await fetchJson(yahooUrl);
+    } catch (chartErr) {
+      // If direct query failed, try online resolution fallback
+      const resolved = await searchNSEEquityOnline(cleanSymbol.replace('.NS', '').replace('.BO', ''));
+      if (resolved && resolved.symbol) {
+        const retrySuffix = resolved.exchange === 'BSE' ? '.BO' : '.NS';
+        cleanSymbol = `${resolved.symbol}${retrySuffix}`;
+        const retryUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSymbol)}?interval=1d&range=1d`;
+        json = await fetchJson(retryUrl);
+      } else {
+        throw chartErr;
+      }
+    }
 
-    if (!json.chart?.result?.[0]) {
+    if (!json?.chart?.result?.[0]) {
       throw new Error(`No quote data found for ${cleanSymbol}`);
     }
 
@@ -421,8 +445,11 @@ export const batchUpdateStockPrices = async (stocks, onProgress) => {
     
     if (result.success && result.data && result.data.price > 0) {
       // Update record with live market price and today's day change
+      const resolvedSymbol = result.data.cleanSymbol || stock.symbol;
       const updatedStock = {
         ...stock,
+        symbol: resolvedSymbol,
+        companyName: stock.companyName && !stock.companyName.startsWith('STOCK_') ? stock.companyName : (result.data.name || resolvedSymbol),
         cmp: Number(result.data.price),
         previousClose: result.data.previousClose ? Number(result.data.previousClose) : stock.previousClose,
         dayChange: result.data.dayChange !== undefined ? Number(result.data.dayChange) : stock.dayChange,
@@ -435,25 +462,61 @@ export const batchUpdateStockPrices = async (stocks, onProgress) => {
       
       if (onProgress) {
         onProgress(i + 1, stocks.length, {
-          symbol: stock.symbol,
+          symbol: updatedStock.symbol,
           status: 'success',
           price: result.data.price,
           dayChangePercent: result.data.dayChangePercent
         });
       }
     } else {
-      // Keep existing stock record if update failed
-      failed.push({
-        ...stock,
-        error: result.error || 'Failed to fetch live price'
-      });
-      
-      if (onProgress) {
-        onProgress(i + 1, stocks.length, {
-          symbol: stock.symbol,
-          status: 'failed',
-          error: result.error
+      // Auto-recovery: If failed, attempt to guess the stock using other record fields
+      const guessed = guessStockFromRow(stock);
+      let recovered = null;
+
+      if (guessed && guessed.symbol && guessed.symbol !== sym) {
+        try {
+          const retryResult = await fetchStockPrice(guessed.symbol, guessed.exchange || ex);
+          if (retryResult.success && retryResult.data && retryResult.data.price > 0) {
+            recovered = {
+              ...stock,
+              symbol: retryResult.data.cleanSymbol || guessed.symbol,
+              companyName: stock.companyName || retryResult.data.name || guessed.companyName,
+              exchange: guessed.exchange || ex,
+              cmp: Number(retryResult.data.price),
+              previousClose: retryResult.data.previousClose ? Number(retryResult.data.previousClose) : stock.previousClose,
+              dayChange: retryResult.data.dayChange !== undefined ? Number(retryResult.data.dayChange) : stock.dayChange,
+              dayChangePercent: retryResult.data.dayChangePercent !== undefined ? Number(retryResult.data.dayChangePercent) : stock.dayChangePercent,
+              dayHigh: retryResult.data.dayHigh ? Number(retryResult.data.dayHigh) : stock.dayHigh,
+              dayLow: retryResult.data.dayLow ? Number(retryResult.data.dayLow) : stock.dayLow,
+              lastPriceUpdated: new Date().toISOString()
+            };
+            updated.push(recovered);
+            if (onProgress) {
+              onProgress(i + 1, stocks.length, {
+                symbol: recovered.symbol,
+                status: 'success',
+                price: retryResult.data.price,
+                dayChangePercent: retryResult.data.dayChangePercent
+              });
+            }
+          }
+        } catch {}
+      }
+
+      if (!recovered) {
+        // Keep existing stock record if update failed
+        failed.push({
+          ...stock,
+          error: result.error || 'Failed to fetch live price'
         });
+        
+        if (onProgress) {
+          onProgress(i + 1, stocks.length, {
+            symbol: stock.symbol,
+            status: 'failed',
+            error: result.error
+          });
+        }
       }
     }
     

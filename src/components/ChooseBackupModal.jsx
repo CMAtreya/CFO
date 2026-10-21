@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { getRegionLocale } from '../utils/localeConfig';
 
 export default function ChooseBackupModal({
   isOpen,
@@ -59,7 +60,7 @@ export default function ChooseBackupModal({
       const diffDays = Math.floor(diffHours / 24);
       if (diffDays === 1) return 'Yesterday';
       if (diffDays < 30) return `${diffDays} days ago`;
-      return date.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' });
+      return date.toLocaleDateString(getRegionLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
     } catch {
       return 'Recent';
     }
@@ -68,7 +69,7 @@ export default function ChooseBackupModal({
   const formatAbsoluteTime = (isoString) => {
     if (!isoString) return '';
     try {
-      return new Date(isoString).toLocaleString('en-IN', {
+      return new Date(isoString).toLocaleString(getRegionLocale(), {
         day: 'numeric',
         month: 'short',
         year: 'numeric',

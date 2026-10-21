@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatCurrencyLocalized } from '../utils/localeConfig';
 
 export function StockMergeModal({
   isOpen,
@@ -151,19 +152,19 @@ export function StockMergeModal({
                   <div>
                     <div className="text-[10px] text-outline uppercase font-semibold tracking-wider">Existing Position</div>
                     <div className="font-bold text-on-surface mt-0.5">
-                      {existingQty} shares @ ₹{existingPrice.toLocaleString('en-IN')}
+                      {existingQty} shares @ {formatCurrencyLocalized(existingPrice, false, false)}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] text-primary uppercase font-semibold tracking-wider">Import Position</div>
                     <div className="font-bold text-primary mt-0.5">
-                      +{newQty} shares @ ₹{newPrice.toLocaleString('en-IN')}
+                      +{newQty} shares @ {formatCurrencyLocalized(newPrice, false, false)}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] text-[#1b6b51] uppercase font-semibold tracking-wider">Merged Position</div>
                     <div className="font-bold text-[#1b6b51] mt-0.5">
-                      {mergedQty} shares @ ₹{mergedPrice.toLocaleString('en-IN')}
+                      {mergedQty} shares @ {formatCurrencyLocalized(mergedPrice, false, false)}
                     </div>
                   </div>
                 </div>

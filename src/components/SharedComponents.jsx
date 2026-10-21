@@ -7,6 +7,7 @@ import { createContext, useContext, useState, useRef, useEffect } from 'react';
 import { FiArrowLeft } from 'react-icons/fi';
 import { theme, icons } from '../utils/constants';
 import { fmtCurr, fmtPct, genId, parseCSVLine } from '../utils/formatters';
+import { formatCurrencyLocalized } from '../utils/localeConfig';
 import { parseCAMSTextDirect, categorizeScheme, convertCasDateToISO, generateCandidatePasswords } from '../utils/casparser';
 
 import { sanitizeNumericInput, formatIndianNumber } from '../utils/numberFormat';
@@ -20,58 +21,8 @@ export const SectionNavigationContext = createContext({ goBack: null });
 
 export const useSectionNavigation = () => useContext(SectionNavigationContext);
 
-export const EdgeBackButton = ({ show }) => {
-  const navigation = useSectionNavigation();
-  const onClick = navigation.goBack;
-  const [hovered, setHovered] = useState(false);
-
-  if (!show || !onClick) return null;
-
-  return (
-    <div
-      aria-hidden="true"
-      style={{
-        position: 'fixed',
-        left: 0,
-        top: 0,
-        width: 10,
-        height: '100vh',
-        zIndex: 1200,
-        pointerEvents: 'auto',
-      }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      <div
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: '50%',
-          width: 10,
-          height: 120,
-          transform: 'translateY(-50%)',
-          background: 'transparent',
-        }}
-      />
-      <button
-        type="button"
-        className="back-button"
-        onClick={onClick}
-        aria-label="Back"
-        title="Back"
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: '50%',
-          transform: hovered ? 'translate(12px, -50%)' : 'translate(-120%, -50%)',
-          opacity: hovered ? 1 : 0,
-          transition: 'transform 180ms ease, opacity 180ms ease',
-        }}
-      >
-        <FiArrowLeft />
-      </button>
-    </div>
-  );
+export const EdgeBackButton = () => {
+  return null;
 };
 
 // ─── Toast ─────────────────────────────────────────────────────────────────────
@@ -1012,8 +963,8 @@ export const CASImportModal = ({ owners, existingData, onImport, onClose }) => {
                       <td className="mono" style={{ padding: '10px 12px', color: theme.text }}>{record.folioNo}</td>
                       <td style={{ padding: '10px 12px', color: theme.text }}>{record.schemeName.substring(0, 50)}...</td>
                       <td className="mono" style={{ padding: '10px 12px', color: theme.text, textAlign: 'right' }}>{record.unitBalance.toFixed(3)}</td>
-                      <td className="mono" style={{ padding: '10px 12px', color: theme.text, textAlign: 'right' }}>₹{record.nav.toFixed(2)}</td>
-                      <td className="mono" style={{ padding: '10px 12px', color: theme.accentGreen, fontWeight: 600, textAlign: 'right' }}>₹{fmtCurr(record.marketValue)}</td>
+                      <td className="mono" style={{ padding: '10px 12px', color: theme.text, textAlign: 'right' }}>{formatCurrencyLocalized(record.nav, false, true)}</td>
+                      <td className="mono" style={{ padding: '10px 12px', color: theme.accentGreen, fontWeight: 600, textAlign: 'right' }}>{fmtCurr(record.marketValue)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -101,8 +101,8 @@ let activeSession = {
 // ─── Legacy Database Migration Engine ─────────────────────────────────────────
 function findLegacyDatabasePaths() {
   const candidates = [
-    path.join(userDataPath, 'mycfo.db'),
-    path.join(userDataPath, 'data.db'),
+    path.join(defaultUserDataPath, 'mycfo.db'),
+    path.join(defaultUserDataPath, 'data.db'),
     path.join(app.getPath('appData'), 'MyCFO', 'mycfo.db'),
     path.join(app.getPath('appData'), 'mycfo', 'mycfo.db'),
     path.join(app.getPath('appData'), 'MyCFO', 'data.db'),
@@ -1614,6 +1614,144 @@ async function fetchYahooSearch(query) {
   return await res.json();
 }
 
+// Comprehensive ICICI Direct & Broker mnemonic code to official NSE symbol mapping
+const ICICI_TO_NSE_MAIN_MAP = {
+  'INFTEC': 'INFY', 'HDFBAN': 'HDFCBANK', 'RELIND': 'RELIANCE', 'STABAN': 'SBIN',
+  'LARTOU': 'LT', 'ICIBAN': 'ICICIBANK', 'AXIBAN': 'AXISBANK', 'KOTMAH': 'KOTAKBANK',
+  'TATMOT': 'TATAMOTORS', 'TATMTR': 'TATAMOTORS', 'TATSTE': 'TATASTEEL', 'TATCON': 'TCS',
+  'TATCNS': 'TCS', 'BHAAIR': 'BHARTIARTL', 'HINLEV': 'HINDUNILVR', 'ASIPAI': 'ASIANPAINT',
+  'MARUTI': 'MARUTI', 'SUNPHA': 'SUNPHARMA', 'TITIND': 'TITAN', 'BAJFIN': 'BAJFINANCE',
+  'BAFINS': 'BAJAJFINSV', 'MAHMAH': 'M&M', 'POWGRI': 'POWERGRID', 'NTPC': 'NTPC',
+  'COALIN': 'COALINDIA', 'ULTCEM': 'ULTRACEMCO', 'NESIND': 'NESTLEIND', 'GRAIND': 'GRASIM',
+  'ADAPOR': 'ADANIPORTS', 'ADAENT': 'ADANIENT', 'TECHMA': 'TECHM', 'HCLTEC': 'HCLTECH',
+  'DIVLAB': 'DIVISLAB', 'DRREDD': 'DRREDDY', 'APOHOS': 'APOLLOHOSP', 'BAAUTO': 'BAJAJ-AUTO',
+  'EICMOT': 'EICHERMOT', 'HERHON': 'HEROMOTOCO', 'BHAPET': 'BPCL', 'INDOIL': 'IOC',
+  'ONGC': 'ONGC', 'HINDAL': 'HINDALCO', 'JSWSTE': 'JSWSTEEL', 'TATPOW': 'TATAPOWER',
+  'BHAHEA': 'BHEL', 'WIPRO': 'WIPRO', 'CIPLA': 'CIPLA', 'ITC': 'ITC',
+  'BANBAR': 'BANKBARODA', 'PUNNAT': 'PNB', 'CANBAN': 'CANBK', 'FEDBAN': 'FEDERALBNK',
+  'INDBA': 'INDUSINDBK', 'IDFBAN': 'IDFCFIRSTB', 'YESBAN': 'YESBANK', 'CENTRA': 'CENTRALBK',
+  'MAHBAN': 'MAHABANK', 'UCOBAN': 'UCOBANK', 'INDOVE': 'IOB', 'KARVYS': 'KARURVYSYA',
+  'DCBBAN': 'DCBBANK', 'RBLBAN': 'RBLBANK', 'CSBBAN': 'CSBBANK', 'SOUIND': 'SOUTHBANK',
+  'UTIBAN': 'AXISBANK', 'LICHOU': 'LICHSGFIN', 'L&TFH': 'LTF', 'LTF': 'LTF',
+  'CHOMAN': 'CHOLAFIN', 'MUTFIN': 'MUTHOOTFIN', 'MANFIN': 'MANAPPURAM', 'POWFIN': 'PFC',
+  'REC': 'RECLTD', 'RECLTD': 'RECLTD', 'IREDA': 'IREDA', 'JIOFIN': 'JIOFIN',
+  'MAXFIN': 'MFSL', 'SBILIF': 'SBILIFE', 'HDCLIF': 'HDFCLIFE', 'ICIPRU': 'ICICIPRULI',
+  'ICILOM': 'ICICIGI', 'LICI': 'LICI', 'STARHE': 'STARHEALTH', 'CDSL': 'CDSL',
+  'BSE': 'BSE', 'MCX': 'MCX', 'CAMS': 'CAMS', 'KFIN': 'KFINTECH', 'ANGONE': 'ANGELONE',
+  'MOTWAL': 'MOTILALOFS', 'EDELWE': 'EDELWEISS', 'NUVAMA': 'NUVAMA', 'GEOJIT': 'GEOJITFSL',
+  'UTIAMC': 'UTIAMC', 'NAMIND': 'NAM-INDIA', 'HDFCAM': 'HDFCAMC', 'PRUSHA': 'PRUDENT',
+  'ANANDR': 'ANANDRATHI', 'IIFL': 'IIFL', 'TRENT': 'TRENT', 'AVEUPR': 'DMART',
+  'DMART': 'DMART', 'PAGEIN': 'PAGEIND', 'BATAIN': 'BATAINDIA', 'RELAXO': 'RELAXO',
+  'VARBEV': 'VBL', 'VBL': 'VBL', 'JUBLFO': 'JUBLFOOD', 'DEVINT': 'DEVYANI',
+  'RESTAU': 'RBA', 'WESTLI': 'WESTLIFE', 'TATACO': 'TATACONSUM', 'DABUR': 'DABUR',
+  'GODCP': 'GODREJCP', 'GODCON': 'GODREJCP', 'MARICO': 'MARICO', 'COLPAL': 'COLPAL',
+  'BRITAN': 'BRITANNIA', 'EMAMIL': 'EMAMILTD', 'JYOLAB': 'JYOTHYLAB', 'PGHH': 'PGHH',
+  'GILLET': 'GILLETTE', 'BHARAT': 'BHARATFORG', 'MOTSUM': 'MOTHERSON', 'SAMMOT': 'MOTHERSON',
+  'MOTHER': 'MOTHERSON', 'BOSCH': 'BOSCHLTD', 'MRF': 'MRF', 'BALIND': 'BALKRISIND',
+  'APOTYR': 'APOLLOTYRE', 'EXIIND': 'EXIDEIND', 'AMARAJ': 'ARE&M', 'SONACO': 'SONACOMS',
+  'CEAT': 'CEATLTD', 'JKTYRE': 'JKTYRE', 'TIINDI': 'TIINDIA', 'PERSYS': 'PERSISTENT',
+  'COFORG': 'COFORGE', 'NIITTE': 'COFORGE', 'MPHASI': 'MPHASIS', 'LTTS': 'LTTS',
+  'LTIM': 'LTIM', 'LTINFO': 'LTIM', 'KPITTE': 'KPITTECH', 'TATTEC': 'TATATECH',
+  'CYIENT': 'CYIENT', 'TATELX': 'TATAELXSI', 'HAPPIS': 'HAPPSTMNDS', 'BSOFT': 'BSOFT',
+  'ZENSAR': 'ZENSARTECH', 'SONATA': 'SONATSOFTW', 'INTTEL': 'INTELLECT', 'TANLA': 'TANLA',
+  'ZOMATO': 'ZOMATO', 'PAYTM': 'PAYTM', 'ONE97': 'PAYTM', 'NYKAA': 'NYKAA',
+  'FSNECO': 'NYKAA', 'DELHIV': 'DELHIVERY', 'LUPIN': 'LUPIN', 'AUROPH': 'AUROPHARMA',
+  'TORPHA': 'TORNTPHARM', 'ALKEM': 'ALKEM', 'ZYDUS': 'ZYDUSLIFE', 'CADHEA': 'ZYDUSLIFE',
+  'MANPHA': 'MANKIND', 'BIOCON': 'BIOCON', 'GLENMA': 'GLENMARK', 'IPCALA': 'IPCALAB',
+  'LAURUS': 'LAURUSLABS', 'SYNGEN': 'SYNGENE', 'KIMS': 'KIMS', 'MEDANT': 'MEDANTA',
+  'MAXHEA': 'MAXHEALTH', 'FORTIS': 'FORTIS', 'NARHRU': 'NH', 'DRLAL': 'LALPATHLAB',
+  'DEENEW': 'DEEPAKNTR', 'DEENIT': 'DEEPAKNTR', 'CHAMBL': 'CHAMBLFERT', 'COROMA': 'COROMANDEL',
+  'GUJFLU': 'FLUOROCHEM', 'SRF': 'SRF', 'AARIND': 'AARTIIND', 'ATUL': 'ATUL',
+  'VINATI': 'VINATIORGA', 'NAVIN': 'NAVINFLUOR', 'PIIND': 'PIIND', 'UPL': 'UPL',
+  'SOLAR': 'SOLARINDS', 'POLCAB': 'POLYCAB', 'HAVELL': 'HAVELLS', 'PIDIND': 'PIDILITIND',
+  'BERPAI': 'BERGEPAINT', 'INDIA': 'INDIGOPNTS', 'KANSAI': 'KANSAINER', 'ASTRAL': 'ASTRAL',
+  'SUPIND': 'SUPREMEIND', 'FINPIP': 'FINPIPE', 'KAIIND': 'KAJARIACER', 'AMBUJA': 'AMBUJACEM',
+  'AMBCE': 'AMBUJACEM', 'ACC': 'ACC', 'SHRCEM': 'SHREECEM', 'DALBHA': 'DALBHARAT',
+  'RAMCEM': 'RAMCOCEM', 'JKCEME': 'JKCEMENT', 'JINDAL': 'JINDALSTEL', 'SAIL': 'SAIL',
+  'NMDC': 'NMDC', 'NATALU': 'NATIONALUM', 'HINZIN': 'HINDZINC', 'APLAPO': 'APLAPOLLO',
+  'VEDLIM': 'VEDL', 'VEDANT': 'VEDL', 'GODPRO': 'GODREJPROP', 'DLF': 'DLF',
+  'OBEROI': 'OBEROIRLTY', 'PHOENI': 'PHOENIXLTD', 'PRESTI': 'PRESTIGE', 'BRIENT': 'BRIGADE',
+  'SOBHA': 'SOBHA', 'MACPRO': 'LODHA', 'RVNL': 'RVNL', 'RAILVI': 'RVNL',
+  'IRCON': 'IRCON', 'RAILTE': 'RAILTEL', 'TITAGA': 'TITAGARH', 'HAL': 'HAL',
+  'BEL': 'BEL', 'BEML': 'BEML', 'MAZDOC': 'MAZDOCK', 'COCHIN': 'COCHINSHIP',
+  'IRCTC': 'IRCTC', 'CONCOR': 'CONCOR', 'SIEMEN': 'SIEMENS', 'SIELTD': 'SIEMENS',
+  'ABB': 'ABB', 'CUMIND': 'CUMMINSIND', 'VOLTAS': 'VOLTAS', 'THERMA': 'THERMAX',
+  'SUZLON': 'SUZLON', 'INOXWI': 'INOXWIND', 'NHPC': 'NHPC', 'SJVN': 'SJVN',
+  'TORPOW': 'TORNTPOWER', 'CESC': 'CESC', 'JSP': 'JSWENERGY', 'JSWPOW': 'JSWENERGY',
+  'ADAGRE': 'ADANIGREEN', 'ADATRA': 'ADANIENSOL', 'ADAPOW': 'ADANIPOWER', 'ATGL': 'ATGL',
+  'ADWIL': 'AWL', 'GAIL': 'GAIL', 'PETLNG': 'PETRONET', 'GUJGAS': 'GUJGASLTD',
+  'INDPET': 'HINDPETRO', 'MANGAS': 'MGL', 'INDGAS': 'IGL', 'OILIND': 'OIL',
+  'INTAVI': 'INDIGO', 'PVRINO': 'PVRINOX', 'ZEEENT': 'ZEEL', 'SUNTV': 'SUNTV',
+  'TATCOM': 'TATACOMM', 'TATINV': 'TATAINVEST', 'HONAUT': 'HONAUT', '3MIND': '3MINDIA'
+};
+
+const ISIN_TO_STOCK_MAIN_MAP = {
+  'INE002A01018': 'RELIANCE', 'INE009A01021': 'INFY', 'INE040A01034': 'HDFCBANK',
+  'INE467B01029': 'TCS', 'INE062A01020': 'SBIN', 'INE018A01030': 'LT',
+  'INE090A01021': 'ICICIBANK', 'INE397D01024': 'BHARTIARTL', 'INE238A01034': 'AXISBANK',
+  'INE237A01028': 'KOTAKBANK', 'INE155A01022': 'TATAMOTORS', 'INE081A01012': 'TATASTEEL',
+  'INE030A01027': 'HINDUNILVR', 'INE154A01025': 'ITC', 'INE075A01022': 'WIPRO',
+  'INE296A01024': 'BAJFINANCE', 'INE918I01018': 'BAJAJFINSV', 'INE101A01026': 'M&M',
+  'INE021A01026': 'ASIANPAINT', 'INE585B01010': 'MARUTI', 'INE044A01036': 'SUNPHARMA',
+  'INE280A01028': 'TITAN', 'INE752E01010': 'POWERGRID', 'INE733E01010': 'NTPC',
+  'INE522F01014': 'COALINDIA', 'INE481G01011': 'ULTRACEMCO', 'INE239A01016': 'NESTLEIND',
+  'INE047A01021': 'GRASIM', 'INE742F01042': 'ADANIPORTS', 'INE423A01024': 'ADANIENT',
+  'INE669C01036': 'TECHM', 'INE860A01027': 'HCLTECH', 'INE361B01024': 'DIVISLAB',
+  'INE089A01023': 'DRREDDY', 'INE437A01024': 'APOLLOHOSP', 'INE917I01010': 'BAJAJ-AUTO',
+  'INE066A01013': 'EICHERMOT', 'INE158A01026': 'HEROMOTOCO', 'INE029A01011': 'BPCL',
+  'INE242A01010': 'IOC', 'INE213A01029': 'ONGC', 'INE038A01020': 'HINDALCO',
+  'INE019A01038': 'JSWSTEEL', 'INE245A01021': 'TATAPOWER', 'INE257A01026': 'BHEL',
+  'INE059A01026': 'CIPLA', 'INE028A01039': 'BANKBARODA', 'INE160A01022': 'PNB',
+  'INE476A01014': 'CANBK', 'INE171A01029': 'FEDERALBNK', 'INE095A01012': 'INDUSINDBK',
+  'INE092T01019': 'IDFCFIRSTB', 'INE528G01035': 'YESBANK', 'INE758T01015': 'ZOMATO',
+  'INE982J01020': 'PAYTM', 'INE388Y01029': 'NYKAA', 'INE148I01020': 'DELHIVERY',
+  'INE455K01017': 'POLYCAB', 'INE176B01034': 'HAVELLS', 'INE318A01026': 'PIDILITIND',
+  'INE463A01038': 'BERGEPAINT', 'INE003A01024': 'SIEMENS', 'INE117A01022': 'ABB',
+  'INE299A01018': 'CUMMINSIND', 'INE226A01021': 'VOLTAS', 'INE192A01025': 'TATACONSUM',
+  'INE016A01026': 'DABUR', 'INE102D01028': 'GODREJCP', 'INE196A01026': 'MARICO',
+  'INE182A01018': 'COLPAL', 'INE216A01030': 'BRITANNIA', 'INE200M01021': 'VBL',
+  'INE646L01027': 'INDIGO', 'INE335Y01020': 'IRCTC', 'INE111A01025': 'CONCOR',
+  'INE066F01012': 'HAL', 'INE263A01024': 'BEL', 'INE258A01016': 'BEML',
+  'INE249Z01012': 'MAZDOCK', 'INE704P01017': 'COCHINSHIP', 'INE465A01025': 'BHARATFORG',
+  'INE775A01035': 'MOTHERSON', 'INE323A01026': 'BOSCHLTD', 'INE883A01011': 'MRF',
+  'INE787D01026': 'BALKRISIND', 'INE438A01022': 'APOLLOTYRE', 'INE302A01020': 'EXIDEIND',
+  'INE885A01032': 'ARE&M', 'INE115A01026': 'LICHSGFIN', 'INE498L01015': 'LTF',
+  'INE121A01024': 'CHOLAFIN', 'INE414G01012': 'MUTHOOTFIN', 'INE522D01027': 'MANAPPURAM',
+  'INE134E01011': 'PFC', 'INE020B01018': 'RECLTD', 'INE202E01016': 'IREDA',
+  'INE758E01017': 'JIOFIN', 'INE180A01020': 'MFSL', 'INE123W01016': 'SBILIFE',
+  'INE795G01014': 'HDFCLIFE', 'INE726G01019': 'ICICIPRULI', 'INE765G01017': 'ICICIGI',
+  'INE324A01024': 'LICI', 'INE575P01011': 'STARHEALTH', 'INE849A01020': 'TRENT',
+  'INE192R01011': 'DMART', 'INE761H01022': 'PAGEIND', 'INE176A01028': 'BATAINDIA',
+  'INE180R01018': 'JUBLFOOD', 'INE326A01037': 'LUPIN', 'INE406A01037': 'AUROPHARMA',
+  'INE685A01028': 'TORNTPHARM', 'INE540L01014': 'ALKEM', 'INE010B01027': 'ZYDUSLIFE',
+  'INE634S01028': 'MANKIND', 'INE376G01013': 'BIOCON', 'INE935A01035': 'GLENMARK',
+  'INE571A01038': 'IPCALAB', 'INE947Q01028': 'LAURUSLABS', 'INE398R01022': 'SYNGENE',
+  'INE262H01013': 'PERSISTENT', 'INE591G01017': 'COFORGE', 'INE356A01018': 'MPHASIS',
+  'INE672K01025': 'LTTS', 'INE214T01019': 'LTIM', 'INE04NK01011': 'KPITTECH',
+  'INE142Z01019': 'TATATECH', 'INE643A01025': 'CYIENT', 'INE670A01012': 'TATAELXSI',
+  'INE043D01016': 'SUZLON', 'INE066P01011': 'INOXWIND', 'INE288B01029': 'DEEPAKNTR',
+  'INE647O01011': 'SRF', 'INE769A01020': 'AARTIIND', 'INE100A01010': 'ATUL',
+  'INE410B01037': 'VINATIORGA', 'INE048G01026': 'NAVINFLUOR', 'INE603J01030': 'PIIND',
+  'INE628A01036': 'UPL', 'INE343H01029': 'SOLARINDS', 'INE006I01046': 'ASTRAL',
+  'INE578A01017': 'SUPREMEIND', 'INE455A01022': 'KAJARIACER', 'INE079A01024': 'AMBUJACEM',
+  'INE012A01025': 'ACC', 'INE070A01015': 'SHREECEM', 'INE00R701025': 'DALBHARAT',
+  'INE785M01013': 'JKCEMENT', 'INE749A01030': 'JINDALSTEL', 'INE114A01011': 'SAIL',
+  'INE584A01023': 'NMDC', 'INE139A01034': 'NATIONALUM', 'INE267A01025': 'HINDZINC',
+  'INE702C01027': 'APLAPOLLO', 'INE205A01025': 'VEDL', 'INE484J01027': 'GODREJPROP',
+  'INE271C01023': 'DLF', 'INE093I01010': 'OBEROIRLTY', 'INE211B01039': 'PHOENIXLTD',
+  'INE411H01032': 'RVNL', 'INE562Z01011': 'IRCON', 'INE073L01015': 'RAILTEL',
+  'INE615H01020': 'TITAGARH', 'INE813H01021': 'NHPC', 'INE002L01015': 'SJVN',
+  'INE814H01011': 'TORNTPOWER', 'INE486A01021': 'CESC', 'INE121E01018': 'JSWENERGY',
+  'INE364U01010': 'ADANIGREEN', 'INE931S01010': 'ADANIENSOL', 'INE814A01012': 'ADANIPOWER',
+  'INE399G01023': 'ATGL', 'INE699H01024': 'AWL', 'INE129A01019': 'GAIL',
+  'INE348B01021': 'PETRONET', 'INE844O01030': 'GUJGASLTD', 'INE094A01015': 'HINDPETRO',
+  'INE002S01010': 'MGL', 'INE203G01027': 'IGL', 'INE274J01014': 'OIL',
+  'INE735W01017': 'CDSL', 'INE118H01025': 'BSE', 'INE745G01035': 'MCX',
+  'INE596I01012': 'CAMS', 'INE138Y01010': 'KFINTECH', 'INE732I01013': 'ANGELONE',
+  'INE338I01027': 'MOTILALOFS', 'INE298J01013': 'NAM-INDIA', 'INE127D01025': 'HDFCAMC',
+  'INE179A01014': 'PGHH', 'INE151A01013': 'TATACOMM', 'INE672A01018': 'TATAINVEST'
+};
+
 async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
   if (!symbol || !String(symbol).trim()) {
     return { success: false, error: 'Symbol is required' };
@@ -1622,12 +1760,23 @@ async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
   let clean = String(symbol).trim().toUpperCase();
   const ex = String(exchange || 'NSE').trim().toUpperCase();
 
-  // If ISIN provided (e.g. INE002A01018), resolve ticker via search
-  if (/^IN[E|F|A-Z0-9]{10}\d$/i.test(clean)) {
+  // 1. Check direct ICICI Direct / Broker Code translation
+  if (ICICI_TO_NSE_MAIN_MAP[clean]) {
+    clean = ICICI_TO_NSE_MAIN_MAP[clean];
+  }
+
+  // 2. Check direct ISIN Dictionary Mapping
+  if (ISIN_TO_STOCK_MAIN_MAP[clean]) {
+    clean = ISIN_TO_STOCK_MAIN_MAP[clean];
+  } else if (/^IN[E|F|A-Z0-9]{9}\d$/i.test(clean)) {
+    // Valid 12-char Indian ISIN - resolve ticker via Yahoo search strictly for Indian equities
     try {
       const searchRes = await fetchYahooSearch(clean);
       if (searchRes.quotes && searchRes.quotes.length > 0) {
-        clean = searchRes.quotes[0].symbol;
+        const indianQuote = searchRes.quotes.find(q => q.symbol && (q.symbol.endsWith('.NS') || q.symbol.endsWith('.BO')));
+        if (indianQuote) {
+          clean = indianQuote.symbol;
+        }
       }
     } catch {}
   }
@@ -1637,12 +1786,12 @@ async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
   if (clean.includes('.') || clean.includes('=') || clean.startsWith('^')) {
     candidates.push(clean);
   } else if (ex === 'BSE' || ex === 'BOM') {
-    candidates.push(`${clean}.BO`, `${clean}.NS`, clean);
+    candidates.push(`${clean}.BO`, `${clean}.NS`);
   } else if (ex === 'NASDAQ' || ex === 'NYSE' || ex === 'NYQ' || ex === 'NMS') {
-    candidates.push(clean, `${clean}.NS`, `${clean}.BO`);
+    candidates.push(clean);
   } else {
-    // Default to NSE first (.NS), then BSE (.BO), then raw
-    candidates.push(`${clean}.NS`, `${clean}.BO`, clean);
+    // Default to NSE first (.NS), then BSE (.BO) - DO NOT add naked symbol for Indian exchanges to avoid hitting foreign ADRs
+    candidates.push(`${clean}.NS`, `${clean}.BO`);
   }
 
   let lastError = null;
@@ -1673,6 +1822,12 @@ async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
             latestPrice = meta.chartPreviousClose || meta.previousClose;
           }
           if (latestPrice && Number(latestPrice) > 0) {
+            // Guard against wrong currency: if exchange is NSE/BSE, ensure INR
+            const currency = meta.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') ? 'INR' : 'USD');
+            if ((ex === 'NSE' || ex === 'BSE') && currency !== 'INR' && !sym.endsWith('.NS') && !sym.endsWith('.BO')) {
+              continue; // Skip non-INR quote for Indian equity
+            }
+
             const prevClose = Number(meta.chartPreviousClose ?? meta.previousClose ?? latestPrice);
             const dayChange = Math.round((Number(latestPrice) - prevClose) * 100) / 100;
             const dayChangePercent = prevClose > 0 ? Math.round(((Number(latestPrice) - prevClose) / prevClose) * 10000) / 100 : 0;
@@ -1688,7 +1843,7 @@ async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
                 dayChangePercent,
                 dayHigh: Number(meta.regularMarketDayHigh || meta.dayHigh || latestPrice),
                 dayLow: Number(meta.regularMarketDayLow || meta.dayLow || latestPrice),
-                currency: meta.currency || (sym.endsWith('.NS') || sym.endsWith('.BO') ? 'INR' : 'USD'),
+                currency: currency,
                 exchange: meta.exchangeName || ex || 'NSE',
                 marketState: meta.marketState || 'REGULAR',
                 lastUpdated: new Date(meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now()).toISOString()
@@ -1704,9 +1859,10 @@ async function resolveAndFetchStockPrice(symbol, exchange = 'NSE') {
 
   // Fallback: If direct candidates failed, query search for matching NSE/BSE ticker
   try {
-    const searchRes = await fetchYahooSearch(symbol);
+    const searchRes = await fetchYahooSearch(clean || symbol);
     if (searchRes.quotes && searchRes.quotes.length > 0) {
-      const topQuote = searchRes.quotes.find(q => q.symbol && (q.symbol.endsWith('.NS') || q.symbol.endsWith('.BO'))) || searchRes.quotes[0];
+      // Strictly look for Indian quotes (.NS or .BO) to prevent foreign ADRs with wrong currency
+      const topQuote = searchRes.quotes.find(q => q.symbol && (q.symbol.endsWith('.NS') || q.symbol.endsWith('.BO') || q.exchange === 'NSI' || q.exchange === 'BSE'));
       if (topQuote && topQuote.symbol && !candidates.includes(topQuote.symbol)) {
         return await resolveAndFetchStockPrice(topQuote.symbol, topQuote.exchange || exchange);
       }
@@ -2109,6 +2265,7 @@ let mainWindow;
 function createWindow() {
   mainWindow = new BrowserWindow({
     title: 'MyCFO — Family Financial Office',
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

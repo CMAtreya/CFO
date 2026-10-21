@@ -118,5 +118,122 @@ describe('Stocks Excel/CSV Import Merging Logic', () => {
             expect(imported[7].qty).toBe(500);
         }
     });
+
+    test('ICICI Direct export rows are recognized and auto-resolved to official NSE tickers', async () => {
+        const { detectBrokerFormat, remapBrokerRows } = await import('../importSchemas');
+        const { guessStockFromRow } = await import('../stockTickerResolver');
+
+        const iciciRawRows = [
+            {
+                'Stock Code': 'INFTEC',
+                'Company Name': 'Infosys Limited',
+                'ISIN': 'INE009A01021',
+                'Quantity': 100,
+                'Average Cost Price': 1450.5,
+                'Current Market Price': 1850.0
+            },
+            {
+                'Stock Code': 'HDFBAN',
+                'Company Name': 'HDFC Bank Ltd',
+                'ISIN': 'INE040A01034',
+                'Quantity': 50,
+                'Average Cost Price': 1520.0,
+                'Current Market Price': 1680.0
+            },
+            {
+                'Stock Code': 'RELIND',
+                'Company Name': 'Reliance Industries Limited',
+                'ISIN': 'INE002A01018',
+                'Quantity': 40,
+                'Average Cost Price': 2300.0,
+                'Current Market Price': 2950.0
+            },
+            {
+                'Stock Code': 'STABAN',
+                'Company Name': 'State Bank of India',
+                'Quantity': 200,
+                'Average Cost Price': 550.0,
+                'Current Market Price': 820.0
+            },
+            {
+                'Stock Code': 'LARTOU',
+                'Company Name': 'Larsen & Toubro Ltd',
+                'Quantity': 25,
+                'Average Cost Price': 3100.0,
+                'Current Market Price': 3650.0
+            }
+        ];
+
+        // Format detection
+        const detected = detectBrokerFormat(Object.keys(iciciRawRows[0]));
+        expect(detected).toBe('icicidirect_portfolio');
+
+        // Remap broker rows
+        const remapped = remapBrokerRows(iciciRawRows, detected, 'Primary');
+        expect(remapped.length).toBe(5);
+
+        // Auto-resolve each row to official NSE symbols
+        const resolved = remapped.map(r => guessStockFromRow(r));
+        expect(resolved[0].symbol).toBe('INFY');
+        expect(resolved[0].wasAutoResolved).toBe(true);
+
+        expect(resolved[1].symbol).toBe('HDFCBANK');
+        expect(resolved[1].wasAutoResolved).toBe(true);
+
+        expect(resolved[2].symbol).toBe('RELIANCE');
+        expect(resolved[2].wasAutoResolved).toBe(true);
+
+        expect(resolved[3].symbol).toBe('SBIN');
+        expect(resolved[3].wasAutoResolved).toBe(true);
+
+        expect(resolved[4].symbol).toBe('LT');
+        expect(resolved[4].wasAutoResolved).toBe(true);
+    });
+
+    test('Spreadsheet with wrong or missing ticker symbol correctly guesses stock from other values', async () => {
+        const { guessStockFromRow } = await import('../stockTickerResolver');
+
+        // Row with missing symbol but valid company name
+        const row1 = {
+            'Ticker Symbol': '',
+            'Company Name': 'Tata Consultancy Services Limited',
+            'Quantity': 30,
+            'Avg Purchase Price': 3200
+        };
+        const res1 = guessStockFromRow(row1);
+        expect(res1.symbol).toBe('TCS');
+        expect(res1.wasAutoResolved).toBe(true);
+
+        // Row with arbitrary/wrong symbol but valid ISIN
+        const row2 = {
+            'Ticker Symbol': 'WRONG_CODE_99',
+            'Company Name': 'Unknown Equity Security',
+            'ISIN': 'INE155A01022', // Tata Motors ISIN
+            'Quantity': 100,
+            'Avg Purchase Price': 850
+        };
+        const res2 = guessStockFromRow(row2);
+        expect(res2.symbol).toBe('TATAMOTORS');
+        expect(res2.wasAutoResolved).toBe(true);
+
+        // Row with informal abbreviations like 'M&M' or 'Asian Paints'
+        const row3 = {
+            'Ticker Symbol': 'M&M',
+            'Company Name': 'Mahindra & Mahindra Ltd',
+            'Quantity': 50,
+            'Avg Purchase Price': 1900
+        };
+        const res3 = guessStockFromRow(row3);
+        expect(res3.symbol).toBe('M&M');
+
+        const row4 = {
+            'Ticker Symbol': 'ASIAN PAINTS',
+            'Company Name': 'Asian Paints Limited',
+            'Quantity': 20,
+            'Avg Purchase Price': 2800
+        };
+        const res4 = guessStockFromRow(row4);
+        expect(res4.symbol).toBe('ASIANPAINT'); // Official NSE symbol without 'S'
+    });
 });
 

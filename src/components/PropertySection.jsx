@@ -8,23 +8,16 @@ import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import { calculateActiveDebt } from '../utils/financeEngines';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
 
-// Formatting Indian currency
+// Regional currency formatting
 const fmtCurr = (val, compact = false, decimals = 0) => {
-  const num = Number(val) || 0;
-  if (compact) {
-    if (Math.abs(num) >= 10000000) return `₹${(num / 10000000).toFixed(2)} Cr`;
-    if (Math.abs(num) >= 100000) return `₹${(num / 100000).toFixed(2)} L`;
-  }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: decimals,
-    minimumFractionDigits: decimals
-  }).format(num);
+  return formatCurrencyLocalized(val, compact, decimals > 0);
 };
 
-export default function PropertySection({ owners = [], showToast }) {
+export default function PropertySection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [properties, setProperties] = useState(() => DB.get('property') || []);
   const [pendingImport, setPendingImport] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -243,7 +236,7 @@ export default function PropertySection({ owners = [], showToast }) {
     setProperties(finalData);
     setPendingImport(null);
     const totalMkt = allocatedItems.reduce((sum, item) => sum + (Number(item.marketValue) || Number(item.purchaseValue) || 0), 0);
-    if (showToast) showToast(`Allocated ${allocatedItems.length} Real Estate Properties (₹${Math.round(totalMkt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Real Estate Properties (${formatCurrencyLocalized(Math.round(totalMkt))}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export Excel
@@ -258,14 +251,14 @@ export default function PropertySection({ owners = [], showToast }) {
       'Owner',
       'Location / City',
       'Area',
-      'Purchase Cost (₹)',
-      'Current Market Value (₹)',
-      'Capital Appreciation (₹)',
+      `Purchase Cost (${currencySymbol})`,
+      `Current Market Value (${currencySymbol})`,
+      `Capital Appreciation (${currencySymbol})`,
       'Appreciation (%)',
-      'Monthly Rent (₹)',
-      'Annual Rent (₹)',
+      `Monthly Rent (${currencySymbol})`,
+      `Annual Rent (${currencySymbol})`,
       'Occupancy Status',
-      'Property Tax (₹)',
+      `Property Tax (${currencySymbol})`,
       'Purchase Date'
     ];
 
@@ -302,7 +295,7 @@ export default function PropertySection({ owners = [], showToast }) {
         rent * 12,
         p.occupancyStatus || 'Rented',
         tax,
-        p.purchaseDate || '—'
+        p.purchaseDate ? formatDateLocalized(p.purchaseDate) : '—'
       ];
     });
 
@@ -330,7 +323,7 @@ export default function PropertySection({ owners = [], showToast }) {
       filename: `MyCFO_Real_Estate_Portfolio_${today()}.xlsx`,
       sheetName: 'Real Estate',
       title: 'MyCFO — Real Estate & Property Portfolio Report',
-      subtitle: `Summary: ${properties.length} Properties | Total Valuation: ₹${totalMkt.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Annual Rent: ₹${(totalMonthlyRent * 12).toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${properties.length} Properties | Total Valuation: ${currencySymbol}${totalMkt.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Annual Rent: ${currencySymbol}${(totalMonthlyRent * 12).toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -577,6 +570,21 @@ export default function PropertySection({ owners = [], showToast }) {
       `}</style>
 
       <div className="w-full py-2">
+        {/* Breadcrumb Navigation: Assets > Real Estate */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">Real Estate</span>
+        </nav>
 
         {/* Header Section (PMS Style Layout) */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1481,9 +1489,9 @@ export default function PropertySection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Purchase Value (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Purchase Value ({currencySymbol}) *</label>
                   <IndianNumberInput
-                    placeholder="e.g. 80,00,000"
+                    placeholder={isUS ? "e.g. 500,000" : "e.g. 80,00,000"}
                     value={formData.purchaseValue}
                     onChange={val => handleInputChange('purchaseValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
@@ -1491,9 +1499,9 @@ export default function PropertySection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value ({currencySymbol}) *</label>
                   <IndianNumberInput
-                    placeholder="e.g. 1,40,00,000"
+                    placeholder={isUS ? "e.g. 750,000" : "e.g. 1,40,00,000"}
                     value={formData.marketValue}
                     onChange={val => handleInputChange('marketValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
@@ -1503,9 +1511,9 @@ export default function PropertySection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly Rent (₹)</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly Rent ({currencySymbol})</label>
                   <IndianNumberInput
-                    placeholder="e.g. 28,000"
+                    placeholder={isUS ? "e.g. 2,800" : "e.g. 28,000"}
                     value={formData.rentalIncome}
                     onChange={val => handleInputChange('rentalIncome', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
@@ -1539,9 +1547,9 @@ export default function PropertySection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Tax (₹/yr)</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Property Tax ({currencySymbol}/yr)</label>
                   <IndianNumberInput
-                    placeholder="e.g. 8,40,000"
+                    placeholder={isUS ? "e.g. 8,400" : "e.g. 8,40,000"}
                     value={formData.taxAmount}
                     onChange={val => handleInputChange('taxAmount', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"

@@ -51,7 +51,7 @@ export const pmsTypes = ["PMS", "AIF Cat I", "AIF Cat II", "AIF Cat III", "Hedge
 export const fundTypes = ["Equity", "Debt", "Hybrid", "Other"];
 
 export const fundSubTypes = {
-  Equity: ["Large Cap", "Mid Cap", "Small Cap", "Multi Cap", "Flexi Cap", "Sectoral", "Thematic", "ELSS", "Index", "Other"],
+  Equity: ["Large Cap", "Mid Cap", "Small Cap", "Multi Cap", "Flexi Cap", "Value", "Contra", "Sectoral", "Thematic", "ELSS", "Index", "Other"],
   Debt: ["Liquid", "Ultra Short", "Short Duration", "Medium Duration", "Long Duration", "Dynamic Bond", "Credit Risk", "Gilt", "Other"],
   Hybrid: ["Aggressive", "Conservative", "Balanced", "Multi Asset", "Arbitrage", "Other"],
   Other: ["International", "Gold", "FoF", "Other"],

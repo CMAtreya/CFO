@@ -45,6 +45,25 @@ describe('Mutual Funds Category Classification Engine', () => {
       expect(normalizeCategoryString('multicap')).toBe('Multi Cap');
     });
 
+    it('normalizes Value and Contra variations correctly', () => {
+      expect(normalizeCategoryString('Value')).toBe('Value');
+      expect(normalizeCategoryString('value fund')).toBe('Value');
+      expect(normalizeCategoryString('value discovery')).toBe('Value');
+      expect(normalizeCategoryString('value opportunities')).toBe('Value');
+      expect(normalizeCategoryString('Equity: Value')).toBe('Value');
+      expect(normalizeCategoryString('Equity - Value')).toBe('Value');
+      expect(normalizeCategoryString('Equity Value Oriented')).toBe('Value');
+      expect(normalizeCategoryString('Value Oriented')).toBe('Value');
+      expect(normalizeCategoryString('Equity (Value)')).toBe('Value');
+      expect(normalizeCategoryString('Contra')).toBe('Contra');
+      expect(normalizeCategoryString('contra fund')).toBe('Contra');
+      expect(normalizeCategoryString('contrarian')).toBe('Contra');
+      expect(normalizeCategoryString('contra equity')).toBe('Contra');
+      expect(normalizeCategoryString('Equity: Contra')).toBe('Contra');
+      expect(normalizeCategoryString('Equity - Contra')).toBe('Contra');
+      expect(normalizeCategoryString('Equity (Contra)')).toBe('Contra');
+    });
+
     it('normalizes ELSS variations correctly', () => {
       expect(normalizeCategoryString('ELSS')).toBe('ELSS');
       expect(normalizeCategoryString('tax saver')).toBe('ELSS');
@@ -70,12 +89,16 @@ describe('Mutual Funds Category Classification Engine', () => {
       expect(normalizeCategoryString('etf')).toBe('Index');
     });
 
-    it('normalizes Hybrid variations correctly', () => {
+    it('normalizes Hybrid and Multi Asset variations correctly', () => {
       expect(normalizeCategoryString('Hybrid')).toBe('Hybrid');
       expect(normalizeCategoryString('balanced')).toBe('Hybrid');
       expect(normalizeCategoryString('balanced advantage')).toBe('Hybrid');
       expect(normalizeCategoryString('aggressive hybrid')).toBe('Hybrid');
       expect(normalizeCategoryString('dynamic asset allocation')).toBe('Hybrid');
+      expect(normalizeCategoryString('multi asset')).toBe('Multi Asset');
+      expect(normalizeCategoryString('multi-asset')).toBe('Multi Asset');
+      expect(normalizeCategoryString('multi asset allocation')).toBe('Multi Asset');
+      expect(normalizeCategoryString('multi asset fund')).toBe('Multi Asset');
     });
 
     it('normalizes Sectoral / Thematic variations correctly', () => {
@@ -119,6 +142,16 @@ describe('Mutual Funds Category Classification Engine', () => {
       expect(inferCategoryFromFundName('HDFC Corporate Bond Fund')).toBe('Debt');
       expect(inferCategoryFromFundName('UTI Nifty Next 50 Index Fund')).toBe('Index');
       expect(inferCategoryFromFundName('Edelweiss Balanced Advantage Fund')).toBe('Hybrid');
+      expect(inferCategoryFromFundName('ICICI Prudential Multi-Asset Fund')).toBe('Multi Asset');
+      expect(inferCategoryFromFundName('SBI Multi Asset Allocation Fund')).toBe('Multi Asset');
+      expect(inferCategoryFromFundName('SBI Contra Fund Direct Growth')).toBe('Contra');
+      expect(inferCategoryFromFundName('Invesco India Contra Fund')).toBe('Contra');
+      expect(inferCategoryFromFundName('ICICI Prudential Value Discovery Fund')).toBe('Value');
+      expect(inferCategoryFromFundName('UTI Value Opportunities Fund')).toBe('Value');
+      expect(inferCategoryFromFundName('Bandhan Sterling Value Fund')).toBe('Value');
+      expect(inferCategoryFromFundName('Tata Equity P/E Fund Direct Growth')).toBe('Value');
+      expect(inferCategoryFromFundName('Tata Equity PE Fund')).toBe('Value');
+      expect(inferCategoryFromFundName('HDFC Capital Builder Value Fund')).toBe('Value');
       expect(inferCategoryFromFundName('Tata Digital India Fund')).toBe('Sectoral/Thematic');
       expect(inferCategoryFromFundName('Motilal Oswal Nasdaq 100 FOF')).toBe('International');
       expect(inferCategoryFromFundName('Nippon India Gold ETF')).toBe('Gold/Commodity');
@@ -153,6 +186,23 @@ describe('Mutual Funds Category Classification Engine', () => {
     it('falls back to Others with source = unresolved when both category and name are uninformative', () => {
       const res = resolveFundCategory('Unknown Category', 'XYZ Special Fund');
       expect(res).toEqual({ category: 'Others', source: 'unresolved' });
+    });
+
+    it('disambiguates SEBI / CAS combined "Value / Contra" category using fund name', () => {
+      const contraRes = resolveFundCategory('Value / Contra', 'SBI Contra Fund Direct Growth');
+      expect(contraRes).toEqual({ category: 'Contra', source: 'file' });
+
+      const contraRes2 = resolveFundCategory('Value / Contra', 'Invesco India Contra Fund');
+      expect(contraRes2).toEqual({ category: 'Contra', source: 'file' });
+
+      const valueRes = resolveFundCategory('Value / Contra', 'ICICI Prudential Value Discovery Fund');
+      expect(valueRes).toEqual({ category: 'Value', source: 'file' });
+
+      const valueRes2 = resolveFundCategory('Value / Contra', 'Tata Equity P/E Fund');
+      expect(valueRes2).toEqual({ category: 'Value', source: 'file' });
+
+      const defaultRes = resolveFundCategory('Value / Contra', 'Generic Scheme Name');
+      expect(defaultRes).toEqual({ category: 'Value', source: 'file' });
     });
   });
 
@@ -211,6 +261,42 @@ describe('Mutual Funds Category Classification Engine', () => {
       keys.forEach(k => {
         expect(ALL_MF_CATEGORIES).toContain(k);
       });
+    });
+
+    it('allocates Value and Contra funds accurately matching fund name even if category is ambiguous or Others', () => {
+      const holdings = [
+        { schemeName: 'SBI Contra Fund Direct Growth', category: 'Value / Contra', marketValue: 120000 },
+        { schemeName: 'Invesco India Contra Fund', category: 'Others', marketValue: 80000 },
+        { schemeName: 'ICICI Prudential Value Discovery Fund', category: 'Value / Contra', marketValue: 150000 },
+        { schemeName: 'Bandhan Sterling Value Fund', fundSubType: 'Others', marketValue: 90000 },
+        { schemeName: 'Tata Equity P/E Fund Direct Growth', category: '', marketValue: 60000 },
+        { schemeName: 'Mirae Asset Large Cap Fund', category: 'Others', marketValue: 200000 }
+      ];
+
+      const totals = buildCategoryAllocation(holdings);
+
+      expect(totals['Contra']).toBe(200000); // 120000 + 80000
+      expect(totals['Value']).toBe(300000);  // 150000 + 90000 + 60000
+      expect(totals['Large Cap']).toBe(200000);
+      expect(totals['Others']).toBe(0);
+    });
+
+    it('honors user explicit category selection (fundSubType) for Value, Contra, and Multi Asset regardless of default category', () => {
+      const holdings = [
+        // User manually selected "Contra" from dropdown; category field may be initial 'Large Cap'
+        { schemeName: 'Custom Growth Fund', fundSubType: 'Contra', category: 'Large Cap', marketValue: 100000 },
+        // User manually selected "Value" from dropdown; category field is synced
+        { schemeName: 'Alpha Opportunities Fund', fundSubType: 'Value', category: 'Value', marketValue: 200000 },
+        // User manually selected "Multi Asset" from dropdown
+        { schemeName: 'Dyn Allocation Fund', fundSubType: 'Multi Asset', category: 'Multi Asset', marketValue: 150000 }
+      ];
+
+      const totals = buildCategoryAllocation(holdings);
+
+      expect(totals['Contra']).toBe(100000);
+      expect(totals['Value']).toBe(200000);
+      expect(totals['Multi Asset']).toBe(150000);
+      expect(totals['Large Cap']).toBe(0);
     });
   });
 

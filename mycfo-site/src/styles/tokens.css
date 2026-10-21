@@ -1,0 +1,186 @@
+/**
+ * MyCFO V10.0 Design System Tokens
+ * Theme: Dynamic Light Luminous Emerald / Sovereign Wealth Office
+ * Architecture: Golden Ratio (Φ ≈ 1.618) Spatial Harmony & Specular Glassmorphism
+ */
+
+:root {
+  /* ==========================================================================
+     GOLDEN RATIO (Φ ≈ 1.618) PROPORTION HARMONY
+     ========================================================================== */
+  --phi: 1.6180339887;
+  --phi-inv: 0.6180339887;
+
+  /* Golden Ratio Spatial Scale */
+  --space-phi-1: 0.618rem;   /* ~9.9px */
+  --space-phi-2: 1.0rem;     /* 16px */
+  --space-phi-3: 1.618rem;   /* ~25.9px */
+  --space-phi-4: 2.618rem;   /* ~41.9px */
+  --space-phi-5: 4.236rem;   /* ~67.8px */
+  --space-phi-6: 6.854rem;   /* ~109.7px */
+  --space-phi-7: 11.090rem;  /* ~177.4px */
+
+  /* Golden Ratio Grid Columns (61.8% Major, 38.2% Minor) */
+  --grid-phi-major: 61.8%;
+  --grid-phi-minor: 38.2%;
+
+  /* ==========================================================================
+     COLOR SYSTEM: Luminous Light & Sovereign Obsidian Emerald
+     ========================================================================== */
+  --color-canvas-base: #F8FAFC;
+  --color-canvas-pure: #FFFFFF;
+  --color-canvas-surface: #F1F5F9;
+  --color-canvas-subtle: #E2E8F0;
+
+  /* Brand Emeralds */
+  --color-brand-obsidian: #004532;     /* Deep Sovereign Obsidian */
+  --color-brand-deep: #00674E;         /* Institutional Primary */
+  --color-brand-mint: #10B981;         /* Radiant Mint Core */
+  --color-brand-mint-bright: #34D399;  /* Luminous Mint Glow */
+  --color-brand-mint-subtle: rgba(16, 185, 129, 0.12);
+  --color-brand-mint-sheen: rgba(52, 211, 153, 0.25);
+
+  /* Typography / Inks */
+  --color-ink-primary: #0B1F1A;        /* Sovereign Charcoal Ink */
+  --color-ink-secondary: #2C423B;      /* Balanced Body Ink */
+  --color-ink-muted: #5C736B;          /* Technical Subtitle Ink */
+  --color-ink-faint: #8E9F98;          /* Captions / Dividers */
+  --color-ink-inverse: #FFFFFF;
+
+  /* Borders & Accents */
+  --color-border-specular: rgba(255, 255, 255, 0.85);
+  --color-border-subtle: rgba(0, 69, 50, 0.08);
+  --color-border-emerald: rgba(16, 185, 129, 0.3);
+  --color-glow-emerald: rgba(16, 185, 129, 0.45);
+
+  /* ==========================================================================
+     GLASSMORPHISM & AMBIENT SHADOW TOKENS
+     ========================================================================== */
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.88);
+  --glass-bg-subtle: rgba(248, 250, 252, 0.65);
+  --glass-blur: blur(24px) saturate(140%);
+  --glass-blur-lg: blur(36px) saturate(160%);
+
+  --shadow-ambient: 0 25px 50px -12px rgba(0, 69, 50, 0.08);
+  --shadow-elevated: 0 35px 70px -15px rgba(0, 69, 50, 0.14);
+  --shadow-dock: 0 20px 45px -10px rgba(0, 69, 50, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.9) inset;
+  --shadow-glow: 0 0 35px rgba(16, 185, 129, 0.28);
+  --shadow-glow-lg: 0 0 65px rgba(52, 211, 153, 0.4);
+
+  /* ==========================================================================
+     TYPOGRAPHY SCALE (Golden Ratio Harmonic Steps)
+     ========================================================================== */
+  --font-family-display: 'Outfit Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-family-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --font-size-display-hero: clamp(2.75rem, 6.5vw, 6.5rem);
+  --font-size-display-section: clamp(2.2rem, 4.8vw, 4.4rem);
+  --font-size-h2: clamp(1.6rem, 3.2vw, 2.75rem);
+  --font-size-h3: clamp(1.25rem, 2.2vw, 1.85rem);
+  --font-size-body-lg: clamp(1.05rem, 1.4vw, 1.25rem);
+  --font-size-body: clamp(0.925rem, 1.1vw, 1.05rem);
+  --font-size-sm: clamp(0.8rem, 0.95vw, 0.9rem);
+  --font-size-mono-sm: clamp(0.725rem, 0.85vw, 0.825rem);
+  --font-size-mono-xs: clamp(0.65rem, 0.75vw, 0.75rem);
+
+  --line-height-display: 1.05;
+  --line-height-heading: 1.18;
+  --line-height-body: 1.55;
+  --line-height-tight: 1.25;
+
+  --letter-spacing-display: -0.035em;
+  --letter-spacing-heading: -0.025em;
+  --letter-spacing-body: -0.01em;
+  --letter-spacing-mono: -0.01em;
+
+  /* ==========================================================================
+     SPACING & LAYOUT TOKENS
+     ========================================================================== */
+  --space-2xs: 0.25rem;
+  --space-xs: 0.5rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 4.5rem;
+  --space-4xl: 6.5rem;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-full: 9999px;
+
+  /* ==========================================================================
+     MOTION & EASING CURVES
+     ========================================================================== */
+  --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --duration-instant: 150ms;
+  --duration-fast: 250ms;
+  --duration-normal: 400ms;
+  --duration-slow: 700ms;
+  --duration-deliberate: 1200ms;
+
+  /* ==========================================================================
+     Z-INDEX HIERARCHY
+     ========================================================================== */
+  --z-canvas: 1;
+  --z-flight-lines: 2;
+  --z-content: 5;
+  --z-floating-pills: 8;
+  --z-dock: 40;
+  --z-popover: 50;
+  --z-cursor: 90;
+  --z-preloader: 100;
+}
+
+/* ==========================================================================
+   GOLDEN RATIO LAYOUT UTILITIES (Φ = 1.618)
+   ========================================================================== */
+.golden-grid {
+  display: grid;
+  grid-template-columns: 1.618fr 1fr;
+  gap: var(--space-phi-4);
+  align-items: center;
+}
+
+@media (max-width: 992px) {
+  .golden-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-phi-3);
+  }
+}
+
+.golden-grid-reverse {
+  display: grid;
+  grid-template-columns: 1fr 1.618fr;
+  gap: var(--space-phi-4);
+  align-items: center;
+}
+
+@media (max-width: 992px) {
+  .golden-grid-reverse {
+    grid-template-columns: 1fr;
+    gap: var(--space-phi-3);
+  }
+}
+
+.golden-card {
+  aspect-ratio: 1.618 / 1;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  position: relative;
+}
+
+.golden-card-portrait {
+  aspect-ratio: 1 / 1.618;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  position: relative;
+}

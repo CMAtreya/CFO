@@ -2,7 +2,7 @@
 // MyCFO v2 — Database Abstraction Layer (Per-Account Isolated Databases)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-import { SNAPSHOT_TRIGGER_TABLES, captureAutomaticSnapshot } from './snapshotEngine';
+import { SNAPSHOT_TRIGGER_TABLES, captureAutomaticSnapshot } from './snapshotEngine.js';
 
 const isElectron = typeof window !== "undefined" && !!(window.electronAPI || window.api);
 
@@ -202,7 +202,7 @@ class Database {
     // Asynchronously sync to Electron SQLite if in Electron desktop container
     // Note: custom_asset_types, custom_asset_holdings, and custom_assets use dedicated customAssets:* IPC channels or local storage
     if (table === 'custom_asset_types' || table === 'custom_asset_holdings' || table === 'custom_assets') {
-      if (!options?.skipAutoSnapshot && SNAPSHOT_TRIGGER_TABLES[table] && !this._isTakingAutoSnapshot && !this._isClearing) {
+      if (options?.triggerAutoSnapshot && SNAPSHOT_TRIGGER_TABLES[table] && !this._isTakingAutoSnapshot && !this._isClearing) {
         await captureAutomaticSnapshot(table, this, options);
       }
       notifyDataChange(table);
@@ -236,8 +236,8 @@ class Database {
       }
     }
 
-    // Automatically capture snapshot whenever any asset, loan, insurance, or owner changes
-    if (!options?.skipAutoSnapshot && SNAPSHOT_TRIGGER_TABLES[table] && !this._isTakingAutoSnapshot && !this._isClearing) {
+    // Only capture automatic snapshot if explicitly requested via options.triggerAutoSnapshot
+    if (options?.triggerAutoSnapshot && SNAPSHOT_TRIGGER_TABLES[table] && !this._isTakingAutoSnapshot && !this._isClearing) {
       await captureAutomaticSnapshot(table, this, options);
     }
 

@@ -16,7 +16,10 @@ const getCategoryBadgeClass = (subType) => {
   if (st.includes('large')) return 'bg-[#002d1f]/10 text-[#002d1f] border border-[#002d1f]/20';
   if (st.includes('mid')) return 'bg-[#725c00]/10 text-[#725c00] border border-[#725c00]/20';
   if (st.includes('small')) return 'bg-purple-900/10 text-purple-900 border border-purple-900/20';
+  if (st.includes('multi asset') || st.includes('multi-asset')) return 'bg-cyan-900/10 text-cyan-900 border border-cyan-900/20';
   if (st.includes('flexi') || st.includes('multi')) return 'bg-blue-900/10 text-blue-900 border border-blue-900/20';
+  if (st.includes('contra')) return 'bg-orange-900/10 text-orange-900 border border-orange-900/20';
+  if (st.includes('value')) return 'bg-amber-800/10 text-amber-800 border border-amber-800/20';
   if (st.includes('elss')) return 'bg-emerald-800/10 text-emerald-800 border border-emerald-800/20';
   if (st.includes('index')) return 'bg-teal-900/10 text-teal-900 border border-teal-900/20';
   if (st.includes('debt') || st.includes('liquid') || st.includes('bond')) return 'bg-amber-900/10 text-amber-900 border border-amber-900/20';
@@ -27,24 +30,40 @@ const getCategoryBadgeClass = (subType) => {
   return 'bg-[#002d1f]/10 text-[#002d1f] border border-[#002d1f]/20';
 };
 
-// Formatting Indian currency
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
+
+// Formatting regional currency
 const fmtCurr = (val, compact = false, decimals = 0) => {
-  const num = Number(val) || 0;
-  const absNum = Math.abs(num);
-  const prefix = num < 0 ? '-' : '';
-  if (compact) {
-    if (absNum >= 1e7) return `${prefix}₹${(absNum / 1e7).toFixed(2)} Cr`;
-    if (absNum >= 1e5) return `${prefix}₹${(absNum / 1e5).toFixed(2)} L`;
-    return `${prefix}₹${absNum.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
-  }
-  return `${prefix}₹${absNum.toLocaleString('en-IN', {
-    maximumFractionDigits: decimals,
-    minimumFractionDigits: decimals
-  })}`;
+  return formatCurrencyLocalized(val, compact, decimals > 0);
 };
 
-export default function MFSection({ owners = [], showToast }) {
-  const [data, setData] = useState(() => DB.get('mf') || []);
+export default function MFSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
+  const [data, setData] = useState(() => {
+    const list = DB.get('mf') || [];
+    let updated = false;
+    const sanitized = list.map(item => {
+      const currentCat = item.fundSubType || item.category;
+      if (!currentCat || currentCat === 'Value / Contra' || currentCat === 'Others' || !ALL_MF_CATEGORIES.includes(currentCat)) {
+        const { category: resolved } = resolveFundCategory(currentCat, item.schemeName || item.fundName);
+        if (resolved && resolved !== currentCat) {
+          updated = true;
+          return {
+            ...item,
+            category: resolved,
+            fundSubType: resolved,
+            fundType: resolved === 'Debt' ? 'Debt' : (resolved === 'Hybrid' || resolved === 'Multi Asset' ? 'Hybrid' : (resolved === 'Gold/Commodity' ? 'Commodity' : (resolved === 'International' ? 'International' : 'Equity')))
+          };
+        }
+      }
+      return item;
+    });
+    if (updated) {
+      DB.set('mf', sanitized);
+    }
+    return sanitized;
+  });
   const [pendingImport, setPendingImport] = useState(null);
   const [showCasModal, setShowCasModal] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -75,6 +94,7 @@ export default function MFSection({ owners = [], showToast }) {
     marketValue: '',
     fundType: 'Equity',
     fundSubType: 'Large Cap',
+    category: 'Large Cap',
     investmentType: 'SIP',
     sipAmount: '',
     purchaseDate: today()
@@ -214,13 +234,36 @@ export default function MFSection({ owners = [], showToast }) {
         const n = Number(updated.nav) || 0;
         updated.marketValue = (u * n).toFixed(2);
       }
+      // Synchronize category, fundSubType, and fundType when user modifies category dropdown
+      if (field === 'fundSubType' || field === 'category') {
+        const cat = value;
+        updated.fundSubType = cat;
+        updated.category = cat;
+        updated.fundType = cat === 'Debt'
+          ? 'Debt'
+          : (cat === 'Hybrid' || cat === 'Multi Asset')
+            ? 'Hybrid'
+            : (cat === 'Gold/Commodity')
+              ? 'Commodity'
+              : (cat === 'International')
+                ? 'International'
+                : 'Equity';
+      }
       // STEP 6: Auto-suggest category from fund name when adding a new fund
       if (field === 'schemeName' && value && !editing) {
         const suggestedCat = inferCategoryFromFundName(value);
         if (suggestedCat && suggestedCat !== 'Others') {
           updated.fundSubType = suggestedCat;
           updated.category = suggestedCat;
-          updated.fundType = suggestedCat === 'Debt' ? 'Debt' : (suggestedCat === 'Hybrid' ? 'Hybrid' : (suggestedCat === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+          updated.fundType = suggestedCat === 'Debt'
+            ? 'Debt'
+            : (suggestedCat === 'Hybrid' || suggestedCat === 'Multi Asset')
+              ? 'Hybrid'
+              : (suggestedCat === 'Gold/Commodity')
+                ? 'Commodity'
+                : (suggestedCat === 'International')
+                  ? 'International'
+                  : 'Equity';
         }
       }
       return updated;
@@ -240,8 +283,22 @@ export default function MFSection({ owners = [], showToast }) {
     const navVal = Number(String(form.nav).replace(/,/g, '')) || (units > 0 ? mkt / units : 0);
     const sipVal = Number(String(form.sipAmount).replace(/,/g, '')) || 0;
 
+    const chosenCat = form.fundSubType || form.category || 'Large Cap';
+    const computedFundType = form.fundType || (chosenCat === 'Debt'
+      ? 'Debt'
+      : (chosenCat === 'Hybrid' || chosenCat === 'Multi Asset')
+        ? 'Hybrid'
+        : (chosenCat === 'Gold/Commodity')
+          ? 'Commodity'
+          : (chosenCat === 'International')
+            ? 'International'
+            : 'Equity');
+
     const payload = {
       ...form,
+      fundSubType: chosenCat,
+      category: chosenCat,
+      fundType: computedFundType,
       costValue: cost,
       marketValue: mkt,
       unitBalance: units,
@@ -362,7 +419,15 @@ export default function MFSection({ owners = [], showToast }) {
             if (found) matchedOwnerId = found.id;
           }
 
-          const fundType = resolvedCategory === 'Debt' ? 'Debt' : (resolvedCategory === 'Hybrid' ? 'Hybrid' : (resolvedCategory === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+          const fundType = resolvedCategory === 'Debt'
+            ? 'Debt'
+            : (resolvedCategory === 'Hybrid' || resolvedCategory === 'Multi Asset')
+              ? 'Hybrid'
+              : (resolvedCategory === 'Gold/Commodity')
+                ? 'Commodity'
+                : (resolvedCategory === 'International')
+                  ? 'International'
+                  : 'Equity';
 
           return {
             id: `mf_${Date.now()}_${index}`,
@@ -495,12 +560,31 @@ export default function MFSection({ owners = [], showToast }) {
   const handleCasImportComplete = ({ importedSchemes, ownerId, ownerName, mergeMode }) => {
     if (!importedSchemes || importedSchemes.length === 0) return;
 
+    const sanitizedSchemes = importedSchemes.map(s => {
+      const { category: resolvedCat } = resolveFundCategory(s.fundSubType || s.category, s.schemeName || s.fundName);
+      const cat = resolvedCat || s.fundSubType || 'Flexi Cap';
+      return {
+        ...s,
+        category: cat,
+        fundSubType: cat,
+        fundType: cat === 'Debt'
+          ? 'Debt'
+          : (cat === 'Hybrid' || cat === 'Multi Asset')
+            ? 'Hybrid'
+            : (cat === 'Gold/Commodity')
+              ? 'Commodity'
+              : (cat === 'International')
+                ? 'International'
+                : 'Equity'
+      };
+    });
+
     let updatedList = [...data];
     let updatedCount = 0;
     let insertedCount = 0;
 
     if (mergeMode === 'merge') {
-      importedSchemes.forEach(newScheme => {
+      sanitizedSchemes.forEach(newScheme => {
         // Match existing scheme by ISIN, Folio No, or Scheme Name under this owner
         const existingIdx = updatedList.findIndex(item => {
           const matchOwner = String(item.owner_id) === String(ownerId);
@@ -531,8 +615,8 @@ export default function MFSection({ owners = [], showToast }) {
     } else {
       // Replace only this owner's funds
       const otherOwnersFunds = updatedList.filter(item => String(item.owner_id) !== String(ownerId));
-      updatedList = [...importedSchemes, ...otherOwnersFunds];
-      insertedCount = importedSchemes.length;
+      updatedList = [...sanitizedSchemes, ...otherOwnersFunds];
+      insertedCount = sanitizedSchemes.length;
     }
 
     DB.set('mf', updatedList);
@@ -566,14 +650,14 @@ export default function MFSection({ owners = [], showToast }) {
       'Owner',
       'Folio Number',
       'Units',
-      'Purchase NAV (₹)',
-      'Current NAV (₹)',
-      'Invested Amount (₹)',
-      'Current Value (₹)',
-      'Unrealized Gain / Loss (₹)',
+      `Purchase NAV (${currencySymbol})`,
+      `Current NAV (${currencySymbol})`,
+      `Invested Amount (${currencySymbol})`,
+      `Current Value (${currencySymbol})`,
+      `Unrealized Gain / Loss (${currencySymbol})`,
       'Return (%)',
       'Investment Type',
-      'Monthly SIP (₹)',
+      `Monthly SIP (${currencySymbol})`,
       'Purchase Date'
     ];
 
@@ -588,7 +672,8 @@ export default function MFSection({ owners = [], showToast }) {
       const gain = mkt - cost;
       const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
       const sip = Number(r.sipAmount) || 0;
-      const resolvedCat = resolveFundCategory(r.category || r.fundSubType, r.schemeName);
+      const resolvedCatObj = resolveFundCategory(r.category || r.fundSubType, r.schemeName);
+      const resolvedCat = resolvedCatObj?.category || r.category || r.fundSubType || 'Others';
 
       totalCost += cost;
       totalMkt += mkt;
@@ -638,7 +723,7 @@ export default function MFSection({ owners = [], showToast }) {
       filename: `MyCFO_Mutual_Funds_${today()}.xlsx`,
       sheetName: 'Mutual Funds',
       title: 'MyCFO — Mutual Funds Portfolio Report',
-      subtitle: `Summary: ${data.length} holdings | Valuation: ₹${totalMkt.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${data.length} holdings | Valuation: ${currencySymbol}${totalMkt.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -722,7 +807,9 @@ export default function MFSection({ owners = [], showToast }) {
     const largeCapPct = totalMarket > 0 ? ((capBreakdown['Large Cap'] || 0) / totalMarket) * 100 : 0;
     const midCapPct = totalMarket > 0 ? ((capBreakdown['Mid Cap'] || 0) / totalMarket) * 100 : 0;
     const smallCapPct = totalMarket > 0 ? ((capBreakdown['Small Cap'] || 0) / totalMarket) * 100 : 0;
-    const flexiCapPct = totalMarket > 0 ? (((capBreakdown['Flexi Cap'] || 0) + (capBreakdown['Multi Cap'] || 0) + (capBreakdown['ELSS'] || 0)) / totalMarket) * 100 : 0;
+    const flexiCapPct = totalMarket > 0 ? (((capBreakdown['Flexi Cap'] || 0) + (capBreakdown['Multi Cap'] || 0)) / totalMarket) * 100 : 0;
+    const valuePct = totalMarket > 0 ? ((capBreakdown['Value'] || 0) / totalMarket) * 100 : 0;
+    const contraPct = totalMarket > 0 ? ((capBreakdown['Contra'] || 0) / totalMarket) * 100 : 0;
     const elssPct = totalMarket > 0 ? ((capBreakdown['ELSS'] || 0) / totalMarket) * 100 : 0;
     const indexPct = totalMarket > 0 ? ((capBreakdown['Index'] || 0) / totalMarket) * 100 : 0;
     const debtPct = totalMarket > 0 ? (((capBreakdown['Debt'] || 0) + (capBreakdown['Hybrid'] || 0)) / totalMarket) * 100 : 0;
@@ -755,6 +842,8 @@ export default function MFSection({ owners = [], showToast }) {
       midCapPct,
       smallCapPct,
       flexiCapPct,
+      valuePct,
+      contraPct,
       elssPct,
       indexPct,
       debtPct,
@@ -789,7 +878,8 @@ export default function MFSection({ owners = [], showToast }) {
         r.folioNo?.toLowerCase().includes(search.toLowerCase()) ||
         r.isin?.toLowerCase().includes(search.toLowerCase());
 
-      const matchCap = filterCap === 'ALL' || r.fundSubType === filterCap;
+      const itemCat = r.fundSubType || r.category || inferCategoryFromFundName(r.schemeName);
+      const matchCap = filterCap === 'ALL' || itemCat === filterCap || r.fundSubType === filterCap || r.category === filterCap;
       const matchOwner = filterOwner === 'ALL' || r.owner_id === filterOwner;
 
       return matchSearch && matchCap && matchOwner;
@@ -799,6 +889,22 @@ export default function MFSection({ owners = [], showToast }) {
   return (
     <div className="w-full text-[#191c1a] antialiased">
       <div className="w-full py-2">
+
+        {/* Breadcrumb Navigation: Assets > Mutual Funds */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">Mutual Funds</span>
+        </nav>
 
         {/* Header Section */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -824,7 +930,7 @@ export default function MFSection({ owners = [], showToast }) {
               title={
                 !isOnline 
                   ? "Offline — Live NAV sync will automatically resume once internet reconnects" 
-                  : `Sync latest official NAVs from AMFI / MFAPI (Auto-syncs every 10 mins). Last synced: ${lastNavSyncTime.toLocaleTimeString('en-IN')}`
+                  : `Sync latest official NAVs from AMFI / MFAPI (Auto-syncs every 10 mins). Last synced: ${lastNavSyncTime.toLocaleTimeString(isUS ? 'en-US' : 'en-IN')}`
               }
             >
               <span className={`material-symbols-outlined text-[17px] ${!isOnline ? 'text-amber-700' : 'text-[#004532]'} ${isSyncingNavs ? 'animate-spin' : ''}`}>
@@ -1145,7 +1251,7 @@ export default function MFSection({ owners = [], showToast }) {
                               </span>
                               {item.sipAmount > 0 && (
                                 <span className="px-2 py-0.5 rounded bg-[#725c00]/15 text-[#725c00] font-black text-[9px] uppercase tracking-wider inline-block">
-                                  SIP: ₹{Number(item.sipAmount).toLocaleString('en-IN')}/mo
+                                  SIP: {currencySymbol}{Number(item.sipAmount).toLocaleString(isUS ? 'en-US' : 'en-IN')}/mo
                                 </span>
                               )}
                             </div>
@@ -1164,7 +1270,7 @@ export default function MFSection({ owners = [], showToast }) {
 
                           <td className="py-3.5 px-4">
                             <div className="font-bold text-[#191c1a] text-xs">{units.toFixed(3)} Units</div>
-                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">NAV: ₹{navVal.toFixed(2)}</div>
+                            <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">NAV: {currencySymbol}{navVal.toFixed(2)}</div>
                           </td>
 
                           <td className="py-3.5 px-4 font-bold text-[#404944] text-xs">{fmtCurr(cost, true)}</td>
@@ -1187,6 +1293,7 @@ export default function MFSection({ owners = [], showToast }) {
                               <button
                                 onClick={() => {
                                   setEditing(item);
+                                  const editingCat = item.fundSubType || item.category || 'Large Cap';
                                   setForm({
                                     owner_id: item.owner_id || owners[0]?.id || '',
                                     folioNo: item.folioNo || '',
@@ -1198,8 +1305,9 @@ export default function MFSection({ owners = [], showToast }) {
                                     navDate: item.navDate || today(),
                                     nav: item.nav || '',
                                     marketValue: item.marketValue || '',
-                                    fundType: item.fundType || 'Equity',
-                                    fundSubType: item.fundSubType || 'Large Cap',
+                                    fundType: item.fundType || (editingCat === 'Debt' ? 'Debt' : (editingCat === 'Hybrid' || editingCat === 'Multi Asset' ? 'Hybrid' : 'Equity')),
+                                    fundSubType: editingCat,
+                                    category: editingCat,
                                     investmentType: item.investmentType || 'SIP',
                                     sipAmount: item.sipAmount || ''
                                   });
@@ -1418,9 +1526,9 @@ export default function MFSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Invested Cost (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Invested Cost ({currencySymbol}) *</label>
                   <IndianNumberInput
-                    placeholder="e.g. 1,50,000"
+                    placeholder={isUS ? "e.g. 150,000" : "e.g. 1,50,000"}
                     value={form.costValue}
                     onChange={val => handleInputChange('costValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
@@ -1428,9 +1536,9 @@ export default function MFSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value ({currencySymbol}) *</label>
                   <IndianNumberInput
-                    placeholder="e.g. 2,10,000"
+                    placeholder={isUS ? "e.g. 210,000" : "e.g. 2,10,000"}
                     value={form.marketValue}
                     onChange={val => handleInputChange('marketValue', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
@@ -1452,7 +1560,7 @@ export default function MFSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current NAV (₹)</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current NAV ({currencySymbol})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1478,9 +1586,9 @@ export default function MFSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly SIP Amount (₹)</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly SIP Amount ({currencySymbol})</label>
                   <IndianNumberInput
-                    placeholder="e.g. 5,000"
+                    placeholder={isUS ? "e.g. 5,000" : "e.g. 5,000"}
                     value={form.sipAmount}
                     onChange={val => handleInputChange('sipAmount', val)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a]"
@@ -1561,14 +1669,14 @@ export default function MFSection({ owners = [], showToast }) {
 
               <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0]">
                 <p className="text-[10px] text-[#404944] uppercase font-bold m-0">Unit Balance &amp; NAV</p>
-                <p className="text-sm font-black text-[#191c1a] m-0 mt-1">{(Number(selectedFund.unitBalance) || 0).toFixed(3)} Units @ ₹{(Number(selectedFund.nav) || 0).toFixed(2)}</p>
+                <p className="text-sm font-black text-[#191c1a] m-0 mt-1">{(Number(selectedFund.unitBalance) || 0).toFixed(3)} Units @ {currencySymbol}{(Number(selectedFund.nav) || 0).toFixed(2)}</p>
               </div>
             </div>
 
             {selectedFund.sipAmount > 0 && (
               <div className="bg-[#002d1f]/5 border border-[#002d1f]/20 p-3.5 rounded-xl text-xs flex items-center justify-between">
                 <span className="font-extrabold text-[#002d1f]">Active Monthly SIP:</span>
-                <span className="font-black text-[#002d1f] text-sm">₹{Number(selectedFund.sipAmount).toLocaleString('en-IN')} / month</span>
+                <span className="font-black text-[#002d1f] text-sm">{currencySymbol}{Number(selectedFund.sipAmount).toLocaleString(isUS ? 'en-US' : 'en-IN')} / month</span>
               </div>
             )}
 

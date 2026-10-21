@@ -128,7 +128,10 @@ export const DEFAULT_FAMILY_MEMBERS = [
     name: 'Aarav Atreya',
     relationship: 'Child',
     is_primary: 0,
-    age: 8
+    age: 8,
+    occupation: 'Student / Minor',
+    riskProfile: 'Growth / Aggressive',
+    taxRegime: 'Clubbed with Parent (Sec 64(1A))'
   },
   {
     id: 'owner_anita',

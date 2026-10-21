@@ -13,7 +13,9 @@ import {
   subscribeToSyncStatus,
   logoutFromGoogle,
   triggerAutoSync,
-  authenticateAndRestoreWithGoogle
+  authenticateAndRestoreWithGoogle,
+  requestGoogleAccessToken,
+  syncDatabaseToGoogleDrive
 } from '../googleDriveSync';
 
 const storageMap = new Map();
@@ -88,15 +90,15 @@ describe('Google Drive Sync & Cross-Laptop Migration Engine', () => {
       expect(retrieved.givenName).toBe('Aditya');
     });
 
-    it('defaults auto-sync to enabled', () => {
-      expect(isAutoSyncEnabled()).toBe(true);
+    it('defaults auto-sync to disabled', () => {
+      expect(isAutoSyncEnabled()).toBe(false);
     });
 
-    it('toggles auto-sync state properly', () => {
-      setAutoSyncEnabled(false);
-      expect(isAutoSyncEnabled()).toBe(false);
+    it('toggles auto-sync state properly when explicitly set', () => {
       setAutoSyncEnabled(true);
       expect(isAutoSyncEnabled()).toBe(true);
+      setAutoSyncEnabled(false);
+      expect(isAutoSyncEnabled()).toBe(false);
     });
   });
 
@@ -171,6 +173,26 @@ describe('Google Drive Sync & Cross-Laptop Migration Engine', () => {
   describe('Google Auth and Auto-Restore Integration', () => {
     it('exports authenticateAndRestoreWithGoogle as an async function', () => {
       expect(typeof authenticateAndRestoreWithGoogle).toBe('function');
+    });
+  });
+
+  describe('Non-Interactive Background Auto-Sync Safety', () => {
+    it('returns null and does not launch OAuth prompts when isInteractive is false and no token cached', async () => {
+      const token = await requestGoogleAccessToken('', 'testuser', false);
+      expect(token).toBeNull();
+    });
+
+    it('gracefully skips sync in background when unauthenticated or token is absent', async () => {
+      // 1. Without profile -> unauthenticated
+      const resUnauth = await syncDatabaseToGoogleDrive(null, 'testuser', { interactive: false });
+      expect(resUnauth.skipped).toBe(true);
+      expect(resUnauth.reason).toBe('unauthenticated');
+
+      // 2. With profile but no token -> auth_required
+      setGoogleUserProfile({ email: 'test@user.com' }, 'testuser');
+      const resAuthReq = await syncDatabaseToGoogleDrive(null, 'testuser', { interactive: false });
+      expect(resAuthReq.skipped).toBe(true);
+      expect(resAuthReq.reason).toBe('auth_required');
     });
   });
 });

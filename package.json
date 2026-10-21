@@ -1,21 +1,28 @@
 {
   "name": "mycfo",
-  "version": "1.0.0",
+  "version": "10.0.0",
   "description": "MyCFO — Personal Financial Office",
+  "author": "MyCFO",
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently \"cross-env VITE_PORT=5173 vite --port 5173\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
-    "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=4096 --max-semi-space-size=64\" vite build",
+    "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=4096\" vite build",
     "test": "vitest",
     "electron:build": "npm run build && electron-builder --win",
     "electron:portable": "npm run build && electron-builder --win portable",
     "electron:installer": "npm run build && electron-builder --win nsis",
+    "build:win": "npm run build && electron-builder --win nsis",
+    "build:mac": "npm run build && electron-builder --mac dmg",
+    "build:android": "npm run build && npx cap sync android",
+    "build:ios": "npm run build && npx cap sync ios",
+    "build:mobile": "npm run build && npx cap sync",
     "preview": "vite preview"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.11.1",
     "chart.js": "^4.5.1",
+    "framer-motion": "^14.0.0",
     "lottie-web": "^5.11.0",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
@@ -27,6 +34,10 @@
     "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/cli": "^8.5.3",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/ios": "^8.5.3",
     "@vitejs/plugin-react": "^4.2.1",
     "concurrently": "^8.2.2",
     "cross-env": "^7.0.3",
@@ -38,8 +49,9 @@
   },
   "build": {
     "appId": "com.mycfo.app",
-    "productName": "MyCFO updated 6.0",
-    "artifactName": "MyCFO updated 6.0.${ext}",
+    "productName": "MyCFO",
+    "artifactName": "MyCFO.${ext}",
+    "icon": "electron/icon.png",
     "directories": {
       "output": "release"
     },
@@ -52,24 +64,30 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
-      "artifactName": "MyCFO updated 6.0 Setup.${ext}"
+      "artifactName": "MyCFO Setup.${ext}",
+      "runAfterFinish": true
     },
     "portable": {
-      "artifactName": "MyCFO-Portable.${ext}",
+      "artifactName": "MyCFO.${ext}",
       "requestExecutionLevel": "user"
     },
     "win": {
+      "icon": "electron/icon.png",
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
-      "artifactName": "MyCFO updated 6.0.${ext}"
+      "artifactName": "MyCFO V10.${ext}"
     },
     "mac": {
       "target": "dmg"

@@ -12,6 +12,9 @@ export const ALL_MF_CATEGORIES = [
   'Small Cap',
   'Flexi Cap',
   'Multi Cap',
+  'Value',
+  'Contra',
+  'Multi Asset',
   'ELSS',
   'Debt',
   'Index',
@@ -69,8 +72,66 @@ export const CATEGORY_NORMALIZATION_MAP = {
   'multi-cap fund': 'Multi Cap',
   'focused': 'Flexi Cap',
   'focused fund': 'Flexi Cap',
-  'value fund': 'Flexi Cap',
-  'contra fund': 'Flexi Cap',
+
+  // Value variants
+  'value': 'Value',
+  'value fund': 'Value',
+  'value funds': 'Value',
+  'value discovery': 'Value',
+  'value discovery fund': 'Value',
+  'value equity': 'Value',
+  'value opportunities': 'Value',
+  'value opportunities fund': 'Value',
+  'value oriented': 'Value',
+  'value-oriented': 'Value',
+  'value oriented fund': 'Value',
+  'pure value': 'Value',
+  'pure value fund': 'Value',
+  'equity value': 'Value',
+  'equity value fund': 'Value',
+  'equity value oriented': 'Value',
+  'equity value oriented fund': 'Value',
+  'equity scheme value': 'Value',
+  'equity scheme value fund': 'Value',
+  'equity: value': 'Value',
+  'equity - value': 'Value',
+  'equity: value oriented': 'Value',
+  'equity - value oriented': 'Value',
+  'equity: value oriented fund': 'Value',
+  'equity (value)': 'Value',
+  'pe fund': 'Value',
+  'equity pe': 'Value',
+  'equity p/e': 'Value',
+  'equity p e': 'Value',
+
+  // Contra variants
+  'contra': 'Contra',
+  'contra fund': 'Contra',
+  'contra funds': 'Contra',
+  'contrarian': 'Contra',
+  'contrarian fund': 'Contra',
+  'contrarian funds': 'Contra',
+  'contra equity': 'Contra',
+  'equity contra': 'Contra',
+  'equity contra fund': 'Contra',
+  'equity contra funds': 'Contra',
+  'equity scheme contra': 'Contra',
+  'equity scheme contra fund': 'Contra',
+  'contra oriented': 'Contra',
+  'contra oriented fund': 'Contra',
+  'equity: contra': 'Contra',
+  'equity - contra': 'Contra',
+  'equity (contra)': 'Contra',
+
+  // Combined Value / Contra labels (disambiguated by fund name in resolveFundCategory)
+  'value contra': 'Value',
+  'value / contra': 'Value',
+  'contra value': 'Contra',
+  'contra / value': 'Contra',
+  'equity value contra': 'Value',
+  'equity contra value': 'Contra',
+  'equity: value / contra': 'Value',
+  'equity - value / contra': 'Value',
 
   // ELSS variants
   'elss': 'ELSS',
@@ -129,9 +190,15 @@ export const CATEGORY_NORMALIZATION_MAP = {
   'aggressive hybrid': 'Hybrid',
   'conservative hybrid': 'Hybrid',
   'dynamic asset allocation': 'Hybrid',
-  'multi asset': 'Hybrid',
-  'multi-asset': 'Hybrid',
-  'multi asset allocation': 'Hybrid',
+  // Multi Asset variants
+  'multi asset': 'Multi Asset',
+  'multi-asset': 'Multi Asset',
+  'multi asset allocation': 'Multi Asset',
+  'multi-asset allocation': 'Multi Asset',
+  'multi asset fund': 'Multi Asset',
+  'multi-asset fund': 'Multi Asset',
+  'multi asset allocation fund': 'Multi Asset',
+  'multi-asset allocation fund': 'Multi Asset',
   'equity savings': 'Hybrid',
   'arbitrage': 'Hybrid',
   'arbitrage fund': 'Hybrid',
@@ -196,8 +263,18 @@ export const CATEGORY_NORMALIZATION_MAP = {
  */
 export function normalizeCategoryString(rawCategory) {
   if (!rawCategory || typeof rawCategory !== 'string') return null;
-  const cleaned = rawCategory.toLowerCase().trim().replace(/[-_/]/g, ' ').replace(/\s+/g, ' ');
-  return CATEGORY_NORMALIZATION_MAP[cleaned] || CATEGORY_NORMALIZATION_MAP[rawCategory.toLowerCase().trim()] || null;
+  const trimmed = rawCategory.trim();
+  if (!trimmed) return null;
+
+  if (CATEGORY_NORMALIZATION_MAP[trimmed]) return CATEGORY_NORMALIZATION_MAP[trimmed];
+  const lower = trimmed.toLowerCase();
+  if (CATEGORY_NORMALIZATION_MAP[lower]) return CATEGORY_NORMALIZATION_MAP[lower];
+
+  // Strip punctuation like colons, hyphens, underscores, slashes, parentheses, brackets, commas
+  const cleaned = lower.replace(/[:\-_/(),[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (CATEGORY_NORMALIZATION_MAP[cleaned]) return CATEGORY_NORMALIZATION_MAP[cleaned];
+
+  return null;
 }
 
 /**
@@ -208,12 +285,15 @@ export const FUND_NAME_KEYWORD_MAP = [
   { pattern: /large[\s-]*cap|bluechip|blue\s*chip|top\s*100|nifty\s*50\b|frontline/i, category: 'Large Cap' },
   { pattern: /mid[\s-]*cap|emerging\s*equit/i, category: 'Mid Cap' },
   { pattern: /small[\s-]*cap/i, category: 'Small Cap' },
-  { pattern: /flexi[\s-]*cap|focused|focus\s*25|focus\s*30|contra|value\s*discovery|special\s*situations/i, category: 'Flexi Cap' },
+  { pattern: /contra|contrarian/i, category: 'Contra' },
+  { pattern: /value\s*discovery|value\s*fund|value\s*opportunities|value\s*equity|\bvalue\b|\bp[\/\s]?e\b|equity\s*p[\/\s]?e/i, category: 'Value' },
+  { pattern: /flexi[\s-]*cap|focused|focus\s*25|focus\s*30|special\s*situations/i, category: 'Flexi Cap' },
   { pattern: /multi[\s-]*cap/i, category: 'Multi Cap' },
   { pattern: /elss|tax\s*saver|tax\s*sav|tax\s*relief|long\s*term\s*equity/i, category: 'ELSS' },
   { pattern: /liquid|overnight|ultra\s*short|corporate\s*bond|gilt|debt|income\s*fund|money\s*market|short\s*duration|low\s*duration|dynamic\s*bond|credit\s*risk|banking\s*&?\s*psu|floater/i, category: 'Debt' },
   { pattern: /index|nifty\s*(?!50\b)|sensex|passive|etf/i, category: 'Index' },
-  { pattern: /hybrid|balanced\s*advantage|aggressive\s*hybrid|conservative\s*hybrid|dynamic\s*asset|multi\s*asset|equity\s*savings|arbitrage/i, category: 'Hybrid' },
+  { pattern: /multi[\s-]*asset/i, category: 'Multi Asset' },
+  { pattern: /hybrid|balanced\s*advantage|aggressive\s*hybrid|conservative\s*hybrid|dynamic\s*asset|equity\s*savings|arbitrage/i, category: 'Hybrid' },
   { pattern: /pharma|healthcare|infra|technology|tech\s*fund|it\s*fund|digital|psu\s*equity|banking\s*(?!&)|financial\s*services|energy\s*fund|consumption|manufacturing|esg|dividend\s*yield/i, category: 'Sectoral/Thematic' },
   { pattern: /international|global|us\s*(fund|equity)|overseas|nasdaq|s&p\s*500|greater\s*china/i, category: 'International' }
 ];
@@ -241,11 +321,33 @@ export function inferCategoryFromFundName(fundName) {
  * Tier 3: Safe fallback to 'Others'
  */
 export function resolveFundCategory(rawCategory, fundName) {
+  const rawStr = String(rawCategory || '').trim().toLowerCase();
+
+  // Disambiguate when category label mentions both Value and Contra (e.g. CAS/SEBI "Value / Contra" category)
+  if (rawStr.includes('contra') && rawStr.includes('value')) {
+    const inferredFromName = inferCategoryFromFundName(fundName);
+    if (inferredFromName === 'Contra' || inferredFromName === 'Value') {
+      return { category: inferredFromName, source: 'file' };
+    }
+    if (/contra|contrarian/i.test(fundName || '')) {
+      return { category: 'Contra', source: 'file' };
+    }
+    return { category: 'Value', source: 'file' };
+  }
+
+  // Tier 1: Normalize file's Category column
   const normalizedFromFile = normalizeCategoryString(rawCategory);
   if (normalizedFromFile) {
+    if (normalizedFromFile === 'Others') {
+      const inferred = inferCategoryFromFundName(fundName);
+      if (inferred !== 'Others') {
+        return { category: inferred, source: 'inferred' };
+      }
+    }
     return { category: normalizedFromFile, source: 'file' };
   }
 
+  // Tier 2: Infer from fund name
   const inferredFromName = inferCategoryFromFundName(fundName);
   return {
     category: inferredFromName,
@@ -288,7 +390,7 @@ export function buildImportCategoryReport(rows) {
 
 /**
  * STEP 7: Defensive guard for category allocation calculation.
- * Ensures allocation totals only aggregate into valid canonical categories.
+ * Ensures allocation totals aggregate perfectly into valid canonical categories matching the fund name.
  */
 export function buildCategoryAllocation(holdings) {
   const totals = {};
@@ -299,8 +401,23 @@ export function buildCategoryAllocation(holdings) {
   if (!holdings || !Array.isArray(holdings)) return totals;
 
   holdings.forEach(fund => {
-    const rawCat = fund.category || fund.fundSubType || 'Others';
-    const category = ALL_MF_CATEGORIES.includes(rawCat) ? rawCat : (normalizeCategoryString(rawCat) || 'Others');
+    const rawCat = fund.category || fund.fundSubType || '';
+    const name = fund.schemeName || fund.fundName || fund.name || '';
+
+    let category = 'Others';
+    // If fund.fundSubType is explicitly a canonical category other than 'Others' (user-selected in UI)
+    if (fund.fundSubType && ALL_MF_CATEGORIES.includes(fund.fundSubType) && fund.fundSubType !== 'Others') {
+      category = fund.fundSubType;
+    } else if (fund.category && ALL_MF_CATEGORIES.includes(fund.category) && fund.category !== 'Others') {
+      category = fund.category;
+    } else if (rawCat && ALL_MF_CATEGORIES.includes(rawCat) && rawCat !== 'Others') {
+      category = rawCat;
+    } else {
+      // Disambiguate or infer cleanly from fund name
+      const res = resolveFundCategory(rawCat, name);
+      category = res.category || 'Others';
+    }
+
     const value = Number(fund.marketValue) || (Number(fund.unitBalance || fund.units || 0) * Number(fund.nav || fund.currentNav || 0)) || Number(fund.costValue || 0);
     totals[category] = (totals[category] || 0) + value;
   });

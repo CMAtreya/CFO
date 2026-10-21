@@ -15,8 +15,7 @@ import {
   syncDatabaseToGoogleDrive,
   restoreDatabaseFromGoogleDrive,
   inspectAndGroupDriveBackups,
-  listAllDriveBackups,
-  setAutoSyncEnabled
+  listAllDriveBackups
 } from '../utils/googleDriveSync';
 import { secretQuestions, relationships } from '../utils/constants';
 import ProfilePhotoModal from './ProfilePhotoModal';
@@ -26,8 +25,30 @@ import ChooseBackupModal from './ChooseBackupModal';
 import DeleteAccountConfirmModal from './DeleteAccountConfirmModal';
 import { saveOwnerSafely, deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
 import { getFamilyAvatar, generateInitialsAvatarSvg, restoreAllFamilyMembers } from '../utils/avatarHelper';
+import { calculateAgeFromDob, getOwnerAge, getChildProfileByAge } from '../utils/financeEngines';
+import { fmtDate } from '../utils/formatters';
+import { getRegionVariant, setRegionVariant, REGIONS, getCurrencySymbol, formatDateLocalized } from '../utils/localeConfig';
+
+const OCCUPATIONS = [
+  'Executive / Salaried',
+  'Business Owner / Founder',
+  'Independent Professional',
+  'Retired / Senior',
+  'Homemaker',
+  'Student / Minor',
+  'Corporate / Trust'
+];
+
+const RISK_PROFILES = [
+  'Conservative',
+  'Moderate',
+  'Growth / Aggressive',
+  'Ultra Aggressive'
+];
+import { IndianNumberInput } from './SharedComponents';
 
 export default function SettingsSection({ owners: propOwners = [], setOwners, showToast, onAccountDeleted }) {
+  const currencySymbol = getCurrencySymbol();
   const [activeTab, setActiveTab] = useState('general');
   const [dbPath, setDbPath] = useState('Browser LocalStorage (Per-User Partitioned)');
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
@@ -41,7 +62,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   const [profile, setProfile] = useState(() => {
     const saved = DB.getObj('family_office_profile', null);
     const primary = (DB.get('owners') || []).find(o => o.is_primary) || (DB.get('owners') || [])[0];
-    return saved || {
+    const initial = saved || {
       entityName: 'My Family Office',
       primaryContact: primary?.name || (DB.getCurrentUser ? DB.getCurrentUser() : 'CFO Executive'),
       email: primary?.email || '',
@@ -54,6 +75,12 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
       kycStatus: 'Verified (Level 3 Compliant)',
       emergencyContact: 'Family Trust Advisory'
     };
+    const activeRegion = getRegionVariant();
+    const regionInfo = REGIONS[activeRegion] || REGIONS.IN;
+    if (!initial.currency) initial.currency = regionInfo.currency;
+    if (!initial.numberFormat) initial.numberFormat = regionInfo.denomination;
+    if (!initial.region) initial.region = activeRegion;
+    return initial;
   });
 
   // Modal for editing/adding family member
@@ -61,8 +88,12 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   const [editingMember, setEditingMember] = useState(null);
   const [memberForm, setMemberForm] = useState({
     name: '',
-    relationship: 'Self',
-    age: '',
+    relationship: 'Child',
+    dob: '',
+    age: '10',
+    occupation: 'Student / Minor',
+    riskProfile: 'Growth / Aggressive',
+    taxRegime: 'Clubbed with Parent (Sec 64(1A))',
     photo: '',
     is_primary: false
   });
@@ -226,16 +257,30 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   // ─── Handlers ─────────────────────────────────────────────────────────────
 
   const handleSaveProfile = async () => {
-    await DB.setObj('family_office_profile', profile);
+    const sanitized = {
+      ...profile,
+      currency: 'INR',
+      region: 'IN',
+      numberFormat: 'indian',
+      fiscalYear: 'apr-mar',
+      taxResidency: 'India'
+    };
+    await DB.setObj('family_office_profile', sanitized);
+    setRegionVariant('IN');
     if (showToast) showToast('✅ Family Office Profile saved successfully', 'success');
   };
 
   const handleOpenAddMember = () => {
     setEditingMember(null);
+    const autoProfile = getChildProfileByAge(10);
     setMemberForm({
       name: '',
       relationship: 'Child',
-      age: '',
+      dob: '',
+      age: '10',
+      occupation: autoProfile.occupation,
+      riskProfile: autoProfile.riskProfile,
+      taxRegime: autoProfile.taxRegime,
       photo: '',
       is_primary: false
     });
@@ -244,10 +289,17 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
 
   const handleOpenEditMember = (member) => {
     setEditingMember(member);
+    const calculatedAge = member.dob ? calculateAgeFromDob(member.dob, member.age ?? '') : (member.age || '');
+    const isChild = (member.relationship || '') === 'Child';
+    const autoChild = isChild ? getChildProfileByAge(calculatedAge) : null;
     setMemberForm({
       name: member.name || '',
       relationship: member.relationship || 'Self',
-      age: member.age || '',
+      dob: member.dob || '',
+      age: calculatedAge,
+      occupation: member.occupation || autoChild?.occupation || 'Executive / Salaried',
+      riskProfile: member.riskProfile || autoChild?.riskProfile || 'Moderate',
+      taxRegime: member.taxRegime || autoChild?.taxRegime || 'New Regime (Sec 115BAC)',
       pan: member.pan || '',
       phone: member.phone || '',
       email: member.email || '',
@@ -255,6 +307,66 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
       is_primary: Boolean(member.is_primary)
     });
     setShowMemberModal(true);
+  };
+
+  const handleMemberRelationshipChange = (newRel) => {
+    if (newRel === 'Child') {
+      const currentAge = memberForm.dob 
+        ? calculateAgeFromDob(memberForm.dob, memberForm.age) 
+        : (memberForm.age !== '' && memberForm.age !== undefined ? Number(memberForm.age) : 10);
+      const childProfile = getChildProfileByAge(currentAge);
+      setMemberForm(prev => ({
+        ...prev,
+        relationship: 'Child',
+        age: currentAge,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setMemberForm(prev => ({
+        ...prev,
+        relationship: newRel,
+        ...(prev.relationship === 'Child' ? {
+          occupation: 'Executive / Salaried',
+          riskProfile: 'Moderate',
+          taxRegime: 'New Regime (Sec 115BAC)'
+        } : {})
+      }));
+    }
+  };
+
+  const handleMemberDobChange = (dobVal) => {
+    const calculated = dobVal ? calculateAgeFromDob(dobVal, memberForm.age) : memberForm.age;
+    if (memberForm.relationship === 'Child') {
+      const childProfile = getChildProfileByAge(calculated);
+      setMemberForm(prev => ({
+        ...prev,
+        dob: dobVal,
+        age: calculated,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setMemberForm(prev => ({ ...prev, dob: dobVal, age: calculated }));
+    }
+  };
+
+  const handleMemberAgeChange = (ageVal) => {
+    const numAge = Number(ageVal) >= 0 ? Number(ageVal) : 0;
+    if (memberForm.relationship === 'Child') {
+      const childProfile = getChildProfileByAge(numAge);
+      setMemberForm(prev => ({
+        ...prev,
+        age: ageVal,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setMemberForm(prev => ({ ...prev, age: ageVal }));
+    }
   };
 
   const handleSaveMember = async (e) => {
@@ -265,9 +377,23 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
     }
 
     try {
+      const calculatedAge = memberForm.dob
+        ? calculateAgeFromDob(memberForm.dob, memberForm.age)
+        : (memberForm.age !== '' && memberForm.age !== undefined ? Number(memberForm.age) : 35);
+      const isChild = memberForm.relationship === 'Child';
+      const autoChild = isChild ? getChildProfileByAge(calculatedAge) : null;
+      const occVal = memberForm.occupation || autoChild?.occupation || 'Executive / Salaried';
+      const rpVal = memberForm.riskProfile || autoChild?.riskProfile || 'Moderate';
+      const trVal = memberForm.taxRegime || autoChild?.taxRegime || 'New Regime (Sec 115BAC)';
+
       const payload = {
         ...(editingMember || {}),
-        ...memberForm
+        ...memberForm,
+        dob: (memberForm.dob || '').trim(),
+        age: calculatedAge,
+        occupation: occVal,
+        riskProfile: rpVal,
+        taxRegime: trVal
       };
       const res = await saveOwnerSafely(payload);
       setOwnersList(res.owners);
@@ -418,7 +544,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   const handleExportToGoogleDrive = async () => {
     setIsExportingDrive(true);
     try {
-      const res = await syncDatabaseToGoogleDrive();
+      const res = await syncDatabaseToGoogleDrive(null, null, { interactive: true });
       if (showToast) {
         showToast(`✅ Cloud Sync Complete! Saved ${res.totalRecords} records to Google Drive.`, 'success');
       }
@@ -458,7 +584,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
     setIsRestoringDrive(true);
     setRestoringFileId(selectedVersion.id);
     try {
-      if (showToast) showToast(`Restoring backup from ${new Date(selectedVersion.modifiedTime).toLocaleDateString('en-IN')}...`, 'info');
+      if (showToast) showToast(`Restoring backup from ${formatDateLocalized(new Date(selectedVersion.modifiedTime), 'short')}...`, 'info');
       const res = await restoreDatabaseFromGoogleDrive(selectedVersion.id);
       if (showToast) {
         showToast(`🎉 Restored ${res.restoredRecordsCount} records across ${res.restoredTablesCount} tables! Reloading...`, 'success');
@@ -472,14 +598,6 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
     } finally {
       setRestoringFileId(null);
       setIsRestoringDrive(false);
-    }
-  };
-
-  const handleToggleAutoSyncTab = () => {
-    const nextVal = !googleSyncState.autoSyncEnabled;
-    setAutoSyncEnabled(nextVal);
-    if (showToast) {
-      showToast(nextVal ? '🟢 Real-time Auto-Sync enabled' : '⏸️ Auto-Sync paused', 'info');
     }
   };
 
@@ -769,19 +887,47 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                     />
                   </div>
 
+                  {/* Country & Financial Jurisdiction Variant Selector */}
+                  <div className="space-y-2 col-span-1 sm:col-span-2">
+                    <label className="font-bold text-[#181c1a] flex items-center justify-between text-xs">
+                      <span>Financial Jurisdiction &amp; Regional Variant</span>
+                      <span className="text-[10px] text-[#004532] font-extrabold bg-[#004532]/10 px-2 py-0.5 rounded-full">
+                        🇮🇳 India Mode
+                      </span>
+                    </label>
+                    <div className="grid grid-cols-1 gap-3">
+                      <div 
+                        className="p-3.5 rounded-2xl border-2 border-[#004532] bg-[#004532]/5 shadow-xs flex items-start gap-3"
+                      >
+                        <span className="text-2xl">🇮🇳</span>
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-black text-[#002d1f]">India (₹ INR)</div>
+                          <div className="text-[11px] text-[#404944] font-medium leading-relaxed">
+                            Lakhs &amp; Crores, DD/MM/YYYY, Apr–Mar Fiscal Year, Indian Tax Regimes.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="space-y-1.5">
                     <label className="font-bold text-[#181c1a]">Base Currency</label>
                     <select
-                      value={profile.currency}
-                      onChange={(e) => setProfile(p => ({ ...p, currency: e.target.value }))}
+                      value="INR"
+                      onChange={() => {
+                        setProfile(p => ({
+                          ...p,
+                          currency: 'INR',
+                          region: 'IN',
+                          numberFormat: 'indian',
+                          fiscalYear: 'apr-mar',
+                          taxResidency: 'India'
+                        }));
+                        setRegionVariant('IN');
+                      }}
                       className="w-full px-3.5 py-2.5 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
                     >
                       <option value="INR">₹ INR (Indian Rupee)</option>
-                      <option value="USD">$ USD (US Dollar)</option>
-                      <option value="EUR">€ EUR (Euro)</option>
-                      <option value="GBP">£ GBP (British Pound)</option>
-                      <option value="AED">AED (UAE Dirham)</option>
-                      <option value="SGD">S$ SGD (Singapore Dollar)</option>
                     </select>
                   </div>
 
@@ -926,7 +1072,18 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                           )}
                         </div>
                         <div className="text-[11px] text-[#6f7973] font-medium mt-0.5">
-                          {member.relationship || 'Self'} {member.age ? `• ${member.age} yrs` : ''}
+                          {member.relationship || 'Self'} • {getOwnerAge(member)} yrs{member.dob ? ` (${fmtDate(member.dob)})` : ''}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px]">
+                          <span className="bg-[#ecefeb] text-[#404944] px-1.5 py-0.5 rounded font-medium">
+                            {member.occupation || 'Executive / Salaried'}
+                          </span>
+                          <span className="bg-amber-50 text-amber-800 border border-amber-200/60 px-1.5 py-0.5 rounded font-medium">
+                            {member.riskProfile || 'Moderate'}
+                          </span>
+                          <span className="bg-emerald-50 text-[#004532] border border-emerald-200/60 px-1.5 py-0.5 rounded font-medium">
+                            {member.taxRegime || 'New Regime (Sec 115BAC)'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1074,24 +1231,6 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                   </div>
 
                   <div className="flex items-center gap-4 shrink-0">
-                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-[#b3efd4]">
-                      <span className="text-xs font-bold text-[#002d1f]">Auto-Sync</span>
-                      <button
-                        type="button"
-                        onClick={handleToggleAutoSyncTab}
-                        className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer border-none ${
-                          googleSyncState.autoSyncEnabled ? 'bg-[#00a86b]' : 'bg-[#bec9c2]'
-                        }`}
-                        title="Toggle automatic real-time background sync on database edits"
-                      >
-                        <span
-                          className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-                            googleSyncState.autoSyncEnabled ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
                     <button
                       type="button"
                       onClick={handleDisconnectGoogleSync}
@@ -1115,7 +1254,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                     <div>
                       <h4 className="font-extrabold text-sm text-[#002d1f] m-0">Connect Google Account</h4>
                       <p className="text-xs text-[#6f7973] m-0 mt-0.5">
-                        Enable automated Google Drive database backup and instant cloud migration across any PC or Mac.
+                        Enable secure Google Drive database backup on click and instant cloud migration across any PC or Mac.
                       </p>
                     </div>
                   </div>
@@ -1147,7 +1286,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                       <span>Google Drive Operations</span>
                     </div>
                     <p className="text-xs text-[#2e312f] mt-2 leading-relaxed">
-                      Syncs directly with your Google Drive in a dedicated <strong>"MyCFO Backups"</strong> folder. Whenever you edit or add an asset, auto-sync preserves the latest snapshot.
+                      Syncs directly with your Google Drive in a dedicated <strong>"MyCFO Backups"</strong> folder. Click "Sync Now" to back up your latest portfolio on demand.
                     </p>
                   </div>
 
@@ -1442,12 +1581,12 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-sm">₹</span>
-                  <input
-                    type="number"
+                  <span className="font-extrabold text-sm">{currencySymbol}</span>
+                  <IndianNumberInput
                     value={notifSettings.largeExpenseAlert}
-                    onChange={(e) => setNotifSettings(p => ({ ...p, largeExpenseAlert: Number(e.target.value) }))}
+                    onChange={(val) => setNotifSettings(p => ({ ...p, largeExpenseAlert: Number(val) || 0 }))}
                     className="w-32 px-3 py-2 border border-[#bec9c2]/60 rounded-xl bg-white text-xs font-bold outline-none"
+                    placeholder="50,000"
                   />
                 </div>
               </div>
@@ -1846,12 +1985,12 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1.5">
                   <label className="font-bold text-[#181c1a]">Relationship</label>
                   <select
                     value={memberForm.relationship}
-                    onChange={(e) => setMemberForm(p => ({ ...p, relationship: e.target.value }))}
+                    onChange={(e) => handleMemberRelationshipChange(e.target.value)}
                     className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
                   >
                     {relationships.map(r => (
@@ -1861,14 +2000,126 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-[#181c1a]">Age</label>
+                  <label className="font-bold text-[#181c1a]">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={memberForm.dob || ''}
+                    onChange={(e) => handleMemberDobChange(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-[#181c1a]">Age (Yrs)</label>
                   <input
                     type="number"
+                    min="0"
+                    max="120"
                     value={memberForm.age}
-                    onChange={(e) => setMemberForm(p => ({ ...p, age: e.target.value }))}
+                    onChange={(e) => handleMemberAgeChange(e.target.value)}
                     placeholder="e.g. 35"
                     className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
                   />
+                </div>
+              </div>
+
+              {/* Indian Child Legal & Financial Auto-Profile Card */}
+              {memberForm.relationship === 'Child' && (() => {
+                const childAge = memberForm.dob ? calculateAgeFromDob(memberForm.dob, memberForm.age) : (Number(memberForm.age) || 0);
+                const profile = getChildProfileByAge(childAge);
+                return (
+                  <div className="p-3 bg-gradient-to-r from-emerald-50 to-[#f0fbf6] border border-emerald-300/80 rounded-xl space-y-2 shadow-2xs animate-in fade-in duration-200">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#004532]">
+                        <span className="text-base">🇮🇳</span>
+                        <span>Auto-Configured for India (Age: {profile.age} yrs)</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
+                        {profile.roleDescription}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-[#2d493a] leading-relaxed m-0 font-medium">
+                      {profile.legalNote}
+                    </p>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="bg-white/90 p-2 rounded-lg border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Occupation / Role</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.roleDescription}</span>
+                      </div>
+                      <div className="bg-white/90 p-2 rounded-lg border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Risk Appetite</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.riskProfile}</span>
+                      </div>
+                      <div className="bg-white/90 p-2 rounded-lg border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Tax Filing Regime</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.taxRegime}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-[#181c1a]">Occupation</label>
+                    {memberForm.relationship === 'Child' && (
+                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    value={memberForm.occupation}
+                    onChange={(e) => setMemberForm(p => ({ ...p, occupation: e.target.value }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
+                  >
+                    {OCCUPATIONS.map(occ => (
+                      <option key={occ} value={occ}>{occ}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-[#181c1a]">Risk Appetite</label>
+                    {memberForm.relationship === 'Child' && (
+                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    value={memberForm.riskProfile}
+                    onChange={(e) => setMemberForm(p => ({ ...p, riskProfile: e.target.value }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
+                  >
+                    {RISK_PROFILES.map(rp => (
+                      <option key={rp} value={rp}>{rp}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-[#181c1a]">Tax Regime</label>
+                    {memberForm.relationship === 'Child' && (
+                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    value={memberForm.taxRegime}
+                    onChange={(e) => setMemberForm(p => ({ ...p, taxRegime: e.target.value }))}
+                    className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl font-semibold text-[#181c1a] focus:bg-white focus:border-[#004532] outline-none"
+                  >
+                    <option value="Clubbed with Parent (Sec 64(1A))">Clubbed with Parent (Sec 64(1A))</option>
+                    <option value="New Regime (Sec 115BAC)">New Regime (Sec 115BAC)</option>
+                    <option value="Old Tax Regime">Old Tax Regime</option>
+                  </select>
                 </div>
               </div>
 
@@ -1905,95 +2156,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
         </div>
       )}
 
-      {/* ─── MODAL: GOOGLE DRIVE BACKUPS BROWSER ──────────────────────────────── */}
-      {showDriveModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-lg w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between mb-4 border-b border-[#bec9c2]/30 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">☁️</span>
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#002d1f] m-0">
-                    Google Drive Backups
-                  </h3>
-                  <p className="text-[11px] text-[#6f7973] m-0">
-                    Select a cloud backup to restore on this laptop.
-                  </p>
-                </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowDriveModal(false)}
-                className="text-[#6f7973] hover:text-[#181c1a] text-lg font-bold bg-transparent border-none cursor-pointer p-0"
-              >
-                ✕
-              </button>
-            </div>
-
-            {isLoadingDriveList ? (
-              <div className="py-12 text-center text-xs text-[#6f7973] flex flex-col items-center gap-2">
-                <span className="material-symbols-outlined text-2xl animate-spin text-[#1b6b51]">progress_activity</span>
-                <span>Connecting to Google Drive and scanning "MyCFO Backups" folder...</span>
-              </div>
-            ) : driveBackups.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#6f7973] bg-[#f8faf6] rounded-2xl border border-dashed border-[#bec9c2]/50">
-                <span className="material-symbols-outlined text-3xl text-[#bec9c2] mb-1">cloud_off</span>
-                <p className="font-bold text-[#191c1a] m-0">No MyCFO backups found on Google Drive</p>
-                <p className="text-[11px] text-[#6f7973] mt-1 mb-3">Export a backup from your old laptop first.</p>
-                <button
-                  type="button"
-                  onClick={handleExportToGoogleDrive}
-                  className="px-4 py-2 bg-[#004532] text-white text-xs font-bold rounded-xl border-none cursor-pointer"
-                >
-                  Create Backup Now
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-                {driveBackups.map(file => (
-                  <div
-                    key={file.id}
-                    className="p-3 rounded-2xl border border-[#bec9c2]/30 bg-[#f8faf6] hover:bg-white transition-all flex items-center justify-between gap-3 shadow-2xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[16px] text-[#004532]">description</span>
-                        <span className="text-xs font-bold text-[#191c1a]">{file.name}</span>
-                      </div>
-                      <div className="text-[10px] text-[#6f7973] mt-0.5">
-                        Created: {new Date(file.createdTime).toLocaleString('en-IN')}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRestoreFromDrive(file)}
-                      disabled={restoringFileId === file.id}
-                      className="px-3.5 py-1.5 bg-[#004532] hover:bg-[#002d1f] text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1 cursor-pointer border-none disabled:opacity-50 shadow-xs"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">
-                        {restoringFileId === file.id ? 'hourglass_top' : 'restore'}
-                      </span>
-                      <span>{restoringFileId === file.id ? 'Restoring...' : 'Restore'}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-5 pt-3 border-t border-[#bec9c2]/30 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowDriveModal(false)}
-                className="px-4 py-2 text-xs font-bold text-[#404944] hover:bg-[#ecefeb] rounded-xl border-none bg-transparent cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ─── MODAL: RESTORE PREVIEW CONFIRMATION ──────────────────────────────── */}
       {showPreviewModal && previewBackup && (

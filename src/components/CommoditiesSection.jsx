@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useContext } from 'react';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, SectionNavigationContext } from './SharedComponents';
+import { ConfirmDialog, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
 import { 
   fetchLiveCommodityPrices, 
   fetchGoodReturnsCityRates,
@@ -22,6 +22,7 @@ import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
+import { getRegionVariant, REGIONS, formatDateLocalized } from '../utils/localeConfig';
 
 // Localized Currency Formatter
 const formatCurrency = (value, currencySymbol = '₹', showSymbol = true, decimals = 0) => {
@@ -62,7 +63,7 @@ const BASELINE_SPOT_PRICES = {
   "Natural Gas": 240.00
 };
 
-export default function CommoditiesSection({ owners = [], showToast }) {
+export default function CommoditiesSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
   const [data, setData] = useState(() => DB.get("commodities") || []);
   const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
@@ -72,13 +73,19 @@ export default function CommoditiesSection({ owners = [], showToast }) {
   const [errors, setErrors] = useState([]);
   const [search, setSearch] = useState("");
 
-  // Location & Currency State
+  // Location & Currency State (Dynamic for India & US)
   const [userLocation, setUserLocation] = useState(() => {
     try {
+      const activeReg = getRegionVariant();
+      if (activeReg === 'US') {
+        return { id: 'us_nyc', city: 'New York', country: 'United States', countryCode: 'US', currency: 'USD', currencySymbol: '$', spreadFactor: 1.0 };
+      }
       const stored = localStorage.getItem('mycfo_user_location');
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed && parsed.currencySymbol && parsed.city) return parsed;
+        if (parsed && parsed.currency && parsed.city) {
+          return parsed;
+        }
       }
     } catch {}
     return DEFAULT_LOCATION;
@@ -112,26 +119,19 @@ export default function CommoditiesSection({ owners = [], showToast }) {
 
   const { goBack } = useContext(SectionNavigationContext) || {};
 
-  // Auto-detect Location on Initial Load if no manual override
+  // Auto-sync Location when region variant changes
   useEffect(() => {
-    const initLocation = async () => {
-      const stored = localStorage.getItem('mycfo_user_location');
-      if (!stored) {
-        setIsDetectingLocation(true);
-        try {
-          const loc = await detectUserLocation();
-          if (loc) {
-            setUserLocation(loc);
-            saveUserLocation(loc);
-          }
-        } catch (e) {
-          console.warn('Auto location detect error:', e);
-        } finally {
-          setIsDetectingLocation(false);
-        }
+    const handleRegionSync = (e) => {
+      const region = e.detail?.region || getRegionVariant();
+      if (region === 'US') {
+        const usLoc = { id: 'us_nyc', city: 'New York', country: 'United States', countryCode: 'US', currency: 'USD', currencySymbol: '$', spreadFactor: 1.0 };
+        setUserLocation(usLoc);
+      } else {
+        setUserLocation(DEFAULT_LOCATION);
       }
     };
-    initLocation();
+    window.addEventListener('mycfo:region-changed', handleRegionSync);
+    return () => window.removeEventListener('mycfo:region-changed', handleRegionSync);
   }, []);
 
   // ─── STEP 2 & 3: Live Price Fetch & Polling (Yahoo Finance + GoodReturns) ──
@@ -622,11 +622,11 @@ export default function CommoditiesSection({ owners = [], showToast }) {
       "Form / Category",
       "Owner",
       "Weight (Grams)",
-      "Purchase Rate/Gram (₹)",
-      "Live Rate/Gram (₹)",
-      "Invested Cost (₹)",
-      "Current Value (₹)",
-      "Unrealized Gain / Loss (₹)",
+      `Purchase Rate/Gram (${userLocation?.currencySymbol || '$'})`,
+      `Live Rate/Gram (${userLocation?.currencySymbol || '$'})`,
+      `Invested Cost (${userLocation?.currencySymbol || '$'})`,
+      `Current Value (${userLocation?.currencySymbol || '$'})`,
+      `Unrealized Gain / Loss (${userLocation?.currencySymbol || '$'})`,
       "Return (%)",
       "Purchase Date",
       "Storage Location"
@@ -667,7 +667,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
         current,
         gain,
         `${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}%`,
-        item.purchaseDate || "—",
+        item.purchaseDate ? formatDateLocalized(item.purchaseDate) : "—",
         item.storageLocation || "Locker"
       ];
     });
@@ -695,7 +695,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
       filename: `MyCFO_Precious_Metals_${today()}.xlsx`,
       sheetName: "Commodities & Bullion",
       title: "MyCFO — Gold, Silver & Precious Metals Report",
-      subtitle: `Summary: ${data.length} Assets | Total Weight: ${totalGrams.toFixed(2)}g | Current Valuation: ₹${totalCurrent.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${data.length} Assets | Total Weight: ${totalGrams.toFixed(2)}g | Current Valuation: ${userLocation?.currencySymbol || '$'}${totalCurrent.toLocaleString(userLocation?.currency === 'INR' ? 'en-IN' : 'en-US', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -973,6 +973,22 @@ export default function CommoditiesSection({ owners = [], showToast }) {
             </button>
           </div>
         )}
+
+        {/* Breadcrumb Navigation: Assets > Commodities */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">Commodities</span>
+        </nav>
 
         {/* Header Section */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1425,9 +1441,9 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                   <p className="text-[10px] text-[#727974] mt-0.5">per Barrel (bbl)</p>
                 </div>
                 <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
-                  <span>USD Quote:</span>
+                  <span>{userLocation?.currency === 'USD' ? 'USD Quote:' : 'Standard Lot:'}</span>
                   <span className="font-bold text-[#002d1f]">
-                    ${(localizedCommodities['WTI Crude']?.usdPrice || 72.5).toFixed(2)}
+                    {userLocation?.currency === 'USD' ? `$${(localizedCommodities['WTI Crude']?.usdPrice || 72.5).toFixed(2)}` : '1 Barrel (159 Litres)'}
                   </span>
                 </div>
               </div>
@@ -1448,9 +1464,9 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                   <p className="text-[10px] text-[#727974] mt-0.5">per Barrel (bbl)</p>
                 </div>
                 <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
-                  <span>USD Quote:</span>
+                  <span>{userLocation?.currency === 'USD' ? 'USD Quote:' : 'Standard Lot:'}</span>
                   <span className="font-bold text-[#002d1f]">
-                    ${(localizedCommodities.Brent?.usdPrice || 76.8).toFixed(2)}
+                    {userLocation?.currency === 'USD' ? `$${(localizedCommodities.Brent?.usdPrice || 76.8).toFixed(2)}` : '1 Barrel (159 Litres)'}
                   </span>
                 </div>
               </div>
@@ -1471,9 +1487,9 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                   <p className="text-[10px] text-[#727974] mt-0.5">per MMBtu</p>
                 </div>
                 <div className="text-[10px] text-[#404944] border-t border-[#e1e3e0] pt-2 flex justify-between">
-                  <span>USD Quote:</span>
+                  <span>{userLocation?.currency === 'USD' ? 'USD Quote:' : 'Standard Lot:'}</span>
                   <span className="font-bold text-[#002d1f]">
-                    ${(localizedCommodities['Natural Gas']?.usdPrice || 2.85).toFixed(2)}
+                    {userLocation?.currency === 'USD' ? `$${(localizedCommodities['Natural Gas']?.usdPrice || 2.85).toFixed(2)}` : '1 MMBtu (~28.26 m³)'}
                   </span>
                 </div>
               </div>
@@ -2161,12 +2177,10 @@ export default function CommoditiesSection({ owners = [], showToast }) {
                   <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
                     {["WTI Crude", "Brent"].includes(form.commodityType) ? `Purchase Rate / Barrel (${userLocation.currencySymbol})` : `Purchase Rate / Gram (${userLocation.currencySymbol})`}
                   </label>
-                  <input 
-                    type="number"
-                    step="0.01"
+                  <IndianNumberInput 
                     required
                     value={form.ratePerGram}
-                    onChange={(e) => setForm({ ...form, ratePerGram: e.target.value })}
+                    onChange={(val) => setForm({ ...form, ratePerGram: val })}
                     placeholder="0.00"
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
@@ -2344,7 +2358,7 @@ export default function CommoditiesSection({ owners = [], showToast }) {
               {/* Major Indian Bullion Hubs */}
               <div>
                 <div className="text-[11px] font-black text-[#404944] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <span>Major Indian Bullion Hubs (INR ₹)</span>
+                  <span>{userLocation?.countryCode === 'IN' ? 'Major Indian Bullion Hubs (INR ₹)' : 'Domestic Bullion Hubs (US / Local)'}</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {BULLION_HUBS.filter(h => h.countryCode === 'IN').map(hub => {

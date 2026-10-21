@@ -9,6 +9,7 @@ import { validateForm, isDuplicate, validatePositiveNumbers, parseCSVLine } from
 import { batchUpdateStockPrices, batchUpdateMutualFundNAVs, fetchStockPrice, searchYahooFinanceMutualFunds, searchYahooFinanceStocks, fetchStockHistory, fetchLiveHomeLoanRates, isNSEMarketLive, fetchNSEIndices, isDeviceOnline, subscribeToNetworkChanges } from './utils/priceUpdater';
 import { CASImportModal } from './components/SharedComponents';
 import { validateImportFile, detectBrokerFormat, remapBrokerRows, checkStockMergeOrInsert, BROKER_COLUMN_MAPS, extractSheetRows, getImportRowVal, parseExcelDate, downloadImportTemplate } from './utils/importSchemas';
+import { guessStockFromRow, isIndianISIN } from './utils/stockTickerResolver';
 import { exportStyledReport } from './utils/excelStyler';
 import { ImportConfirmModal } from './components/ImportConfirmModal';
 import { StockMergeModal } from './components/StockMergeModal';
@@ -32,6 +33,7 @@ import {
   calcNextPremiumDate, calcGainPct, daysUntil, fmtDaysUntil,
   hashPassword, verifyPassword, formatPL 
 } from './utils/formatters';
+import { formatDateLocalized, getRegionVariant, getCurrencySymbol, formatCurrencyLocalized } from './utils/localeConfig';
 
 import { DB } from './utils/db';
 import { useToast } from './hooks/useToast';
@@ -2401,10 +2403,14 @@ function formatIndianInput(value) {
 
 export const StocksSection = ({
     owners: e,
-    showToast: s
+    showToast: s,
+    onNavigateToSection,
+    onNavigateToTab
 }) => {
+    const isUS = getRegionVariant() === 'US';
+    const currencySymbol = getCurrencySymbol();
     var wt, zt;
-    const [i, a] = useState(() => DB.get("stocks").map(It => ({
+    const [i, a] = useState(() => (DB.get("stocks") || []).map(It => ({
         exchange: "NSE",
         purchaseDate: today(),
         category: "Large Cap",
@@ -2421,7 +2427,7 @@ export const StocksSection = ({
         exchange: "NSE",
         purchaseDate: today(),
         category: "Large Cap"
-    }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => localStorage.getItem("mycfo_stocks_feed_paused") !== "false"), [ct, pt] = useState({
+    }, [_e, et] = useState(j), [tt, ot] = useState(""), [it, nt] = useState([]), [st, at] = useState(!1), [dt, lt] = useState(() => (typeof localStorage !== "undefined" ? localStorage.getItem("mycfo_stocks_feed_paused") !== "false" : true)), [ct, pt] = useState({
         current: 0,
         total: 0
     }), [xt, Nt] = useState(!1), [isSyncingPrices, setIsSyncingPrices] = useState(!1), [isOnline, setIsOnline] = useState(() => isDeviceOnline()), [lastSyncTime, setLastSyncTime] = useState(() => new Date()), [stockFilterTab, setStockFilterTab] = useState("all"), [stockSearchQuery, setStockSearchQuery] = useState(""), [showSearchInput, setShowSearchInput] = useState(!1), {
@@ -2737,11 +2743,11 @@ export const StocksSection = ({
                 "Purchase Date",
                 "Holding Period",
                 "Quantity",
-                "Avg Cost (₹)",
-                "CMP (₹)",
-                "Invested Value (₹)",
-                "Current Value (₹)",
-                "Unrealized P&L (₹)",
+                `Avg Cost (${currencySymbol})`,
+                `CMP (${currencySymbol})`,
+                `Invested Value (${currencySymbol})`,
+                `Current Value (${currencySymbol})`,
+                `Unrealized P&L (${currencySymbol})`,
                 "Return (%)",
                 "Annualized CAGR (%)",
                 "Performance Status"
@@ -2815,7 +2821,7 @@ export const StocksSection = ({
                 filename: `MyCFO_Stocks_Portfolio_${today()}.xlsx`,
                 sheetName: "Stocks Portfolio",
                 title: "MyCFO — Equity & Stock Holdings Report",
-                subtitle: `Portfolio Summary: ${i.length} positions | Total Value: ₹${totalCurrent.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+                subtitle: `Portfolio Summary: ${i.length} positions | Total Value: ${currencySymbol}${totalCurrent.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
                 headers,
                 rows,
                 summaryRow,
@@ -2891,12 +2897,18 @@ export const StocksSection = ({
                     };
 
                     const importedItems = normalizedRows.map((r, index) => {
-                        const symbol = String(getImportRowVal(r, 'Ticker Symbol', 'stocks') || getImportRowVal(r, 'Company Name', 'stocks') || `STOCK_${index + 1}`).trim();
-                        const companyName = String(getImportRowVal(r, 'Company Name', 'stocks') || symbol).trim();
+                        // Intelligent Stock & Broker Code Resolver:
+                        // Refers to all spreadsheet fields (Stock Code, Company Name, ISIN, Description)
+                        // to auto-resolve ICICI codes (e.g. INFTEC -> INFY, HDFBAN -> HDFCBANK) and guess correct stocks.
+                        const guessed = guessStockFromRow(r, `STOCK_${index + 1}`);
+                        const symbol = guessed.symbol;
+                        const companyName = guessed.companyName || symbol;
+                        const fileISIN = getImportRowVal(r, 'ISIN', 'stocks');
+                        const isin = (isIndianISIN(fileISIN) ? String(fileISIN).trim().toUpperCase() : '') || guessed.isin || `IN${genId().toUpperCase().slice(0, 10)}`;
                         const qty = Number(String(getImportRowVal(r, 'Quantity', 'stocks') || 0).replace(/[^0-9.]/g, '')) || 0;
                         const avgCost = Number(String(getImportRowVal(r, 'Avg Purchase Price', 'stocks') || 0).replace(/[^0-9.]/g, '')) || 0;
                         const cmp = Number(String(getImportRowVal(r, 'Current Market Price', 'stocks') || avgCost).replace(/[^0-9.]/g, '')) || avgCost;
-                        const exchange = String(getImportRowVal(r, 'Exchange', 'stocks') || 'NSE').trim();
+                        const exchange = guessed.exchange || String(getImportRowVal(r, 'Exchange', 'stocks') || 'NSE').trim();
                         const fileOwner = getImportRowVal(r, 'Owner', 'stocks') || '';
                         const owner_id = findOwnerId(fileOwner);
                         const rawDate = getImportRowVal(r, 'Date of Purchase', 'stocks') || getImportRowVal(r, 'Purchase Date', 'stocks') || getImportRowVal(r, 'Date', 'stocks');
@@ -2906,7 +2918,7 @@ export const StocksSection = ({
                             id: genId(),
                             symbol: symbol,
                             companyName: companyName,
-                            isin: `US${genId().toUpperCase().slice(0, 10)}`,
+                            isin: isin,
                             qty: qty,
                             avgCost: avgCost,
                             cmp: cmp,
@@ -2915,13 +2927,26 @@ export const StocksSection = ({
                             category: String(getImportRowVal(r, 'Portfolio Category', 'stocks') || 'Large Cap').trim(),
                             owner_id: owner_id,
                             fileOwner: fileOwner,
-                            ownerCode: fileOwner
+                            ownerCode: fileOwner,
+                            wasAutoResolved: guessed.wasAutoResolved,
+                            originalSymbol: guessed.originalSymbol,
+                            resolvedFrom: guessed.resolvedFrom
                         };
                     }).filter(item => item.symbol && item.qty > 0);
 
                     if (importedItems.length === 0) {
                         s("No valid records found in file", "error");
                         return;
+                    }
+
+                    const resolvedCount = importedItems.filter(item => item.wasAutoResolved).length;
+                    if (resolvedCount > 0) {
+                        const sampleExamples = importedItems
+                            .filter(item => item.wasAutoResolved)
+                            .slice(0, 3)
+                            .map(item => `${item.originalSymbol || 'Unknown'} → ${item.symbol}`)
+                            .join(', ');
+                        s(`✨ Auto-resolved ${resolvedCount} stock codes from spreadsheet details (${sampleExamples})`, "info");
                     }
 
                     // Open rich allocation modal
@@ -3052,6 +3077,28 @@ export const StocksSection = ({
             to { transform: translateX(300%); }
         }
       `
+        }), jsxRuntimeExports.jsxs("nav", {
+            "aria-label": "Breadcrumb",
+            className: "mb-3 flex items-center gap-2 text-xs text-[#404944]",
+            children: [
+                jsxRuntimeExports.jsx("button", {
+                    type: "button",
+                    onClick: () => {
+                        if (onNavigateToSection) onNavigateToSection('assets');
+                        if (onNavigateToTab) onNavigateToTab('assets');
+                    },
+                    className: "text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0",
+                    children: "Assets"
+                }),
+                jsxRuntimeExports.jsx("span", {
+                    className: "text-[#bec9c2] font-semibold",
+                    children: "›"
+                }),
+                jsxRuntimeExports.jsx("span", {
+                    className: "font-bold text-[#191c1a]",
+                    children: "Stocks"
+                })
+            ]
         }), jsxRuntimeExports.jsxs("header", {
             className: "mb-10 flex flex-col md:flex-row md:items-end justify-between gap-4",
             children: [jsxRuntimeExports.jsxs("div", {
@@ -3194,7 +3241,7 @@ export const StocksSection = ({
                 children: [jsxRuntimeExports.jsx("span", {
                     className: "font-caption-xs text-caption-xs uppercase tracking-widest text-outline",
                     children: "XIRR (INTERNAL RATE)"
-                }), jsxRuntimeExports.jsxs("span", {
+                }), jsxRuntimeExports.jsx("span", {
                     className: `font-display-lg text-headline-lg m-0 ${Qt !== null && Qt >= 0 ? "text-secondary" : "text-loss-indicator"}`,
                     children: formatXIRRDisplay(Qt, true)
                 }), jsxRuntimeExports.jsxs("div", {
@@ -3318,6 +3365,7 @@ export const StocksSection = ({
                                     yearsHeld = typeof cagrInfo.yearsHeld === 'number' ? cagrInfo.yearsHeld : (calculateYearsHeld(vt.purchaseDate) || 0),
                                     yearsHeldDisplay = typeof cagrInfo.yearsHeld === 'string' ? cagrInfo.yearsHeld : `${yearsHeld.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Yrs`;
                                 return jsxRuntimeExports.jsxs("div", {
+                                    key: vt.id || vt.symbol || It,
                                     className: `ledger-row flex flex-col md:flex-row md:items-center justify-between p-5 rounded-xl bg-surface border border-solid ${!sr ? "border-loss-indicator/30 bg-loss-indicator/[0.02]" : "border-outline-variant/20"} hover:border-primary/40 hover:bg-surface-container-low transition-all gap-4 group`,
                                     children: [jsxRuntimeExports.jsxs("div", {
                                         className: "flex items-center gap-4 w-full md:w-[240px] md:min-w-[240px] flex-shrink-0",
@@ -3426,7 +3474,7 @@ export const StocksSection = ({
                                 }, vt.id);
                             })
                         })
-                    }), jsxRuntimeExports.jsx("div", {
+                    }), jsxRuntimeExports.jsxs("div", {
                         className: "p-4 bg-surface-container-low text-center border-t border-solid border-outline-variant/20 flex items-center justify-between px-6",
                         children: [jsxRuntimeExports.jsxs("span", {
                             className: "text-caption-xs text-outline font-medium",
@@ -3633,6 +3681,7 @@ export const StocksSection = ({
                                             children: Ht.map((vt, It) => {
                                                 const Jt = ["bg-primary", "bg-secondary-container", "bg-tertiary-container", "bg-outline"];
                                                 return jsxRuntimeExports.jsxs("div", {
+                                                    key: vt.name || It,
                                                     className: "flex flex-col gap-1",
                                                     children: [
                                                         jsxRuntimeExports.jsxs("div", {
@@ -3922,7 +3971,7 @@ export const StocksSection = ({
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
                                                                 className: `text-base sm:text-lg font-bold font-numeric-data tabular-nums tracking-tight my-0.5 block truncate ${lossHoldingsSummary.totalLossDrag < 0 ? "text-loss-indicator" : "text-outline"}`,
-                                                                children: lossHoldingsSummary.totalLossDrag < 0 ? formatPL(lossHoldingsSummary.totalLossDrag) : "₹0.00"
+                                                                children: lossHoldingsSummary.totalLossDrag < 0 ? formatPL(lossHoldingsSummary.totalLossDrag) : `${currencySymbol}0.00`
                                                             }),
                                                             jsxRuntimeExports.jsx("span", {
                                                                 className: "text-[11px] text-on-surface-variant/80 truncate font-medium block",
@@ -4201,8 +4250,9 @@ export const StocksSection = ({
                                                             }),
                                                             jsxRuntimeExports.jsx("div", {
                                                                 className: "max-h-[340px] overflow-y-auto pr-1.5 custom-scrollbar space-y-2",
-                                                                children: lossWatchlist.map((entry) => (
+                                                                children: lossWatchlist.map((entry, entryIdx) => (
                                                                     jsxRuntimeExports.jsxs("div", {
+                                                                        key: entry.id || entry.symbol || entryIdx,
                                                                         className: "p-3 rounded-xl bg-surface border border-solid border-outline-variant/20 hover:border-outline-variant/50 hover:bg-surface-container-low/40 transition-all flex items-center justify-between gap-3 shadow-2xs",
                                                                         children: [
                                                                             jsxRuntimeExports.jsxs("div", {
@@ -4343,7 +4393,7 @@ export const StocksSection = ({
                                     vt.exchange === "NSI" || vt.symbol.includes(".NS") ? It = "NSE" : vt.exchange === "BSE" || vt.symbol.includes(".BO") ? It = "BSE" : vt.exchange === "LSE" || vt.symbol.includes(".L") ? It = "LSE" : (vt.exchange === "NYQ" || vt.exchange === "NYSE") ? It = "NYSE" : (vt.exchange === "NMS" || vt.exchange === "NASDAQ") ? It = "NASDAQ" : (It = "NSE"), s(`Fetching real-time price for ${vt.symbol}...`, "info");
                                     const Jt = await fetchStockPrice(vt.symbol, It);
                                     let sr = "";
-                                    Jt.success && Jt.data.price ? (sr = Jt.data.price, s(`Live price fetched: ₹${sr}`, "success")) : s("Could not fetch live price, enter manually", "warning"), et(Vt => ({
+                                    Jt.success && Jt.data.price ? (sr = Jt.data.price, s(`Live price fetched: ${currencySymbol}${sr}`, "success")) : s("Could not fetch live price, enter manually", "warning"), et(Vt => ({
                                         ...Vt,
                                         symbol: vt.symbol.replace('.NS', '').replace('.BO', ''),
                                         companyName: vt.name,
@@ -4454,7 +4504,7 @@ export const StocksSection = ({
                             className: "space-y-1.5 flex flex-col",
                             children: [jsxRuntimeExports.jsx("label", {
                                 className: "text-xs font-bold text-on-surface-variant uppercase",
-                                children: "Avg Purchase Price (₹) *"
+                                children: `Avg Purchase Price (${currencySymbol}) *`
                             }), jsxRuntimeExports.jsx("input", {
                                 type: "text",
                                 value: formatIndianInput(_e.avgCost),
@@ -4477,7 +4527,7 @@ export const StocksSection = ({
                             className: "space-y-1.5 flex flex-col",
                             children: [jsxRuntimeExports.jsx("label", {
                                 className: "text-xs font-bold text-on-surface-variant uppercase",
-                                children: "Current Market Price (₹) *"
+                                children: `Current Market Price (${currencySymbol}) *`
                             }), jsxRuntimeExports.jsx("input", {
                                 type: "text",
                                 value: formatIndianInput(_e.cmp),
@@ -5092,9 +5142,12 @@ export const MFSection = ({
                 rt(["Amounts, units, and NAV cannot be negative"]), s("Inputs cannot be negative", "error");
                 return
             }
-            const vt = Number(_e.unitBalance || 0) * Number(_e.nav || 0),
+            const chosenCat = _e.fundSubType || _e.category || "Large Cap",
+                vt = Number(_e.unitBalance || 0) * Number(_e.nav || 0),
                 It = {
                     ..._e,
+                    fundSubType: chosenCat,
+                    category: chosenCat,
                     marketValue: vt,
                     navDate: _e.navDate || today(),
                     isin: _e.isin || `INF${genId().toUpperCase().slice(0,9)}`,
@@ -6021,7 +6074,8 @@ export const MFSection = ({
                                 value: _e.fundSubType || "Large Cap",
                                 onChange: wt => et({
                                     ..._e,
-                                    fundSubType: wt.target.value
+                                    fundSubType: wt.target.value,
+                                    category: wt.target.value
                                 }),
                                 className: "w-full p-3 rounded-lg border border-solid border-outline-variant bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all",
                                 required: !0,
@@ -6287,9 +6341,18 @@ const RetirementProjectionChart = ({ retirals, targetGoal }) => {
     const muted = '#898781';
     const grid = isDark ? '#2c2c2a' : '#e1e0d9';
 
-    if (chartRef.current) chartRef.current.destroy();
+    if (!canvasRef.current) return;
+    try {
+      const existing = Chart.getChart(canvasRef.current);
+      if (existing) existing.destroy();
+    } catch {}
+    if (chartRef.current) {
+      try { chartRef.current.destroy(); } catch {}
+      chartRef.current = null;
+    }
 
-    chartRef.current = new Chart(canvasRef.current, {
+    try {
+      chartRef.current = new Chart(canvasRef.current, {
       type: 'line',
       data: {
         labels,
@@ -6347,7 +6410,7 @@ const RetirementProjectionChart = ({ retirals, targetGoal }) => {
             ticks: {
               color: muted,
               font: { size: 11 },
-              callback: (v) => '₹' + (v / 10000000).toFixed(1) + 'Cr'
+              callback: (v) => formatCurrencyLocalized(v, true)
             }
           }
         },
@@ -6357,28 +6420,43 @@ const RetirementProjectionChart = ({ retirals, targetGoal }) => {
             callbacks: {
               label: (ctx) => {
                 if (ctx.dataset.label === 'Target') {
-                  return 'Target: ₹' + (ctx.parsed.y / 10000000).toFixed(1) + 'Cr';
+                  return 'Target: ' + formatCurrencyLocalized(ctx.parsed.y, true);
                 }
-                return ctx.dataset.label + ': ₹' + ctx.parsed.y.toLocaleString('en-IN');
+                return ctx.dataset.label + ': ' + formatCurrencyLocalized(ctx.parsed.y);
               },
               footer: (items) => {
                 const total = items
                   .filter(i => i.dataset.label !== 'Target')
                   .reduce((s, i) => s + i.parsed.y, 0);
-                return 'Total corpus: ₹' + (total / 10000000).toFixed(2) + 'Cr';
+                return 'Total corpus: ' + formatCurrencyLocalized(total, true);
               }
             }
           }
         }
       }
     });
+    } catch (err) {
+      console.warn('RetirementProjectionChart init skipped:', err);
+    }
 
-    return () => { if (chartRef.current) chartRef.current.destroy(); };
+    return () => {
+      if (canvasRef.current) {
+        try {
+          const active = Chart.getChart(canvasRef.current);
+          if (active) active.destroy();
+        } catch {}
+      }
+      if (chartRef.current) {
+        try { chartRef.current.destroy(); } catch {}
+        chartRef.current = null;
+      }
+    };
   }, [retirals, targetGoal]);
 
   return jsxRuntimeExports.jsx("div", {
     style: { position: 'relative', width: '100%', height: '300px' },
     children: jsxRuntimeExports.jsx("canvas", {
+      id: "retirement-projection-chart-canvas",
       ref: canvasRef,
       role: "img",
       "aria-label": "Stacked area chart projecting retirement corpus growth across 5, 10, 15, and 20 year milestones, separating principal and contributions from compounded growth, compared against a target goal"
@@ -6388,8 +6466,12 @@ const RetirementProjectionChart = ({ retirals, targetGoal }) => {
 
 export const RetiralsSection = ({
     owners: e,
-    showToast: s
+    showToast: s,
+    onNavigateToSection,
+    onNavigateToTab
 }) => {
+    const isUS = getRegionVariant() === 'US';
+    const currencySymbol = getCurrencySymbol();
     const [i, a] = useState(() => {
         return DB.get("retirals") || [];
     }), [o, c] = useState(!1), [d, h] = useState(null), [g, b] = useState(null), [_, rt] = useState([]), [pendingImport, setPendingImport] = useState(null), j = {
@@ -6508,10 +6590,10 @@ export const RetiralsSection = ({
             "Asset / Scheme Name",
             "Retirement Category",
             "Owner",
-            "Accumulated Corpus (₹)",
-            "Monthly Contribution (₹)",
+            `Accumulated Corpus (${currencySymbol})`,
+            `Monthly Contribution (${currencySymbol})`,
             "Interest Rate / ROI (%)",
-            "Target Goal (₹)"
+            `Target Goal (${currencySymbol})`
         ];
 
         let totalCorpus = 0;
@@ -6551,7 +6633,7 @@ export const RetiralsSection = ({
             filename: `MyCFO_Retirement_Assets_${today()}.xlsx`,
             sheetName: "Retirement Assets",
             title: "MyCFO — Retirals & Provident Fund Portfolio Report",
-            subtitle: `Summary: ${i.length} Accounts | Accumulated Corpus: ₹${totalCorpus.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Monthly Savings: ₹${totalContrib.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+            subtitle: `Summary: ${i.length} Accounts | Accumulated Corpus: ${currencySymbol}${totalCorpus.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Monthly Savings: ${currencySymbol}${totalContrib.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
             headers,
             rows,
             summaryRow,
@@ -6745,9 +6827,9 @@ export const RetiralsSection = ({
         a(finalData);
         setPendingImport(null);
         const totalCorpus = allocatedItems.reduce((sum, item) => sum + (Number(item.currentAmount) || 0), 0);
-        s(`Allocated ${allocatedItems.length} Retirals accounts (₹${Math.round(totalCorpus).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
+        s(`Allocated ${allocatedItems.length} Retirals accounts (${formatCurrencyLocalized(Math.round(totalCorpus))}) to ${targetOwnerName}!`, "success");
     };
-    const fmtIndian = (v) => "₹" + Math.round(Number(v || 0)).toLocaleString("en-IN");
+    const fmtIndian = (v) => formatCurrencyLocalized(Math.round(Number(v || 0)));
 
     const categoryStyles = {
         EPF: { icon: "corporate_fare", iconBg: "bg-primary-fixed text-primary" },
@@ -6762,6 +6844,29 @@ export const RetiralsSection = ({
     return jsxRuntimeExports.jsxs("div", {
         className: "w-full py-2",
         children: [
+            jsxRuntimeExports.jsxs("nav", {
+                "aria-label": "Breadcrumb",
+                className: "mb-3 flex items-center gap-2 text-xs text-[#404944]",
+                children: [
+                    jsxRuntimeExports.jsx("button", {
+                        type: "button",
+                        onClick: () => {
+                            if (onNavigateToSection) onNavigateToSection('assets');
+                            if (onNavigateToTab) onNavigateToTab('assets');
+                        },
+                        className: "text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0",
+                        children: "Assets"
+                    }),
+                    jsxRuntimeExports.jsx("span", {
+                        className: "text-[#bec9c2] font-semibold",
+                        children: "›"
+                    }),
+                    jsxRuntimeExports.jsx("span", {
+                        className: "font-bold text-[#191c1a]",
+                        children: "Retirals"
+                    })
+                ]
+            }),
             jsxRuntimeExports.jsxs("header", {
                 className: "mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4",
                 children: [
@@ -7249,7 +7354,7 @@ export const RetiralsSection = ({
                                                         children: [
                                                             jsxRuntimeExports.jsx("label", {
                                                                 className: "text-xs font-bold text-on-surface-variant uppercase tracking-wider",
-                                                                children: "Current Balance (₹) *"
+                                                                children: `Current Balance (${currencySymbol}) *`
                                                             }),
                                                             jsxRuntimeExports.jsx(IndianNumberInput, {
                                                                 value: _e.currentAmount,
@@ -9116,17 +9221,7 @@ export const PropertySection = ({
 
     const fmtDate = (d) => {
         if (!d) return '—';
-        try {
-            const date = d instanceof Date ? d : new Date(d);
-            if (isNaN(date.getTime())) return String(d);
-            return date.toLocaleDateString('en-US', {
-                month: 'short',
-                day: '2-digit',
-                year: 'numeric'
-            });
-        } catch (err) {
-            return String(d);
-        }
+        return formatDateLocalized(d, 'short');
     };
 
     const [i, a] = useState(() => {
@@ -9321,11 +9416,7 @@ export const PropertySection = ({
             return {
                 ...Bt,
                 nextDue: nr,
-                nextDueDateStr: nr ? nr.toLocaleDateString("en-US", {
-                    day: "2-digit",
-                    month: "short",
-                    year: "numeric"
-                }) : null
+                nextDueDateStr: nr ? formatDateLocalized(nr, 'short') : null
             }
         }).filter(Bt => Bt.nextDue !== null).sort((Bt, nr) => Bt.nextDue - nr.nextDue),
         Fr = (() => {
@@ -9340,11 +9431,7 @@ export const PropertySection = ({
                     let Br = "UPCOMING";
                     Rr < 0 ? Br = "PAID" : Rr === 0 && (Br = Nr.getDate() === nr.getDate() ? "DUE TODAY" : Nr < nr ? "PAID" : "UPCOMING"), !(Number(mr.outstanding) === 0 && Br !== "PAID") && Bt.push({
                         date: Nr,
-                        dateStr: Nr.toLocaleDateString("en-US", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric"
-                        }),
+                        dateStr: formatDateLocalized(Nr, 'short'),
                         item: mr.loanType,
                         lender: mr.lender,
                         amount: dr,

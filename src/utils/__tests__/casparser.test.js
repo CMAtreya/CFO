@@ -250,6 +250,11 @@ describe('casParser - extractCASData & Classifications', () => {
     expect(inferCategoryFromName('ICICI Prudential Balanced Advantage Fund')).toEqual({ fundType: 'Hybrid', fundSubType: 'Balanced Advantage' });
     expect(inferCategoryFromName('Nippon India Silver ETF')).toEqual({ fundType: 'Commodity', fundSubType: 'Silver ETF / Fund' });
     expect(inferCategoryFromName('Motilal Oswal Nasdaq 100 FOF')).toEqual({ fundType: 'International', fundSubType: 'International / Global Feeder' });
+    expect(inferCategoryFromName('SBI Contra Fund Direct Growth')).toEqual({ fundType: 'Equity', fundSubType: 'Contra' });
+    expect(inferCategoryFromName('Invesco India Contra Fund')).toEqual({ fundType: 'Equity', fundSubType: 'Contra' });
+    expect(inferCategoryFromName('Bandhan Sterling Value Fund')).toEqual({ fundType: 'Equity', fundSubType: 'Value' });
+    expect(inferCategoryFromName('ICICI Prudential Value Discovery Fund')).toEqual({ fundType: 'Equity', fundSubType: 'Value' });
+    expect(inferCategoryFromName('Tata Equity P/E Fund Direct Growth')).toEqual({ fundType: 'Equity', fundSubType: 'Value' });
   });
 
   test('cleans and normalizes folios', () => {

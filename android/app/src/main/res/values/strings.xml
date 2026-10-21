@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MyCFO</string>
+    <string name="title_activity_main">MyCFO</string>
+    <string name="package_name">com.mycfo.app</string>
+    <string name="custom_url_scheme">com.mycfo.app</string>
+</resources>

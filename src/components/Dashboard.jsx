@@ -3,6 +3,7 @@ import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { Icon, ownerName } from './SharedComponents';
 import { genId, today } from '../utils/formatters';
+import { formatDateLocalized, getRegionLocale } from '../utils/localeConfig';
 import {
   formatINR,
   calculateFamilyNetWorth,
@@ -273,10 +274,10 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
         const rawDate = s.snapshotDate || s.created_at;
         const dObj = rawDate ? new Date(rawDate) : new Date();
         const label = !isNaN(dObj.getTime())
-          ? dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+          ? formatDateLocalized(dObj, 'short')
           : (s.date_formatted || `Snapshot #${idx + 1}`);
         const shortLabel = !isNaN(dObj.getTime())
-          ? dObj.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
+          ? dObj.toLocaleDateString(getRegionLocale(), { month: 'short', year: '2-digit' })
           : `S${idx + 1}`;
 
         // Parse Liabilities from all possible snapshot schema formats
@@ -616,6 +617,15 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
       {/* Welcome Header */}
       <header className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 mb-8">
         <div>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#004532]/10 border border-[#004532]/20 text-[#004532] text-xs font-black tracking-wide shadow-2xs">
+              <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
+              MyCFO Private Family Office
+            </span>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#10b981]/15 text-[#065f46] text-[11px] font-black border border-[#10b981]/30">
+              V10
+            </span>
+          </div>
           <h1 className="font-headline-lg text-headline-lg text-primary">{greeting}, {ownerFirstName}! 👋</h1>
           <p className="font-body-md text-body-md text-on-surface-variant mt-1">Here's your live financial overview and recommended actions for today.</p>
         </div>
@@ -1074,7 +1084,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                 {loans.activeCount} Active {loans.activeCount === 1 ? 'Loan' : 'Loans'}
               </span>
             </div>
-            <div className="flex gap-6 items-center">
+            <div className="liabilities-chart-container flex gap-6 items-center">
               <div className="relative w-36 h-36 shrink-0">
                 <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                   <circle cx="50" cy="50" fill="transparent" r="40" stroke="#e1e3e0" strokeWidth="12" />
@@ -1218,7 +1228,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
                   {ins.healthCover >= 1500000 ? (
                     <span className="material-symbols-outlined text-growth-indicator text-xs">check_circle</span>
                   ) : (
-                    <span className="material-symbols-outlined text-secondary text-xs" title="Recommended minimum ₹15L+">warning</span>
+                    <span className="material-symbols-outlined text-secondary text-xs" title={`Recommended minimum ${formatINR(1500000, true)}+`}>warning</span>
                   )}
                 </div>
 
@@ -1393,7 +1403,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
 
                 <div className="mt-2.5 text-center space-y-0.5">
                   <div className="text-[9px] font-bold uppercase tracking-widest text-on-surface-variant">
-                    Monte Carlo Probability
+                    Readiness Probability
                   </div>
                   <div className={`font-black text-xs ${
                     ret.status === 'SURPLUS' || ret.status === 'ON TRACK' || ret.status === 'ON_TRACK' ? 'text-[#1b6b51]' : ret.status === 'MODERATE' ? 'text-amber-800' : 'text-rose-800'
@@ -1437,7 +1447,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
               </span>
             </div>
 
-            <div className="flex gap-4 items-center">
+            <div className="liabilities-chart-container flex gap-4 items-center">
               <div className="relative w-32 h-32 shrink-0">
                 <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                   {alloc.total > 0 ? (

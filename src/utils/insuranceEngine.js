@@ -2,8 +2,8 @@
 // MyCFO — Standardized Canonical Insurance Engine & Calculation Suite
 // ═══════════════════════════════════════════════════════════════════════════════
 
-import { genId, today } from './formatters';
-import { parseExcelDate } from './importSchemas';
+import { genId, today } from './formatters.js';
+import { parseExcelDate } from './importSchemas.js';
 
 /**
  * Fixed Canonical Policy Categories (Section 15)

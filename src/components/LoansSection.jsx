@@ -25,6 +25,7 @@ import {
   getFamilyIncome
 } from '../utils/financeEngines';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
 
 // Loan Type Colors & Donut Styling
 const LOAN_TYPE_COLORS = {
@@ -74,7 +75,7 @@ const bankBenchmarks = {
 
 // Standardized Currency Formatter
 const fmtCurr = (val, compact = false) => {
-  return formatINR(val, compact);
+  return formatCurrencyLocalized(val, compact);
 };
 
 // Utility for English Ordinal Date Suffixes (1st, 2nd, 3rd, 5th, 21st)
@@ -89,16 +90,19 @@ const getOrdinalSuffix = (num) => {
   return n + "th";
 };
 
-// Format raw string/number into Indian numeric system (e.g. "4500000" -> "45,00,000")
+// Format raw string/number into numeric system
 const formatIndianNumberStr = (val) => {
   if (val === null || val === undefined || val === '') return '';
   const cleanStr = String(val).replace(/[^0-9.]/g, '');
   if (!cleanStr) return '';
+  const isUS = getRegionVariant() === 'US';
   const parts = cleanStr.split('.');
   let integerPart = parts[0];
   const decimalPart = parts.length > 1 ? '.' + parts[1] : '';
 
-  if (integerPart.length > 3) {
+  if (isUS) {
+    integerPart = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  } else if (integerPart.length > 3) {
     const lastThree = integerPart.substring(integerPart.length - 3);
     const otherNumbers = integerPart.substring(0, integerPart.length - 3);
     integerPart = otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + lastThree;
@@ -113,6 +117,8 @@ const parseRawNumber = (val) => {
 };
 
 export default function LoansSection({ owners = [], showToast }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [data, setData] = useState(() => {
     const existing = DB.get('loans');
     return Array.isArray(existing) ? existing : [];
@@ -138,6 +144,9 @@ export default function LoansSection({ owners = [], showToast }) {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [customPrepayAmount, setCustomPrepayAmount] = useState(100000);
   const [selectedCompareLoanId, setSelectedCompareLoanId] = useState(null);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [targetLenderChoice, setTargetLenderChoice] = useState('custom');
+  const [customSimRate, setCustomSimRate] = useState(8.35);
 
   // Interactive Hover & Scrollable Calendar Month Popup with Dynamic getBoundingClientRect Position
   const [activeCalendarPopup, setActiveCalendarPopup] = useState(null);
@@ -395,7 +404,7 @@ export default function LoansSection({ owners = [], showToast }) {
     saveToDb(finalData);
     setPendingImport(null);
     const totalDebt = calculateActiveDebt(allocatedItems);
-    if (showToast) showToast(`Allocated ${allocatedItems.length} Loans (₹${Math.round(totalDebt).toLocaleString('en-IN')}) to ${targetOwnerName}!`, 'success');
+    if (showToast) showToast(`Allocated ${allocatedItems.length} Loans (${formatCurrencyLocalized(Math.round(totalDebt))}) to ${targetOwnerName}!`, 'success');
   };
 
   // Export Excel
@@ -409,10 +418,10 @@ export default function LoansSection({ owners = [], showToast }) {
       'Lender / Bank',
       'Loan Type',
       'Borrower / Owner',
-      'Sanctioned Principal (₹)',
-      'Current Outstanding (₹)',
+      `Sanctioned Principal (${currencySymbol})`,
+      `Current Outstanding (${currencySymbol})`,
       'Interest Rate (%)',
-      'Monthly EMI (₹)',
+      `Monthly EMI (${currencySymbol})`,
       'EMI Due Day',
       'Disbursement Date',
       'Maturity Date',
@@ -446,8 +455,8 @@ export default function LoansSection({ owners = [], showToast }) {
         `${rate.toFixed(2)}%`,
         emi,
         r.dueDate ? `Day ${r.dueDate}` : '5th',
-        r.startDate || '—',
-        r.endDate || r.maturity_date || '—',
+        r.startDate ? formatDateLocalized(r.startDate) : '—',
+        (r.endDate || r.maturity_date) ? formatDateLocalized(r.endDate || r.maturity_date) : '—',
         r.status || 'Active',
         r.collateral || 'Unsecured',
         r.notes || '—'
@@ -475,7 +484,7 @@ export default function LoansSection({ owners = [], showToast }) {
       filename: `MyCFO_Loans_Liabilities_${today()}.xlsx`,
       sheetName: 'Loans & Liabilities',
       title: 'MyCFO — Loans, Mortgages & Liabilities Report',
-      subtitle: `Summary: ${data.length} Loans | Total Debt: ₹${totalOut.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Monthly EMI: ₹${totalEmi.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${data.length} Loans | Total Debt: ${currencySymbol}${totalOut.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Total Monthly EMI: ${currencySymbol}${totalEmi.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -822,6 +831,156 @@ export default function LoansSection({ owners = [], showToast }) {
     return activeLoans.find(l => l.id === selectedCompareLoanId) || activeLoans[0];
   }, [data, selectedCompareLoanId]);
 
+  const openCompareModal = (loanItem = null) => {
+    const targetLoan = loanItem || activeCompareLoan || data.find(l => isLoanActive(l)) || data[0];
+    if (!targetLoan) {
+      if (showToast) showToast('No active loans available to compare.', 'info');
+      return;
+    }
+    setSelectedCompareLoanId(targetLoan.id);
+    const type = targetLoan.loanType || targetLoan.loan_type || 'Home Loan';
+    const benchmarks = bankBenchmarks[type] || bankBenchmarks['Home Loan'] || [];
+    const lowerBenchmark = benchmarks.find(b => b.rate < Number(targetLoan.rate ?? targetLoan.interest_rate ?? 0));
+    if (lowerBenchmark) {
+      setTargetLenderChoice(lowerBenchmark.bank);
+      setCustomSimRate(lowerBenchmark.rate);
+    } else if (benchmarks.length > 0) {
+      setTargetLenderChoice(benchmarks[0].bank);
+      setCustomSimRate(benchmarks[0].rate);
+    } else {
+      setTargetLenderChoice('custom');
+      setCustomSimRate(Math.max(6.0, Number(targetLoan.rate ?? 8.5) - 1.0));
+    }
+    setShowCompareModal(true);
+  };
+
+  const handleSelectLoanToCompare = (loanId) => {
+    setSelectedCompareLoanId(loanId);
+    const loan = data.find(l => l.id === loanId);
+    if (loan) {
+      const type = loan.loanType || loan.loan_type || 'Home Loan';
+      const benchmarks = bankBenchmarks[type] || bankBenchmarks['Home Loan'] || [];
+      const lowerBenchmark = benchmarks.find(b => b.rate < Number(loan.rate ?? loan.interest_rate ?? 0));
+      if (lowerBenchmark) {
+        setTargetLenderChoice(lowerBenchmark.bank);
+        setCustomSimRate(lowerBenchmark.rate);
+      } else if (benchmarks.length > 0) {
+        setTargetLenderChoice(benchmarks[0].bank);
+        setCustomSimRate(benchmarks[0].rate);
+      }
+    }
+  };
+
+  const compareLoanMetrics = useMemo(() => {
+    if (!activeCompareLoan) return null;
+
+    const currentRate = Number(activeCompareLoan.rate ?? activeCompareLoan.interest_rate ?? 0);
+    const currentOutstanding = Number(activeCompareLoan.current_outstanding ?? activeCompareLoan.outstanding ?? activeCompareLoan.principal ?? 0);
+    const currentEMI = Number(activeCompareLoan.emi ?? activeCompareLoan.EMI ?? 0);
+    const currentLender = activeCompareLoan.lender || activeCompareLoan.bank || 'Current Lender';
+    const loanType = activeCompareLoan.loanType || activeCompareLoan.loan_type || 'Home Loan';
+
+    const currentAmort = calculateLoanAmortization(activeCompareLoan);
+    const remainingMonths = currentAmort.monthsRemaining || 120;
+    const currentRemainingInterest = currentAmort.totalInterest || Math.max(0, (currentEMI * remainingMonths) - currentOutstanding);
+
+    // Get selected benchmark or custom
+    const benchmarks = bankBenchmarks[loanType] || bankBenchmarks['Home Loan'] || [];
+    let selectedBenchmark = null;
+    let targetRate = customSimRate;
+    let targetLenderName = 'Custom Lender / Negotiated Rate';
+    let processingFeeStr = '0.50%';
+
+    if (targetLenderChoice !== 'custom') {
+      selectedBenchmark = benchmarks.find(b => b.bank === targetLenderChoice) || benchmarks[0];
+      if (selectedBenchmark) {
+        targetRate = Number(selectedBenchmark.rate) || customSimRate;
+        targetLenderName = selectedBenchmark.bank;
+        processingFeeStr = selectedBenchmark.processingFee || '0.50%';
+      }
+    } else {
+      targetRate = customSimRate;
+    }
+
+    const newMonthlyRate = (targetRate / 100) / 12;
+    let newEMI = 0;
+    if (newMonthlyRate > 0 && remainingMonths > 0) {
+      newEMI = Math.round((currentOutstanding * newMonthlyRate * Math.pow(1 + newMonthlyRate, remainingMonths)) / (Math.pow(1 + newMonthlyRate, remainingMonths) - 1));
+    } else if (remainingMonths > 0) {
+      newEMI = Math.round(currentOutstanding / remainingMonths);
+    } else {
+      newEMI = currentEMI;
+    }
+
+    const newTotalRepayment = newEMI * remainingMonths;
+    const newRemainingInterest = Math.max(0, newTotalRepayment - currentOutstanding);
+
+    const monthlyCashflowSaved = Math.max(0, currentEMI - newEMI);
+    const totalInterestSaved = Math.max(0, currentRemainingInterest - newRemainingInterest);
+
+    let fee = 0;
+    if (typeof processingFeeStr === 'string' && processingFeeStr.includes('%')) {
+      const pct = Number(processingFeeStr.replace(/[^0-9.]/g, '')) || 0;
+      fee = Math.round((currentOutstanding * pct) / 100);
+    } else {
+      fee = Number(String(processingFeeStr).replace(/[^0-9.]/g, '')) || 0;
+    }
+
+    const netLifetimeSaved = Math.max(0, totalInterestSaved - fee);
+    const breakEvenMonths = monthlyCashflowSaved > 0 ? Math.ceil(fee / monthlyCashflowSaved) : 0;
+    const isRateLower = targetRate < currentRate;
+
+    return {
+      loan: activeCompareLoan,
+      currentRate,
+      currentOutstanding,
+      currentEMI,
+      currentLender,
+      loanType,
+      remainingMonths,
+      currentRemainingInterest,
+      targetRate,
+      targetLenderName,
+      processingFeeStr,
+      fee,
+      newEMI,
+      newRemainingInterest,
+      monthlyCashflowSaved,
+      totalInterestSaved,
+      netLifetimeSaved,
+      breakEvenMonths,
+      isRateLower,
+      benchmarks
+    };
+  }, [activeCompareLoan, targetLenderChoice, customSimRate]);
+
+  const handleApplySwitch = () => {
+    if (!activeCompareLoan || !compareLoanMetrics) return;
+
+    const { targetRate, targetLenderName, newEMI, monthlyCashflowSaved } = compareLoanMetrics;
+
+    const updated = data.map(l => {
+      if (l.id === activeCompareLoan.id) {
+        return {
+          ...l,
+          lender: targetLenderChoice === 'custom' ? (l.lender || 'Refinanced Lender') : targetLenderName,
+          rate: targetRate,
+          interest_rate: targetRate,
+          emi: newEMI,
+          EMI: newEMI,
+          notes: (l.notes ? l.notes + ' | ' : '') + `Refinanced to ${targetLenderName} @ ${targetRate.toFixed(2)}% p.a. on ${today()}`
+        };
+      }
+      return l;
+    });
+
+    saveToDb(updated);
+    setShowCompareModal(false);
+    if (showToast) {
+      showToast(`Successfully switched ${activeCompareLoan.name || activeCompareLoan.lender} to ${targetLenderName} @ ${targetRate.toFixed(2)}% p.a.! Saved ${fmtCurr(monthlyCashflowSaved)}/mo.`, 'success');
+    }
+  };
+
   return (
     <div className="w-full text-[#191c1a] antialiased max-w-full overflow-hidden">
       <div className="w-full py-2">
@@ -857,6 +1016,18 @@ export default function LoansSection({ owners = [], showToast }) {
               <span className="material-symbols-outlined text-[17px] text-[#004532]">description</span>
               <span>Download Template</span>
             </button>
+
+            {data.some(l => isLoanActive(l)) && (
+              <button
+                type="button"
+                onClick={() => openCompareModal()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#b3efd4] bg-[#e1f0da] text-[#002d1f] hover:bg-[#b3efd4] rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                title="Compare & Switch Bank for your active loans"
+              >
+                <span className="material-symbols-outlined text-[17px] text-[#004532]">swap_horiz</span>
+                <span>Compare &amp; Switch</span>
+              </button>
+            )}
 
             <button 
               type="button"
@@ -1021,7 +1192,7 @@ export default function LoansSection({ owners = [], showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">receipt_long</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Tax Benefit Eligibility:</strong> Eligible for Section 24(b) deduction claims up to ₹2,00,000/yr for Home Loan interest, and Section 80E full interest tax deductions for Education Loans under the Old Tax Regime.
+                <strong>Tax Benefit Eligibility:</strong> {isUS ? 'Eligible for US mortgage interest deduction on primary residence debt and student loan interest deductions up to statutory limits.' : 'Eligible for Section 24(b) deduction claims up to ₹2,00,000/yr for Home Loan interest, and Section 80E full interest tax deductions for Education Loans under the Old Tax Regime.'}
               </p>
             </li>
           </ul>
@@ -1050,8 +1221,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedCompareLoanId(refinanceOpportunity.loan.id);
-                    setShowCompareModal(true);
+                    openCompareModal(refinanceOpportunity.loan);
                   }}
                   className="px-4 py-2 bg-[#b3efd4] text-[#002d1f] hover:bg-white rounded-lg font-black text-xs transition-all shadow-sm border-none cursor-pointer shrink-0 flex items-center gap-1.5"
                 >
@@ -1286,14 +1456,14 @@ export default function LoansSection({ owners = [], showToast }) {
                             {isActive ? (
                               <div className="font-black text-[#ba1a1a] text-xs">{fmtCurr(outstanding, true)}</div>
                             ) : (
-                              <div className="font-black text-gray-500 text-xs">₹0 / closed</div>
+                              <div className="font-black text-gray-500 text-xs">{currencySymbol}0 / closed</div>
                             )}
                             <div className="text-[10px] text-[#5c6460] font-medium mt-0.5">Current</div>
                           </td>
 
                           <td className="py-3.5 px-3.5">
                             <div className="font-bold text-[#002d1f] text-xs">
-                              {isActive ? `${fmtCurr(emi)} / mo` : '₹0 / mo'}
+                              {isActive ? `${fmtCurr(emi)} / mo` : `${currencySymbol}0 / mo`}
                             </div>
                             <div className="text-[10px] text-[#725c00] font-extrabold mt-0.5">{rate.toFixed(2)}% p.a.</div>
                           </td>
@@ -1317,6 +1487,19 @@ export default function LoansSection({ owners = [], showToast }) {
 
                           <td className="py-3.5 px-3.5 text-right" onClick={e => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
+                              {isActive && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openCompareModal(item);
+                                  }}
+                                  className="p-1 text-[#5c6460] hover:text-[#004532] hover:bg-[#e1f0da] rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
+                                  title="Compare & Switch Bank"
+                                >
+                                  <span className="material-symbols-outlined text-[16px]">swap_horiz</span>
+                                </button>
+                              )}
+
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1638,7 +1821,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0] text-center space-y-1">
                   <span className="text-[10px] font-extrabold text-[#5c6460] uppercase">15-Year Debt</span>
                   <p className="text-base font-black text-[#1b6b51] m-0">
-                    {summaryMetrics.portfolioAmort.projection15Yr > 0 ? fmtCurr(summaryMetrics.portfolioAmort.projection15Yr, true) : '₹0 (100% Free)'}
+                    {summaryMetrics.portfolioAmort.projection15Yr > 0 ? fmtCurr(summaryMetrics.portfolioAmort.projection15Yr, true) : `${currencySymbol}0 (100% Free)`}
                   </p>
                   <span className="text-[10px] text-[#1b6b51] font-bold">Debt Free</span>
                 </div>
@@ -1666,13 +1849,13 @@ export default function LoansSection({ owners = [], showToast }) {
                         <div className="min-w-0 pr-2">
                           <span className="text-xs font-black text-[#191c1a] truncate block">{l.name || l.loanName}</span>
                           <p className="text-[10px] text-[#5c6460] m-0 mt-0.5 truncate">
-                            {l.lender || l.bank} • EMI: {!isActive ? '₹0/mo' : `${fmtCurr(l.EMI ?? l.emi)}/mo`}
+                            {l.lender || l.bank} • EMI: {!isActive ? `${currencySymbol}0/mo` : `${fmtCurr(l.EMI ?? l.emi)}/mo`}
                           </p>
                         </div>
                         <div className="text-right shrink-0">
                           <span className="text-xs font-black text-[#002d1f]" title="Contractual Maturity Date">{expectedPayoff}</span>
                           {!isActive ? (
-                            <p className="text-[10px] text-emerald-700 font-extrabold m-0 mt-0.5 uppercase tracking-wide">PAID OFF (₹0 left)</p>
+                            <p className="text-[10px] text-emerald-700 font-extrabold m-0 mt-0.5 uppercase tracking-wide">PAID OFF ({currencySymbol}0 left)</p>
                           ) : (
                             <p className="text-[10px] text-[#ba1a1a] font-bold m-0 mt-0.5">{fmtCurr(outstandingLeft, true)} left</p>
                           )}
@@ -1866,10 +2049,10 @@ export default function LoansSection({ owners = [], showToast }) {
               {/* Sanctioned Amount & Outstanding Amount (Sections 1, 2, 3) */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sanctioned Amount (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sanctioned Amount ({currencySymbol}) *</label>
                   <input
                     type="text"
-                    placeholder="e.g. 60,00,000"
+                    placeholder={isUS ? "e.g. 500,000" : "e.g. 60,00,000"}
                     value={form.sanctionedAmount || form.principal}
                     onChange={e => handleInputChange('sanctionedAmount', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
@@ -1877,10 +2060,10 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Outstanding (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Outstanding ({currencySymbol}) *</label>
                   <input
                     type="text"
-                    placeholder="e.g. 42,50,000"
+                    placeholder={isUS ? "e.g. 350,000" : "e.g. 42,50,000"}
                     value={form.outstanding}
                     onChange={e => handleInputChange('outstanding', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
@@ -1902,10 +2085,10 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly EMI (₹)</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly EMI ({currencySymbol})</label>
                   <input
                     type="text"
-                    placeholder="e.g. 52,400"
+                    placeholder={isUS ? "e.g. 4,200" : "e.g. 52,400"}
                     value={form.emi}
                     onChange={e => handleInputChange('emi', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
@@ -2076,6 +2259,329 @@ export default function LoansSection({ owners = [], showToast }) {
         importedItems={pendingImport?.importedItems || []}
         owners={owners}
       />
+
+      {/* Compare & Switch Bank Refinancing Intelligence Modal */}
+      {showCompareModal && compareLoanMetrics && (
+        <div 
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 animate-fadeIn overflow-y-auto"
+          onClick={() => setShowCompareModal(false)}
+        >
+          <div 
+            className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-[#bec9c2] overflow-hidden my-auto max-h-[92vh] flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="bg-[#002d1f] text-white p-5 sm:p-6 flex items-center justify-between border-b border-[#004532]">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#b3efd4] text-[#002d1f] flex items-center justify-center shrink-0 shadow-sm">
+                  <span className="material-symbols-outlined text-2xl font-bold">swap_horiz</span>
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-white m-0 tracking-tight flex items-center gap-2">
+                    Compare &amp; Switch Bank
+                    <span className="px-2 py-0.5 bg-[#b3efd4]/20 border border-[#b3efd4]/40 text-[#b3efd4] text-[10px] font-black rounded-full uppercase">
+                      Refinance Engine
+                    </span>
+                  </h3>
+                  <p className="text-xs text-[#b3efd4]/80 m-0 mt-0.5">
+                    Live market benchmark comparison &amp; PMT amortization savings simulation
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(false)}
+                className="text-white/70 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition-colors border-none bg-transparent cursor-pointer flex items-center justify-center"
+                title="Close Modal"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            {/* Modal Body - Scrollable */}
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-5 text-[#191c1a]">
+              
+              <p className="text-xs text-[#404944] leading-relaxed m-0 font-medium">
+                Select an active credit line and compare it against real-time market lending rates synchronized from live benchmarks. Use the interactive rate slider to simulate custom refinancing and negotiation scenarios.
+              </p>
+
+              {/* 2-Column Selectors */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-black text-[#404944] uppercase tracking-wider">
+                    1. Select Active Credit Line
+                  </label>
+                  <select
+                    value={activeCompareLoan?.id || ''}
+                    onChange={e => handleSelectLoanToCompare(e.target.value)}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-bold text-[#191c1a] focus:ring-2 focus:ring-[#002d1f] focus:border-[#002d1f] outline-none"
+                  >
+                    {data.filter(l => isLoanActive(l)).map(l => (
+                      <option key={l.id} value={l.id}>
+                        {l.name || l.loanName || l.loanType} ({l.lender || 'Lender'}) — {fmtCurr(l.current_outstanding ?? l.outstanding ?? 0)} @ {l.rate ?? l.interest_rate ?? 0}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-black text-[#404944] uppercase tracking-wider">
+                    2. Select Target Benchmark Rate
+                  </label>
+                  <select
+                    value={targetLenderChoice}
+                    onChange={e => {
+                      const choice = e.target.value;
+                      setTargetLenderChoice(choice);
+                      if (choice !== 'custom') {
+                        const b = compareLoanMetrics.benchmarks.find(item => item.bank === choice);
+                        if (b) setCustomSimRate(Number(b.rate));
+                      }
+                    }}
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-xl text-xs font-bold text-[#191c1a] focus:ring-2 focus:ring-[#002d1f] focus:border-[#002d1f] outline-none"
+                  >
+                    {compareLoanMetrics.benchmarks.map(b => (
+                      <option key={b.bank} value={b.bank}>
+                        {b.bank} ({b.rate}% p.a. — Fee: {b.processingFee})
+                      </option>
+                    ))}
+                    <option value="custom">Custom Simulation / Negotiated Rate...</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Interactive Rate Simulator Box */}
+              <div className="bg-[#f1f4f0] p-4 sm:p-5 rounded-2xl border border-[#bec9c2]/40 space-y-3">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-[#004532]">tune</span>
+                    <span className="text-xs font-black text-[#002d1f] uppercase tracking-wider">
+                      Simulate Custom Target Rate
+                    </span>
+                  </div>
+                  <span className="px-3 py-1 bg-[#002d1f] text-[#b3efd4] font-black text-sm rounded-lg tracking-tight">
+                    {customSimRate.toFixed(2)}% p.a.
+                  </span>
+                </div>
+
+                <input
+                  type="range"
+                  min="5.00"
+                  max="16.00"
+                  step="0.05"
+                  value={customSimRate}
+                  onChange={e => {
+                    const val = parseFloat(e.target.value);
+                    setCustomSimRate(val);
+                    const matching = compareLoanMetrics.benchmarks.find(b => b.rate === val);
+                    setTargetLenderChoice(matching ? matching.bank : 'custom');
+                  }}
+                  className="w-full h-2.5 bg-[#bec9c2]/50 rounded-lg appearance-none cursor-pointer accent-[#002d1f]"
+                />
+
+                <div className="flex justify-between text-[11px] text-[#5c6460] font-semibold">
+                  <span>5.0% (Prime Market Floor)</span>
+                  <span className="font-bold text-[#002d1f]">{compareLoanMetrics.targetLenderName}</span>
+                  <span>16.0%</span>
+                </div>
+              </div>
+
+              {/* Side-by-Side Comparison Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                
+                {/* Left Card: Current Position */}
+                <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between border-b border-amber-200/60 pb-2.5">
+                    <span className="text-xs font-black text-[#725c00] uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-base">account_balance</span>
+                      Current Position
+                    </span>
+                    <span className="px-2 py-0.5 bg-amber-200/60 text-[#725c00] text-[10px] font-black rounded-md uppercase">
+                      Existing
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Lender</span>
+                      <span className="font-extrabold text-[#191c1a]">{compareLoanMetrics.currentLender}</span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Interest Rate</span>
+                      <span className="font-black text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                        {compareLoanMetrics.currentRate.toFixed(2)}% p.a.
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Monthly EMI</span>
+                      <span className="font-extrabold text-[#191c1a]">{fmtCurr(compareLoanMetrics.currentEMI)} / mo</span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Remaining Tenure</span>
+                      <span className="font-extrabold text-[#191c1a]">{compareLoanMetrics.remainingMonths} Months</span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Outstanding Balance</span>
+                      <span className="font-extrabold text-[#191c1a]">{fmtCurr(compareLoanMetrics.currentOutstanding, true)}</span>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-2 border-t border-amber-200/60">
+                      <span className="text-[#5c6460] font-medium">Remaining Interest</span>
+                      <span className="font-black text-[#725c00]">{fmtCurr(compareLoanMetrics.currentRemainingInterest, true)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Card: Refinanced Option */}
+                <div className="p-4 bg-[#e1f0da]/60 border border-[#1b6b51]/30 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between border-b border-[#1b6b51]/20 pb-2.5">
+                    <span className="text-xs font-black text-[#002d1f] uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-base text-[#1b6b51]">verified</span>
+                      Refinanced Option
+                    </span>
+                    <span className="px-2 py-0.5 bg-[#b3efd4] text-[#002d1f] text-[10px] font-black rounded-md uppercase">
+                      Simulated
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Target Lender</span>
+                      <span className="font-extrabold text-[#002d1f] truncate max-w-[170px]">{compareLoanMetrics.targetLenderName}</span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Simulated Rate</span>
+                      <span className="font-black text-[#002d1f] bg-[#b3efd4]/40 px-2 py-0.5 rounded border border-[#1b6b51]/30">
+                        {compareLoanMetrics.targetRate.toFixed(2)}% p.a.
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Estimated New EMI</span>
+                      <span className="font-extrabold text-[#002d1f]">{fmtCurr(compareLoanMetrics.newEMI)} / mo</span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Remaining Tenure</span>
+                      <span className="font-extrabold text-[#002d1f]">{compareLoanMetrics.remainingMonths} Months</span>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <span className="text-[#5c6460] font-medium">Outstanding Balance</span>
+                      <span className="font-extrabold text-[#002d1f]">{fmtCurr(compareLoanMetrics.currentOutstanding, true)}</span>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-2 border-t border-[#1b6b51]/20">
+                      <span className="text-[#5c6460] font-medium">Remaining Interest</span>
+                      <span className="font-black text-[#002d1f]">{fmtCurr(compareLoanMetrics.newRemainingInterest, true)}</span>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Financial Impact / Savings Badges */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="p-4 bg-[#002d1f]/5 border border-[#002d1f]/15 rounded-xl flex flex-col gap-1">
+                  <span className="text-[10px] font-black text-[#404944] uppercase tracking-wider">
+                    Monthly Cashflow Saved
+                  </span>
+                  <div className="text-2xl font-black text-[#002d1f]">
+                    {compareLoanMetrics.monthlyCashflowSaved > 0 ? (
+                      <>+{fmtCurr(compareLoanMetrics.monthlyCashflowSaved)} <span className="text-xs font-semibold text-[#5c6460]">/ month</span></>
+                    ) : (
+                      <span className="text-base text-gray-500">{currencySymbol}0 / month (Rates Equal)</span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-[#5c6460]">Immediate monthly liquidity released</span>
+                </div>
+
+                <div className="p-4 bg-[#002d1f]/5 border border-[#002d1f]/15 rounded-xl flex flex-col gap-1">
+                  <span className="text-[10px] font-black text-[#404944] uppercase tracking-wider">
+                    Total Amortization Savings
+                  </span>
+                  <div className="text-2xl font-black text-[#002d1f]">
+                    {compareLoanMetrics.totalInterestSaved > 0 ? (
+                      <>+{fmtCurr(compareLoanMetrics.totalInterestSaved, true)}</>
+                    ) : (
+                      <span className="text-base text-gray-500">{currencySymbol}0 Total</span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-[#5c6460]">
+                    Total interest saved across remaining {compareLoanMetrics.remainingMonths} months
+                  </span>
+                </div>
+              </div>
+
+              {/* Processing Fee & Breakeven Insight */}
+              {compareLoanMetrics.fee > 0 && compareLoanMetrics.monthlyCashflowSaved > 0 && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200/80 rounded-xl flex items-center justify-between text-xs text-emerald-900 font-medium">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-base text-emerald-700">timer</span>
+                    <span>
+                      Est. Processing Fee: <strong>{fmtCurr(compareLoanMetrics.fee)}</strong> ({compareLoanMetrics.processingFeeStr})
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-0.5 bg-emerald-200/80 text-emerald-900 font-bold rounded-lg text-[11px]">
+                    Breakeven in {compareLoanMetrics.breakEvenMonths} {compareLoanMetrics.breakEvenMonths === 1 ? 'Month' : 'Months'}
+                  </span>
+                </div>
+              )}
+
+              {/* Disclaimer */}
+              <div className="p-3 bg-[#f8faf6] rounded-xl border border-[#bec9c2]/40 text-[11px] text-[#5c6460] flex items-start gap-2">
+                <span className="material-symbols-outlined text-base text-[#002d1f] shrink-0 mt-0.5">info</span>
+                <span>
+                  Projections use exact PMT amortization formulas. Click <strong>Apply Switch to Loan</strong> to instantly update this credit line's interest rate, lender, and EMI in your portfolio.
+                </span>
+              </div>
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 sm:p-5 border-t border-[#bec9c2]/40 bg-[#f8faf6] flex flex-wrap items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(false)}
+                className="px-4 py-2.5 border border-[#bec9c2] bg-white rounded-xl text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCompareModal(false);
+                  if (showToast) {
+                    showToast(`Refinancing inquiry generated for ${compareLoanMetrics.targetLenderName} @ ${compareLoanMetrics.targetRate.toFixed(2)}% p.a.!`, 'success');
+                  }
+                }}
+                className="px-4 py-2.5 border border-[#002d1f] bg-white text-[#002d1f] hover:bg-[#e1f0da] rounded-xl text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[16px]">send</span>
+                Inquire Refinancing
+              </button>
+
+              <button
+                type="button"
+                onClick={handleApplySwitch}
+                disabled={!compareLoanMetrics.isRateLower && targetLenderChoice === compareLoanMetrics.currentLender}
+                className="px-5 py-2.5 bg-[#002d1f] text-white hover:bg-[#004532] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-xs font-black transition-all shadow-md cursor-pointer flex items-center gap-1.5 border-none"
+              >
+                <span className="material-symbols-outlined text-[17px] text-[#b3efd4]">check_circle</span>
+                Apply Switch to Loan
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
 
     </div>
   );

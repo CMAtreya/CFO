@@ -8,31 +8,28 @@ import { validateImportFile, downloadImportTemplate, extractSheetRows, getImport
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 
-// Format currency using Indian number system (e.g., ₹21,25,400 or ₹1,29,547.00)
+import { formatCurrencyLocalized, getCurrencySymbol, getDepositInsuranceInfo, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
+import { formatIndianNumber } from '../utils/numberFormat';
+import { generateSmartFdRecommendations, INSTITUTIONAL_FD_DATA } from '../utils/fdRecommendationEngine';
+import CompareBankFdModal from './CompareBankFdModal';
+import { calculateFdPayout } from '../utils/fdLiveRatesService';
+
+// Format currency according to active region
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
   const num = Number(value) || 0;
-  const formatted = num.toLocaleString('en-IN', {
+  const isUS = getRegionVariant() === 'US';
+  const sym = isUS ? '$' : '₹';
+  const locale = isUS ? 'en-US' : 'en-IN';
+  const formatted = num.toLocaleString(locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-  return showSymbol ? `₹${formatted}` : formatted;
+  return showSymbol ? `${sym}${formatted}` : formatted;
 };
 
-// Format raw input value as Indian number string (e.g. 1,00,000)
+// Format raw input value as number string with regional comma grouping
 const formatIndianNumberString = (val) => {
-  let clean = String(val ?? '').replace(/[^0-9.]/g, '');
-  const parts = clean.split('.');
-  if (parts.length > 2) {
-    clean = parts[0] + '.' + parts.slice(1).join('');
-  }
-  let integerPart = parts[0];
-  let decimalPart = parts[1] !== undefined ? '.' + parts[1] : '';
-  if (integerPart.length > 3) {
-    const lastThree = integerPart.substring(integerPart.length - 3);
-    const otherParts = integerPart.substring(0, integerPart.length - 3);
-    integerPart = otherParts.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + lastThree;
-  }
-  return integerPart + decimalPart;
+  return formatIndianNumber(val);
 };
 
 // Helper to calculate linear accrued value down to the millisecond
@@ -92,7 +89,10 @@ const INITIAL_FORM = {
   maturityDate: ""
 };
 
-export default function FDSection({ owners: dbOwners, showToast }) {
+export default function FDSection({ owners: dbOwners, showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
+  const depositInsurance = getDepositInsuranceInfo();
   const [fds, setFds] = useState([]);
   const [pendingImport, setPendingImport] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -100,52 +100,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
   const [deleteId, setDeleteId] = useState(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
-  const [formErrors, setFormErrors] = useState([]);
-  const [realRates, setRealRates] = useState({
-    'Suryoday Small Finance Bank': 8.10,
-    'Jana Small Finance Bank': 8.00,
-    'Utkarsh Small Finance Bank': 8.10,
-    'Equitas Small Finance Bank': 8.00,
-    'SBM Bank': 7.85,
-    'DCB Bank': 7.50,
-    'Bandhan Bank': 7.45,
-    'YES Bank': 7.25,
-    'RBL Bank': 7.20,
-    'IndusInd Bank': 7.00,
-    'Federal Bank': 6.80,
-    'State Bank of India': 7.05,
-    'HDFC Bank': 7.25,
-    'ICICI Bank': 7.25
-  });
+  const [selectedStrategyTab, setSelectedStrategyTab] = useState('dicgc_yield');
+  const [showCompareAllBanksModal, setShowCompareAllBanksModal] = useState(false);
+  const [compareDepositAmount, setCompareDepositAmount] = useState(100000);
+  const [compareInitialBankId, setCompareInitialBankId] = useState(null);
 
-  useEffect(() => {
-    const fetchLatestRates = async () => {
-      try {
-        const fetchFn = window.api?.fetchUrl || window.electronAPI?.fetchUrl;
-        if (!fetchFn) return;
-        const res = await fetchFn('https://www.paisabazaar.com/fixed-deposit/');
-        if (res && res.success && res.text) {
-          const html = res.text;
-          const rx = /href="https:\/\/www\.paisabazaar\.com\/[a-z0-9-]+\/fixed-deposits\/[^>]*>([^<]+)<\/a><\/td><td class="column-2">([0-9.]+)/g;
-          let match;
-          const newRates = {};
-          while ((match = rx.exec(html)) !== null) {
-            const bank = match[1].trim();
-            const rate = parseFloat(match[2]);
-            if (bank && !isNaN(rate)) {
-              newRates[bank] = rate;
-            }
-          }
-          if (Object.keys(newRates).length > 0) {
-            setRealRates(prev => ({ ...prev, ...newRates }));
-          }
-        }
-      } catch (err) {
-        console.error("FDSection: Error fetching real-time interest rates:", err);
-      }
-    };
-    fetchLatestRates();
-  }, []);
+  const openCompareModal = (depositAmount = 100000, bankId = null) => {
+    setCompareDepositAmount(depositAmount || 100000);
+    setCompareInitialBankId(bankId || null);
+    setShowCompareAllBanksModal(true);
+  };
   
   // Ticking state for live updates (static now)
   const [liveTime] = useState(Date.now());
@@ -194,8 +158,9 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       if (m <= 0) {
         const r = Number(fd.rate) || 0;
         let t = 1;
-        if (fd.startDate && fd.maturityDate) {
-          const d1 = new Date(fd.startDate);
+        const startVal = fd.startDate || fd.investedDate;
+        if (startVal && fd.maturityDate) {
+          const d1 = new Date(startVal);
           const d2 = new Date(fd.maturityDate);
           const diffMs = d2.getTime() - d1.getTime();
           if (diffMs > 0) t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
@@ -306,7 +271,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     const secondPct = secondBank ? (secondBank[1] / totalInvested) * 100 : 0;
     const remainingPct = 100 - topPct - secondPct;
 
-    // Check if any owner has total holdings in a single bank exceeding the DICGC limit of 5,00,000
+    // Check if any owner has total holdings in a single bank exceeding the insurance limit (FDIC $250K in US, DICGC 5L in IN)
     const dicgcViolations = [];
     const ownerBankTotals = {};
     activeFds.forEach(fd => {
@@ -315,7 +280,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     });
 
     Object.entries(ownerBankTotals).forEach(([key, sum]) => {
-      if (sum > 500000) {
+      if (sum > depositInsurance.limit) {
         const [ownerId, bankName] = key.split('_');
         dicgcViolations.push({
           ownerId,
@@ -417,34 +382,11 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     });
   }, [activeFds]);
 
-  // Yield recommendation
+  // Multi-Criteria Institutional FD Yield & Risk Recommendation
   const yieldOptimizationRecommend = useMemo(() => {
-    if (activeFds.length === 0) return null;
-    const sorted = [...activeFds].sort((a, b) => Number(a.rate) - Number(b.rate));
-    const lowest = sorted[0];
-    
-    // Find the highest rate in realRates
-    let highestRate = 8.10;
-    let highestBank = 'Suryoday Small Finance Bank';
-    Object.entries(realRates).forEach(([bank, rate]) => {
-      if (rate > highestRate) {
-        highestRate = rate;
-        highestBank = bank;
-      }
-    });
-
-    const diff = highestRate - Number(lowest.rate);
-    const extraInterest = Number(lowest.principal) * (diff / 100);
-
-    return {
-      fd: lowest,
-      diff,
-      extraInterest,
-      highestBank,
-      highestRate,
-      isOptimized: diff <= 0
-    };
-  }, [activeFds, realRates]);
+    if (!activeFds || activeFds.length === 0) return null;
+    return generateSmartFdRecommendations(activeFds);
+  }, [activeFds]);
 
   // Maturity timeline list
   const timelineMaturities = useMemo(() => {
@@ -497,6 +439,48 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     setForm(INITIAL_FORM);
     setFormErrors([]);
     setDrawerOpen(true);
+  };
+
+  const handleSelectBankFromCompare = (bankPreset) => {
+    setSelectedFD(null);
+    const todayStr = today();
+    const months = bankPreset.effectiveTenureMonths || bankPreset.tenureMonths || 12;
+    
+    // Safely calculate maturity date without JavaScript month overflow
+    const now = new Date();
+    const targetMonth = now.getMonth() + months;
+    const matDate = new Date(now.getFullYear(), targetMonth, now.getDate());
+    if (matDate.getMonth() !== ((targetMonth % 12) + 12) % 12) {
+      matDate.setDate(0); // clamp to last day of target month
+    }
+    const matDateStr = matDate.toISOString().split('T')[0];
+
+    const principalAmt = bankPreset.payout?.principal || Math.max(100000, bankPreset.minAmount || 10000);
+    const effectiveRate = bankPreset.effectiveRate || bankPreset.standardRate || 7.25;
+    const payout = calculateFdPayout({
+      principal: principalAmt,
+      rate: effectiveRate,
+      tenureMonths: months
+    });
+
+    setForm({
+      ...INITIAL_FORM,
+      bankName: bankPreset.bankName || bankPreset.shortName || '',
+      rate: effectiveRate,
+      principal: principalAmt,
+      maturityAmt: payout.maturityAmt,
+      startDate: todayStr,
+      investedDate: todayStr,
+      maturityDate: matDateStr,
+      tenureMonths: months,
+      owner_id: owners?.[0]?.id || '',
+      category: bankPreset.category?.includes('Small Finance') ? 'Small Finance Bank' : bankPreset.category?.includes('Corporate') ? 'Corporate FD' : 'Bank FD'
+    });
+    setFormErrors([]);
+    setDrawerOpen(true);
+    if (showToast) {
+      showToast(`Pre-populated FD details for ${bankPreset.shortName || bankPreset.bankName} (${months}M @ ${effectiveRate.toFixed(2)}% p.a.)`, 'info');
+    }
   };
 
   const openEditDrawer = (fd) => {
@@ -604,9 +588,9 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       "Receipt / Account No",
       "Owner",
       "Nominee",
-      "Principal Amount (₹)",
-      "Maturity Amount (₹)",
-      "Interest Earned (₹)",
+      `Principal Amount (${currencySymbol})`,
+      `Maturity Amount (${currencySymbol})`,
+      `Interest Earned (${currencySymbol})`,
       "Interest Rate (%)",
       "Deposit Date",
       "Maturity Date",
@@ -665,7 +649,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       filename: `MyCFO_Fixed_Deposits_${today()}.xlsx`,
       sheetName: "Fixed Deposits",
       title: "MyCFO — Fixed Deposits & Term Deposits Report",
-      subtitle: `Summary: ${fds.length} Deposits | Principal: ₹${totalPrincipal.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Maturity Value: ₹${totalMaturity.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${fds.length} Deposits | Principal: ${formatIndianCurrency(totalPrincipal)} | Maturity Value: ${formatIndianCurrency(totalMaturity)} | Generated on ${formatDateLocalized(new Date(), 'short')}`,
       headers,
       rows,
       summaryRow,
@@ -864,7 +848,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
     setFds(finalData);
     setPendingImport(null);
     const totalPrincipal = allocatedItems.reduce((sum, item) => sum + (Number(item.principal) || 0), 0);
-    showToast(`Allocated ${allocatedItems.length} Fixed Deposits (₹${Math.round(totalPrincipal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
+    showToast(`Allocated ${allocatedItems.length} Fixed Deposits (${formatIndianCurrency(Math.round(totalPrincipal))}) to ${targetOwnerName}!`, "success");
   };
 
   return (
@@ -927,6 +911,22 @@ export default function FDSection({ owners: dbOwners, showToast }) {
       {/* Page wrapper */}
       <div className="w-full py-2">
 
+        {/* Breadcrumb Navigation: Assets > Fixed deposits */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">Fixed deposits</span>
+        </nav>
+
         {/* Hero Header */}
         <header className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -971,6 +971,17 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               <span>Import Holdings</span>
               <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
             </label>
+
+            <button
+              id="fd-compare-all-banks-btn"
+              type="button"
+              onClick={() => openCompareModal()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#004532]/30 bg-[#004532]/10 hover:bg-[#004532]/20 text-[#004532] rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+              title="Compare live FD interest rates, tenures, and DICGC safety across 18 major banks"
+            >
+              <span className="material-symbols-outlined text-[17px] text-[#004532]">balance</span>
+              <span>Compare All Bank FD Rates</span>
+            </button>
 
             <button 
               type="button"
@@ -1099,16 +1110,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">shield</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>DICGC Guarantee &amp; Single-Issuer Risk:</strong> {concentrationAlert ? (
+                <strong>{depositInsurance.name} Guarantee &amp; Single-Issuer Risk:</strong> {concentrationAlert ? (
                   <>
                     Single-bank peak concentration is <strong>{concentrationAlert.topPct}% in {concentrationAlert.topBankName}</strong>. {concentrationAlert.dicgcViolations && concentrationAlert.dicgcViolations.length > 0 ? (
-                      <span className="text-[#ffb4ab]"> Warning: {concentrationAlert.dicgcViolations.length} deposit account(s) exceed the ₹5,00,000 government DICGC insurance ceiling.</span>
+                      <span className="text-[#ffb4ab]"> Warning: {concentrationAlert.dicgcViolations.length} deposit account(s) exceed the {depositInsurance.formattedLimit} government {depositInsurance.name} insurance ceiling.</span>
                     ) : (
-                      <span> Deposits are well-buffered within DICGC safety guidelines.</span>
+                      <span> Deposits are well-buffered within {depositInsurance.name} safety guidelines.</span>
                     )}
                   </>
                 ) : (
-                  <span>Deposits are distributed across banking partners within DICGC government insurance parameters.</span>
+                  <span>Deposits are distributed across banking partners within {depositInsurance.name} government insurance parameters.</span>
                 )}
               </p>
             </li>
@@ -1549,7 +1560,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                         </div>
                         <div className="flex flex-col">
                           <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Maturity Date</span>
-                          <span>{new Date(fd.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                          <span>{formatDateLocalized(fd.maturityDate, 'short')}</span>
                         </div>
                         <div className="flex flex-col text-right">
                           <span className="text-[9px] text-[#3f4944] uppercase font-bold mb-1">Live Value</span>
@@ -1583,71 +1594,171 @@ export default function FDSection({ owners: dbOwners, showToast }) {
               </div>
             </div>
 
-            {/* Yield Optimization Recommendation Alert Card */}
+            {/* Institutional Multi-Criteria FD Recommendation Intelligence */}
             {yieldOptimizationRecommend && (
-              <div className={`border rounded-xl p-4 relative overflow-hidden shadow-sm ${
-                yieldOptimizationRecommend.isOptimized 
-                  ? "bg-[#004532]/5 border-[#004532]/25" 
-                  : "bg-[#725c00]/5 border-[#725c00]/20"
-              }`}>
-                <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-                  <span className={`material-symbols-outlined text-[64px] ${
-                    yieldOptimizationRecommend.isOptimized ? "text-[#004532]" : "text-[#725c00]"
-                  }`}>
-                    {yieldOptimizationRecommend.isOptimized ? "workspace_premium" : "auto_awesome"}
+              <div className="border border-[#004532]/25 rounded-2xl p-5 relative overflow-hidden shadow-sm bg-gradient-to-br from-white via-[#f8faf6] to-[#ecfdf5] transition-all">
+                <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
+                  <span className="material-symbols-outlined text-[96px] text-[#004532]">
+                    account_balance
                   </span>
                 </div>
-                <div className={`flex items-center gap-2 mb-4 ${
-                  yieldOptimizationRecommend.isOptimized ? "text-[#004532]" : "text-[#725c00]"
-                }`}>
-                  <span className="material-symbols-outlined text-[20px]">
-                    {yieldOptimizationRecommend.isOptimized ? "verified" : "auto_awesome"}
-                  </span>
-                  <h3 className="text-xs font-bold uppercase tracking-wider">
-                    {yieldOptimizationRecommend.isOptimized ? "Yield Optimized" : "Yield Optimization Intelligence"}
-                  </h3>
-                </div>
-                <div className="space-y-4 relative z-10 text-sm">
-                  <div className="flex items-start gap-3">
-                    <span className={`material-symbols-outlined mt-0.5 ${
-                      yieldOptimizationRecommend.isOptimized ? "text-[#004532]" : "text-[#725c00]"
-                    }`}>
-                      {yieldOptimizationRecommend.isOptimized ? "check_circle" : "info"}
-                    </span>
+
+                {/* Header Strip */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4 pb-3 border-b border-[#004532]/10 relative z-10">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-[#004532] text-[#b3efd4] flex items-center justify-center shadow-xs">
+                      <span className="material-symbols-outlined text-lg">auto_awesome</span>
+                    </div>
                     <div>
-                      {yieldOptimizationRecommend.isOptimized ? (
-                        <p className="font-bold text-[#181c1a] mb-1">
-                          Your portfolio is fully optimized! The lowest interest rate in your portfolio ({Number(yieldOptimizationRecommend.fd.rate).toFixed(2)}%) matches or exceeds the current market leader rate ({yieldOptimizationRecommend.highestRate.toFixed(2)}% p.a. offered by {yieldOptimizationRecommend.highestBank}).
-                        </p>
-                      ) : (
-                        <>
-                          <p className="font-bold text-[#181c1a] mb-1">
-                            Low Yield Detected: Your {yieldOptimizationRecommend.fd.bankName} Deposit (Receipt: {yieldOptimizationRecommend.fd.fdNo}) is currently earning {Number(yieldOptimizationRecommend.fd.rate).toFixed(2)}%, which is {yieldOptimizationRecommend.diff.toFixed(2)}% below the current market leader.
-                          </p>
-                          <p className="text-[#3f4944] m-0 mt-1">
-                            <span className="font-bold text-[#004532]">Strategy:</span> We recommend preclosing this deposit and reinvesting in '{yieldOptimizationRecommend.highestBank}' at {yieldOptimizationRecommend.highestRate.toFixed(2)}% p.a. to gain an additional {formatIndianCurrency(yieldOptimizationRecommend.extraInterest)} in annual interest.
-                          </p>
-                        </>
-                      )}
+                      <h3 className="text-xs font-black uppercase tracking-wider text-[#004532] m-0">
+                        Institutional FD Intelligence &amp; Recommendation
+                      </h3>
+                      <p className="text-[11px] text-[#5F6B7A] m-0">
+                        Evaluating D-SIB systemic safety, DICGC ₹5 Lakh coverage, credit rating, and optimal tenures
+                      </p>
                     </div>
                   </div>
-                  {!yieldOptimizationRecommend.isOptimized && (
-                    <div className="flex gap-3 mt-4">
-                      <button 
-                        onClick={openAddDrawer}
-                        className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer"
-                      >
-                        Open New FD
-                      </button>
-                      <button 
-                        onClick={() => showToast("Preclosure request sent to your dedicated CFO desk.", "info")}
-                        className="px-4 py-2 border border-[#004532] text-[#004532] bg-white rounded-lg font-bold hover:bg-[#004532]/5 transition-all text-xs cursor-pointer"
-                      >
-                        Execute Preclosure
-                      </button>
-                    </div>
-                  )}
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openCompareModal()}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-white text-[#004532] border border-[#004532]/30 hover:bg-[#f1f4f0] transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                    >
+                      <span className="material-symbols-outlined text-[13px]">balance</span>
+                      <span>Compare All 18+ Banks Live →</span>
+                    </button>
+                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#004532]/10 text-[#004532] border border-[#004532]/20">
+                      RBI &amp; DICGC Benchmarked
+                    </span>
+                  </div>
                 </div>
+
+                {/* Strategy Tabs */}
+                <div className="flex gap-2 mb-4 overflow-x-auto pb-1 relative z-10">
+                  {yieldOptimizationRecommend.recommendations.map((rec) => {
+                    const isSelected = selectedStrategyTab === rec.strategyId || (!yieldOptimizationRecommend.recommendations.some(r => r.strategyId === selectedStrategyTab) && rec === yieldOptimizationRecommend.recommendations[0]);
+                    return (
+                      <button
+                        key={rec.strategyId}
+                        type="button"
+                        onClick={() => setSelectedStrategyTab(rec.strategyId)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap border ${
+                          isSelected
+                            ? 'bg-[#004532] text-white border-[#004532] shadow-xs'
+                            : 'bg-white text-[#3f4944] border-[#bec9c2]/50 hover:bg-[#f1f4f0]'
+                        }`}
+                      >
+                        <span>{rec.badge}</span>
+                        <span>{rec.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Strategy Detailed Card */}
+                {(() => {
+                  const activeRec = yieldOptimizationRecommend.recommendations.find(r => r.strategyId === selectedStrategyTab) || yieldOptimizationRecommend.recommendations[0];
+                  if (!activeRec) return null;
+
+                  return (
+                    <div className="space-y-4 relative z-10 text-sm">
+                      <div className="bg-white rounded-xl p-4 border border-[#004532]/15 shadow-2xs space-y-3">
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#e1e3e0] pb-2.5">
+                          <div>
+                            <span className="text-[10px] font-bold text-[#5F6B7A] uppercase tracking-wider block">
+                              Recommended Institution
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <h4 className="text-base font-black text-[#004532] m-0">
+                                {activeRec.bankName}
+                              </h4>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#ecfdf5] text-[#065f46] border border-[#10b981]/30">
+                                {activeRec.rating}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-left sm:text-right">
+                            <span className="text-[10px] font-bold text-[#5F6B7A] uppercase tracking-wider block">
+                              Recommended Yield
+                            </span>
+                            <div className="flex items-baseline gap-1">
+                              <span className="text-xl font-black text-[#059669]">
+                                {(Number(activeRec.recommendedRate) || Number(activeRec.bank?.standardRate) || 7.0).toFixed(2)}%
+                              </span>
+                              <span className="text-xs text-[#5F6B7A] font-semibold">p.a.</span>
+                              {activeRec.seniorRate != null && (
+                                <span className="text-[10px] text-[#065f46] font-bold ml-1">
+                                  ({(Number(activeRec.seniorRate) || 7.5).toFixed(2)}% Sr.)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Multi-Criteria Matrix Badges */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                          <div className="bg-[#f8faf6] rounded-lg p-2.5 border border-[#bec9c2]/40">
+                            <span className="text-[10px] font-bold text-[#5F6B7A] uppercase block">Safety Score</span>
+                            <span className="text-sm font-black text-[#004532]">{activeRec.safetyScore || 90} / 100</span>
+                            <span className="text-[9px] text-[#065f46] block font-semibold">Institutional Grade</span>
+                          </div>
+
+                          <div className="bg-[#f8faf6] rounded-lg p-2.5 border border-[#bec9c2]/40">
+                            <span className="text-[10px] font-bold text-[#5F6B7A] uppercase block">Deposit Insurance</span>
+                            <span className="text-sm font-black text-[#0284c7]">DICGC ₹5 Lakh</span>
+                            <span className="text-[9px] text-[#0369a1] block font-semibold">100% Sovereign Covered</span>
+                          </div>
+
+                          <div className="bg-[#f8faf6] rounded-lg p-2.5 border border-[#bec9c2]/40">
+                            <span className="text-[10px] font-bold text-[#5F6B7A] uppercase block">Optimal Tenure</span>
+                            <span className="text-sm font-black text-[#d97706]">{activeRec.tenureLabel || 'Optimal'}</span>
+                            <span className="text-[9px] text-[#b45309] block font-semibold">Sweet-Spot Curve</span>
+                          </div>
+
+                          <div className="bg-[#f8faf6] rounded-lg p-2.5 border border-[#bec9c2]/40">
+                            <span className="text-[10px] font-bold text-[#5F6B7A] uppercase block">Net Annual Gain</span>
+                            <span className="text-sm font-black text-[#059669]">
+                              +{formatIndianCurrency(activeRec.extraAnnualInterest || 0)}
+                            </span>
+                            <span className="text-[9px] text-[#065f46] block font-semibold">+{(Number(activeRec.diff) || 0).toFixed(2)}% over current</span>
+                          </div>
+                        </div>
+
+                        {/* Rationale & DICGC Insurance Guidance Note */}
+                        <div className="p-3 bg-[#f0fdf4] rounded-xl border border-[#10b981]/25 text-xs text-[#065f46] space-y-1">
+                          <div className="font-bold flex items-center gap-1.5">
+                            <span>🛡️</span>
+                            <span>{activeRec.dicgcNote}</span>
+                          </div>
+                          <div className="text-[11px] text-[#3f4944] leading-relaxed">
+                            {activeRec.rationale}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Action buttons */}
+                      <div className="flex flex-wrap gap-3 pt-1">
+                        <button 
+                          type="button"
+                          onClick={openAddDrawer}
+                          className="px-4 py-2.5 bg-[#004532] text-white rounded-xl font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer flex items-center gap-1.5"
+                        >
+                          <span className="material-symbols-outlined text-sm">add_circle</span>
+                          {activeRec.actionText}
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => showToast(`Preclosure request logged for ${yieldOptimizationRecommend.lowestFd.bankName} receipt ${yieldOptimizationRecommend.lowestFd.fdNo || ''}. Reinvesting in ${activeRec.shortName}.`, "info")}
+                          className="px-4 py-2.5 border border-[#004532] text-[#004532] bg-white rounded-xl font-bold hover:bg-[#004532]/5 transition-all text-xs cursor-pointer"
+                        >
+                          Execute Preclosure &amp; Reinvest
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -1657,12 +1768,23 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                 <span className="material-symbols-outlined text-[48px] text-[#8e9192] mb-3">account_balance_wallet</span>
                 <h3 className="font-bold text-lg text-[#181c1a] mb-1">No Fixed Deposits</h3>
                 <p className="text-sm text-[#3f4944] mb-4">You haven't added any fixed deposits to your workspace yet.</p>
-                <button 
-                  onClick={openAddDrawer} 
-                  className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer"
-                >
-                  Add Fixed Deposit
-                </button>
+                <div className="flex items-center gap-3 flex-wrap justify-center">
+                  <button 
+                    onClick={openAddDrawer} 
+                    className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-sm">add</span>
+                    Add Fixed Deposit
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => openCompareModal(100000)} 
+                    className="px-4 py-2 bg-white border border-[#004532] text-[#004532] rounded-lg font-bold hover:bg-[#004532]/10 transition-all text-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-sm">balance</span>
+                    Compare Live Bank FD Rates
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
@@ -1732,7 +1854,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                           <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 flex items-start gap-2 text-xs text-red-800 font-bold">
                             <span className="material-symbols-outlined text-red-600 text-base mt-0.5">report_problem</span>
                             <div>
-                              <span>Deposit Matured: Matured on {new Date(fd.maturityDate).toLocaleDateString('en-IN')}. Please collect payout or renew.</span>
+                              <span>Deposit Matured: Matured on {formatDateLocalized(fd.maturityDate, 'short')}. Please collect payout or renew.</span>
                             </div>
                           </div>
                         )}
@@ -1741,7 +1863,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                           <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-start gap-2 text-xs text-amber-800 font-bold">
                             <span className="material-symbols-outlined text-amber-600 text-base mt-0.5">alarm</span>
                             <div>
-                              <span>Maturing Soon: Reaches maturity in {daysLeft} days on {new Date(fd.maturityDate).toLocaleDateString('en-IN')}.</span>
+                              <span>Maturing Soon: Reaches maturity in {daysLeft} days on {formatDateLocalized(fd.maturityDate, 'short')}.</span>
                             </div>
                           </div>
                         )}
@@ -1789,7 +1911,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Maturity Date</span>
-                            <span className="font-medium">{fd.maturityDate ? new Date(fd.maturityDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                            <span className="font-medium">{fd.maturityDate ? formatDateLocalized(fd.maturityDate, 'short') : '—'}</span>
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Interest Rate</span>
@@ -1805,7 +1927,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Invested Date</span>
-                            <span className="font-medium">{fd.startDate ? new Date(fd.startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                            <span className="font-medium">{(fd.investedDate || fd.startDate) ? formatDateLocalized(fd.investedDate || fd.startDate, 'short') : '—'}</span>
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[9px] text-[#3f4944] uppercase font-bold opacity-70">Tenure</span>
@@ -1844,6 +1966,14 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                             >
                               <span className="material-symbols-outlined text-[16px]">download</span>Certificate
                             </button>
+                            <button 
+                              type="button"
+                              onClick={() => openCompareModal(Number(fd.principal), fd.bankName?.toLowerCase())}
+                              className="flex-1 flex items-center justify-center gap-1 px-3 py-2 bg-emerald-50 border border-emerald-300 text-[#004532] hover:bg-emerald-100 rounded transition-all text-xs font-bold cursor-pointer"
+                              title="Compare this deposit against live bank rates"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">balance</span>Compare Rates
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -1870,7 +2000,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                   <div className="relative pl-4 border-l-2 border-[#bec9c2]/30 space-y-4 py-1">
                     {timelineMaturities.map((fd) => {
                       const parsedDate = new Date(fd.maturityDate);
-                      const dateText = parsedDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+                      const dateText = parsedDate.toLocaleDateString(isUS ? 'en-US' : 'en-IN', { month: 'short', year: 'numeric' });
                       
                       return (
                         <div key={fd.id} className="relative group">
@@ -2053,7 +2183,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                 {/* Principal & Maturity Value */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Principal Amount (₹) *</label>
+                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Principal Amount ({currencySymbol}) *</label>
                     <input
                       type="text"
                       value={formatIndianNumberString(form.principal)}
@@ -2063,7 +2193,7 @@ export default function FDSection({ owners: dbOwners, showToast }) {
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Maturity Amount (₹) *</label>
+                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Maturity Amount ({currencySymbol}) *</label>
                     <input
                       type="text"
                       value={formatIndianNumberString(form.maturityAmt)}
@@ -2190,6 +2320,16 @@ export default function FDSection({ owners: dbOwners, showToast }) {
         existingCount={pendingImport?.existingCount || 0}
         importedItems={pendingImport?.importedItems || []}
         owners={owners}
+      />
+
+      {/* Compare All Bank FD Rates Modal */}
+      <CompareBankFdModal
+        isOpen={showCompareAllBanksModal}
+        onClose={() => setShowCompareAllBanksModal(false)}
+        onSelectBankForAdd={handleSelectBankFromCompare}
+        showToast={showToast}
+        initialDepositAmount={compareDepositAmount}
+        initialBankId={compareInitialBankId}
       />
 
     </div>

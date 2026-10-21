@@ -5,6 +5,7 @@ import { NotificationPopover } from './NotificationPopover';
 import { DB } from '../utils/db';
 import { getFamilyAvatar, generateInitialsAvatarSvg } from '../utils/avatarHelper';
 import GoogleSyncButton from './GoogleSyncButton';
+import { useRegionVariant } from '../utils/localeConfig';
 
 const SECTIONS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -27,6 +28,7 @@ const SECTIONS = [
   { id: 'snapshots', label: 'Snapshots', icon: 'snapshot' },
   { id: 'reports', label: 'Reports', icon: 'report' },
   { id: 'retirement', label: 'Retirement Plan', icon: 'retire' },
+  { id: 'finscore', label: 'FinScore (Health)', icon: 'profit' },
   { id: 'divider6', divider: true, label: 'SYSTEM' },
   { id: 'owners', label: 'Family Members', icon: 'family' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -92,6 +94,7 @@ export const Sidebar = ({ active, setActive, collapsed = false, setCollapsed }) 
           snapshots: '📄',
           reports: '📊',
           retirement: '⏳',
+          finscore: '⚡',
           owners: '👨‍👩‍👧‍👦',
           settings: '⚙️',
         };
@@ -174,11 +177,15 @@ export const Header = ({
   onProfileClick, 
   onLogoClick, 
   activeTopTab = 'portfolio', 
+  activeSection = 'dashboard',
   onTopTabChange, 
   onNavigateToSection,
   onLogout,
-  showToast 
+  showToast,
+  canGoBack = false,
+  onGoBack
 }) => {
+  const { region, isIndia, isUS, toggleRegion } = useRegionVariant();
   const [showNotifications, setShowNotifications] = useState(false);
   const [primaryOwner, setPrimaryOwner] = useState(() => {
     const owners = (typeof DB !== 'undefined' && DB.get) ? (DB.get('owners') || []) : [];
@@ -214,16 +221,18 @@ export const Header = ({
     { key: 'report', label: 'Report' },
   ];
 
+  const isSettingsActive = activeSection === 'settings';
+
   const tabStyle = (tabKey) => ({
     fontSize: '13px',
     fontWeight: 700,
-    color: activeTopTab === tabKey ? theme.accent : '#6f7973',
+    color: (!isSettingsActive && activeTopTab === tabKey) ? theme.accent : '#6f7973',
     cursor: 'pointer',
     padding: '6px 0',
     borderRadius: 0,
     background: 'transparent',
     boxShadow: 'none',
-    borderBottom: activeTopTab === tabKey ? `1.5px solid ${theme.accent}` : '1.5px solid transparent',
+    borderBottom: (!isSettingsActive && activeTopTab === tabKey) ? `1.5px solid ${theme.accent}` : '1.5px solid transparent',
     transition: 'color 0.2s, border-color 0.2s',
     borderLeft: 'none',
     borderRight: 'none',
@@ -232,7 +241,7 @@ export const Header = ({
   });
 
   return (
-    <header style={{
+    <header className="app-header" style={{
       position: 'fixed',
       top: 0,
       right: 0,
@@ -249,21 +258,47 @@ export const Header = ({
       zIndex: 40,
       boxShadow: '0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px rgba(24, 28, 26, 0.02)',
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '20px', minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
+
         <button
           type="button"
           onClick={onLogoClick}
           style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
           aria-label="Go to homepage"
-          title="Go to homepage"
+          title="MyCFO Homepage"
         >
+          <img
+            src="/mycfo-logo.png"
+            alt="MyCFO"
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '9px',
+              objectFit: 'cover',
+              background: '#001f15',
+              boxShadow: '0 3px 10px rgba(0, 45, 31, 0.25)',
+              border: '1px solid rgba(16, 185, 129, 0.3)'
+            }}
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
           <div style={{ display: 'grid', gap: 1 }}>
-            <div style={{ fontSize: '19px', fontWeight: 700, color: theme.accent, lineHeight: 1.05, letterSpacing: '-0.02em' }}>MyCFO</div>
-            <div style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6f7973' }}>Private Office</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span className="app-header-logo-text" style={{ fontSize: '19px', fontWeight: 800, color: theme.accent, lineHeight: 1.05, letterSpacing: '-0.02em' }}>MyCFO</span>
+              <span style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: '#004532',
+                backgroundColor: 'rgba(0, 69, 50, 0.1)',
+                padding: '1px 6px',
+                borderRadius: '999px',
+                border: '1px solid rgba(0, 69, 50, 0.2)'
+              }}>V10</span>
+            </div>
+            <div className="app-header-tag" style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6f7973' }}>Private Office</div>
           </div>
         </button>
 
-        <nav style={{ display: 'flex', gap: '20px', alignItems: 'center', whiteSpace: 'nowrap', overflowX: 'auto', maxWidth: '100%' }}>
+        <nav className="app-header-nav" style={{ display: 'flex', gap: '20px', alignItems: 'center', whiteSpace: 'nowrap', overflowX: 'auto', maxWidth: '100%' }}>
           {topTabs.map((tab) => (
             <button key={tab.key} type="button" onClick={() => onTopTabChange?.(tab.key)} style={tabStyle(tab.key)}>
               {tab.label}
@@ -272,7 +307,7 @@ export const Header = ({
         </nav>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      <div className="app-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
         {/* Notification Bell with Popover */}
         <div style={{ position: 'relative' }}>
           <button 
@@ -363,42 +398,60 @@ export const Header = ({
 
         {/* Settings Icon Button */}
         <button 
+          id="header-settings-gear-btn"
           type="button" 
           onClick={() => {
-            if (onNavigateToSection) onNavigateToSection('settings');
+            setShowNotifications(false);
+            if (activeSection === 'settings') {
+              if (onGoBack && canGoBack) {
+                onGoBack();
+              } else if (onTopTabChange) {
+                onTopTabChange(activeTopTab || 'portfolio');
+              } else if (onNavigateToSection) {
+                onNavigateToSection('dashboard');
+              }
+            } else {
+              if (onNavigateToSection) onNavigateToSection('settings');
+            }
           }}
           style={{ 
             position: 'relative',
-            background: 'transparent', 
-            border: 'none', 
-            color: '#6f7973', 
+            background: isSettingsActive ? 'rgba(0, 69, 50, 0.12)' : 'transparent', 
+            border: isSettingsActive ? '1px solid rgba(0, 69, 50, 0.35)' : '1px solid transparent', 
+            color: isSettingsActive ? theme.accent : '#6f7973', 
             cursor: 'pointer', 
-            transition: 'all 0.2s ease',
+            transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
             width: '36px',
             height: '36px',
             borderRadius: '50%',
             display: 'inline-flex',
             alignItems: 'center',
-            justifyContent: 'center'
+            justifyContent: 'center',
+            boxShadow: isSettingsActive ? '0 0 0 2px rgba(0, 69, 50, 0.15)' : 'none'
           }} 
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'rgba(0, 69, 50, 0.06)';
-            e.currentTarget.style.color = '#181c1a';
+            if (!isSettingsActive) {
+              e.currentTarget.style.background = 'rgba(0, 69, 50, 0.06)';
+              e.currentTarget.style.color = '#181c1a';
+            }
           }} 
           onMouseLeave={(e) => {
-            e.currentTarget.style.background = 'transparent';
-            e.currentTarget.style.color = '#6f7973';
+            if (!isSettingsActive) {
+              e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.color = '#6f7973';
+            }
           }}
-          title="System Settings, Data Backup & Migration"
+          title={isSettingsActive ? "Return to Dashboard" : "System Settings, Data Backup & Migration"}
           aria-label="Settings"
         >
-          <span className="material-symbols-outlined" style={{ fontSize: '22px', lineHeight: 1 }}>
+          <span className="material-symbols-outlined" style={{ fontSize: '22px', lineHeight: 1, transform: isSettingsActive ? 'rotate(45deg)' : 'none', transition: 'transform 0.3s ease' }}>
             settings
           </span>
         </button>
 
         {onLogout && (
           <button
+            className="header-logout-btn"
             type="button"
             onClick={onLogout}
             style={{
@@ -473,7 +526,7 @@ export const Header = ({
               border: '1.5px solid #004532'
             }} 
           />
-          <span style={{ fontSize: '12px', fontWeight: 700, color: '#191c1a', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="header-profile-name" style={{ fontSize: '12px', fontWeight: 700, color: '#191c1a', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {primaryOwner?.name ? primaryOwner.name.split(' ')[0] : 'Profile'}
           </span>
         </button>

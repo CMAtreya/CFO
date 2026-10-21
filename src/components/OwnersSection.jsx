@@ -1,12 +1,15 @@
 import { useState, useMemo, useContext, useEffect } from 'react';
 import { DB } from '../utils/db';
 import { genId, today, fmtCurr, fmtDate } from '../utils/formatters';
+import { getCurrencySymbol } from '../utils/localeConfig';
 import { ConfirmDialog, SectionNavigationContext } from './SharedComponents';
 import { exportStyledReport } from '../utils/excelStyler';
 import ProfilePhotoModal from './ProfilePhotoModal';
 import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
 import { getFamilyAvatar, generateInitialsAvatarSvg, restoreAllFamilyMembers } from '../utils/avatarHelper';
 import { deleteOwnerSafely, getOwnershipMetrics } from '../utils/ownerAssetEngine';
+import { calculateAgeFromDob, getOwnerAge, getChildProfileByAge } from '../utils/financeEngines';
+import KidsEducationForecastModal from './KidsEducationForecastModal';
 
 const RELATIONSHIPS = [
   'Self',
@@ -16,6 +19,23 @@ const RELATIONSHIPS = [
   'HUF',
   'Sibling',
   'Other'
+];
+
+const OCCUPATIONS = [
+  'Executive / Salaried',
+  'Business Owner / Founder',
+  'Independent Professional',
+  'Retired / Senior',
+  'Homemaker',
+  'Student / Minor',
+  'Corporate / Trust'
+];
+
+const RISK_PROFILES = [
+  'Conservative',
+  'Moderate',
+  'Growth / Aggressive',
+  'Ultra Aggressive'
 ];
 
 const MEMBER_COLORS = [
@@ -36,6 +56,8 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [search, setSearch] = useState('');
   const [showMatrix, setShowMatrix] = useState(true);
+  const [showKidsEduModal, setShowKidsEduModal] = useState(false);
+  const [selectedChildForForecast, setSelectedChildForForecast] = useState(null);
 
   // Snapshots State for Family Profile Page
   const [snapshots, setSnapshots] = useState(() => {
@@ -111,7 +133,11 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
   const [form, setForm] = useState({
     name: '',
     relationship: 'Self',
+    dob: '',
     age: '',
+    occupation: 'Executive / Salaried',
+    riskProfile: 'Moderate',
+    taxRegime: 'New Regime (Sec 115BAC)',
     photo: '',
     is_primary: 0
   });
@@ -120,7 +146,8 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
   const handleExportCSV = () => {
     try {
-      const headers = ['Member Name', 'Relationship', 'Age', 'Primary Member', 'Net Worth (₹)', 'Total Assets (₹)', 'Total Debt (₹)'];
+      const currencySymbol = getCurrencySymbol();
+      const headers = ['Member Name', 'Relationship', 'Age', 'Primary Member', `Net Worth (${currencySymbol})`, `Total Assets (${currencySymbol})`, `Total Debt (${currencySymbol})`];
       let totalNw = 0;
       let totalAssets = 0;
       let totalLiab = 0;
@@ -162,7 +189,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         filename: `MyCFO_Family_Profiles_${today()}.xlsx`,
         sheetName: 'Family Members',
         title: 'MyCFO — Family Members & Ownership Breakdown',
-        subtitle: `Total Family Net Worth: ₹${totalNw.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Total Family Assets: ₹${totalAssets.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+        subtitle: `Total Family Net Worth: ${fmtCurr(totalNw, false)} | Total Family Assets: ${fmtCurr(totalAssets, false)} | Generated on ${today()}`,
         headers,
         rows,
         summaryRow,
@@ -287,7 +314,11 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
     setForm({
       name: '',
       relationship: owners.length === 0 ? 'Self' : 'Spouse',
+      dob: '',
       age: '',
+      occupation: 'Executive / Salaried',
+      riskProfile: 'Moderate',
+      taxRegime: 'New Regime (Sec 115BAC)',
       photo: '',
       is_primary: owners.length === 0 ? 1 : 0
     });
@@ -296,14 +327,79 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
   const openEditModal = (owner) => {
     setEditingOwner(owner);
+    const initialAge = owner.dob ? calculateAgeFromDob(owner.dob, owner.age ?? '') : (owner.age || '');
+    const isChild = (owner.relationship || '') === 'Child';
+    const autoChild = isChild ? getChildProfileByAge(initialAge) : null;
     setForm({
       name: owner.name || '',
       relationship: owner.relationship || 'Self',
-      age: owner.age || '',
+      dob: owner.dob || '',
+      age: initialAge,
+      occupation: owner.occupation || autoChild?.occupation || 'Executive / Salaried',
+      riskProfile: owner.riskProfile || autoChild?.riskProfile || 'Moderate',
+      taxRegime: owner.taxRegime || autoChild?.taxRegime || 'New Regime (Sec 115BAC)',
       photo: owner.photo || owner.avatar || '',
       is_primary: owner.is_primary ? 1 : 0
     });
     setShowModal(true);
+  };
+
+  const handleRelationshipChange = (newRel) => {
+    if (newRel === 'Child') {
+      const currentAge = form.dob ? calculateAgeFromDob(form.dob, form.age) : (form.age ? Number(form.age) : 10);
+      const childProfile = getChildProfileByAge(currentAge);
+      setForm(prev => ({
+        ...prev,
+        relationship: 'Child',
+        age: currentAge,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setForm(prev => ({
+        ...prev,
+        relationship: newRel,
+        ...(prev.relationship === 'Child' ? {
+          occupation: 'Executive / Salaried',
+          riskProfile: 'Moderate',
+          taxRegime: 'New Regime (Sec 115BAC)'
+        } : {})
+      }));
+    }
+  };
+
+  const handleDobChange = (dobVal) => {
+    const calculated = dobVal ? calculateAgeFromDob(dobVal, form.age) : form.age;
+    if (form.relationship === 'Child') {
+      const childProfile = getChildProfileByAge(calculated);
+      setForm(prev => ({
+        ...prev,
+        dob: dobVal,
+        age: calculated,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setForm(prev => ({ ...prev, dob: dobVal, age: calculated }));
+    }
+  };
+
+  const handleAgeChange = (ageVal) => {
+    const numAge = Number(ageVal) >= 0 ? Number(ageVal) : 0;
+    if (form.relationship === 'Child') {
+      const childProfile = getChildProfileByAge(numAge);
+      setForm(prev => ({
+        ...prev,
+        age: ageVal,
+        occupation: childProfile.occupation,
+        riskProfile: childProfile.riskProfile,
+        taxRegime: childProfile.taxRegime
+      }));
+    } else {
+      setForm(prev => ({ ...prev, age: ageVal }));
+    }
   };
 
   const handleSave = (e) => {
@@ -318,6 +414,14 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
     const panVal = (editingOwner?.pan || '').trim().toUpperCase();
     const emailVal = (editingOwner?.email || '').trim();
     const phoneVal = (editingOwner?.phone || '').trim();
+    const calculatedAge = form.dob
+      ? calculateAgeFromDob(form.dob, form.age)
+      : (form.age ? Number(form.age) : '');
+    const isChild = form.relationship === 'Child';
+    const autoChild = isChild ? getChildProfileByAge(calculatedAge) : null;
+    const occVal = form.occupation || autoChild?.occupation || 'Executive / Salaried';
+    const rpVal = form.riskProfile || autoChild?.riskProfile || 'Moderate';
+    const trVal = form.taxRegime || autoChild?.taxRegime || 'New Regime (Sec 115BAC)';
 
     if (editingOwner) {
       updatedOwners = owners.map(o => {
@@ -326,7 +430,11 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
             ...o,
             name: form.name.trim(),
             relationship: form.relationship,
-            age: form.age ? Number(form.age) : '',
+            dob: (form.dob || '').trim(),
+            age: calculatedAge,
+            occupation: occVal,
+            riskProfile: rpVal,
+            taxRegime: trVal,
             pan: panVal,
             email: emailVal,
             phone: phoneVal,
@@ -346,7 +454,11 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         id: genId(),
         name: form.name.trim(),
         relationship: form.relationship,
-        age: form.age ? Number(form.age) : '',
+        dob: (form.dob || '').trim(),
+        age: calculatedAge,
+        occupation: occVal,
+        riskProfile: rpVal,
+        taxRegime: trVal,
         pan: '',
         email: '',
         phone: '',
@@ -515,6 +627,19 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
 
           <button 
             type="button"
+            onClick={() => {
+              setSelectedChildForForecast(null);
+              setShowKidsEduModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+            title="Child Higher Education Financial Forecast & Required Monthly SIP"
+          >
+            <span className="material-symbols-outlined text-[17px] text-emerald-700">school</span>
+            <span>Kids Education Forecast</span>
+          </button>
+
+          <button 
+            type="button"
             onClick={openAddModal}
             className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
           >
@@ -674,16 +799,25 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                           <span className="text-[11px] text-[#404944] font-semibold bg-[#ecefeb] px-2 py-0.5 rounded">
                             {member.relationship}
                           </span>
-                          {member.age && (
-                            <span className="text-[10px] text-[#727974] font-medium">
-                              {member.age} yrs
-                            </span>
-                          )}
+                          <span className="text-[10px] text-[#727974] font-medium">
+                            {getOwnerAge(member)} yrs{member.dob ? ` (${fmtDate(member.dob)})` : ''}
+                          </span>
                           {member.pan && (
                             <span className="text-[9px] text-[#727974] font-mono bg-slate-100 px-1 rounded">
                               PAN: {member.pan}
                             </span>
                           )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px]">
+                          <span className="bg-[#ecefeb] text-[#404944] px-1.5 py-0.5 rounded font-medium">
+                            {member.occupation || 'Executive / Salaried'}
+                          </span>
+                          <span className="bg-amber-50 text-amber-800 border border-amber-200/60 px-1.5 py-0.5 rounded font-medium">
+                            {member.riskProfile || 'Moderate'}
+                          </span>
+                          <span className="bg-emerald-50 text-[#004532] border border-emerald-200/60 px-1.5 py-0.5 rounded font-medium">
+                            {member.taxRegime || 'New Regime (Sec 115BAC)'}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -709,7 +843,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                         Assets: {fmtCurr(memberAssets, true)}
                       </span>
                       <span className={stats.loans > 0 ? 'text-loss-indicator font-bold' : 'text-[#727974]'}>
-                        Liabilities: {stats.loans > 0 ? fmtCurr(stats.loans, true) : '₹0'}
+                        Liabilities: {stats.loans > 0 ? fmtCurr(stats.loans, true) : fmtCurr(0, true)}
                       </span>
                     </div>
                   </div>
@@ -794,6 +928,20 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                   )}
 
                   <div className="flex items-center gap-2 ml-auto">
+                    {((member.relationship || '').toLowerCase().includes('child') || (member.relationship || '').toLowerCase().includes('son') || (member.relationship || '').toLowerCase().includes('daughter')) && (
+                      <button 
+                        type="button"
+                        onClick={() => {
+                          setSelectedChildForForecast(member);
+                          setShowKidsEduModal(true);
+                        }}
+                        className="px-2 py-1 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                        title="Forecast College Education Cost & Monthly SIP for this child"
+                      >
+                        <span className="material-symbols-outlined text-[13px] text-emerald-700">school</span>
+                        Education Plan
+                      </button>
+                    )}
                     <button 
                       type="button"
                       onClick={() => openEditModal(member)}
@@ -884,7 +1032,7 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                       <td className="py-2.5 px-2 text-right font-mono text-[#191c1a]">{fmtCurr(realVal, true)}</td>
                       <td className="py-2.5 px-2 text-right font-mono text-[#191c1a]">{fmtCurr(stats.retirals, true)}</td>
                       <td className="py-2.5 px-2 text-right font-mono font-bold text-growth-indicator">{fmtCurr(totalAss, true)}</td>
-                      <td className="py-2.5 px-2 text-right font-mono text-loss-indicator">{stats.loans > 0 ? fmtCurr(stats.loans, true) : '₹0'}</td>
+                      <td className="py-2.5 px-2 text-right font-mono text-loss-indicator">{stats.loans > 0 ? fmtCurr(stats.loans, true) : fmtCurr(0, true)}</td>
                       <td className="py-2.5 px-3 text-right font-mono font-black text-[#004532]">{fmtCurr(nw, true)}</td>
                       <td className="py-2.5 px-2 text-right font-bold text-[#404944]">{pct}%</td>
                     </tr>
@@ -1097,20 +1245,32 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#191c1a] mb-1">
                     Relationship <span className="text-rose-600">*</span>
                   </label>
                   <select 
                     value={form.relationship}
-                    onChange={(e) => setForm(prev => ({ ...prev, relationship: e.target.value }))}
+                    onChange={(e) => handleRelationshipChange(e.target.value)}
                     className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f] bg-white"
                   >
                     {RELATIONSHIPS.map(rel => (
                       <option key={rel} value={rel}>{rel}</option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#191c1a] mb-1">
+                    Date of Birth
+                  </label>
+                  <input 
+                    type="date"
+                    value={form.dob || ''}
+                    onChange={(e) => handleDobChange(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f] bg-white"
+                  />
                 </div>
 
                 <div>
@@ -1123,9 +1283,109 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
                     max="120"
                     placeholder="e.g. 35"
                     value={form.age}
-                    onChange={(e) => setForm(prev => ({ ...prev, age: e.target.value }))}
+                    onChange={(e) => handleAgeChange(e.target.value)}
                     className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f]"
                   />
+                </div>
+              </div>
+
+              {/* Indian Child Legal & Financial Auto-Profile Card */}
+              {form.relationship === 'Child' && (() => {
+                const childAge = form.dob ? calculateAgeFromDob(form.dob, form.age) : (Number(form.age) || 0);
+                const profile = getChildProfileByAge(childAge);
+                return (
+                  <div className="p-3 bg-gradient-to-r from-emerald-50 to-[#f0fbf6] border border-emerald-300/80 rounded-xl space-y-2 shadow-2xs animate-in fade-in duration-200">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#004532]">
+                        <span className="text-base">🇮🇳</span>
+                        <span>Auto-Configured for India (Age: {profile.age} yrs)</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
+                        {profile.roleDescription}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-[#2d493a] leading-relaxed m-0 font-medium">
+                      {profile.legalNote}
+                    </p>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="bg-white/90 p-2 rounded-lg border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Occupation / Role</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.roleDescription}</span>
+                      </div>
+                      <div className="bg-white/90 p-2 rounded-lg border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Risk Appetite</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.riskProfile}</span>
+                      </div>
+                      <div className="bg-white/90 p-2 rounded-lg border border-emerald-200/60 shadow-3xs">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 tracking-wider block">Tax Filing Regime</span>
+                        <span className="font-extrabold text-[#002d1f] text-xs truncate block mt-0.5">{profile.taxRegime}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#191c1a]">Occupation / Role</label>
+                    {form.relationship === 'Child' && (
+                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <select 
+                    value={form.occupation}
+                    onChange={(e) => setForm(prev => ({ ...prev, occupation: e.target.value }))}
+                    className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f] bg-white"
+                  >
+                    {OCCUPATIONS.map(occ => (
+                      <option key={occ} value={occ}>{occ}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#191c1a]">Risk Appetite</label>
+                    {form.relationship === 'Child' && (
+                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <select 
+                    value={form.riskProfile}
+                    onChange={(e) => setForm(prev => ({ ...prev, riskProfile: e.target.value }))}
+                    className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f] bg-white"
+                  >
+                    {RISK_PROFILES.map(rp => (
+                      <option key={rp} value={rp}>{rp}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-[#191c1a]">Tax Filing Regime</label>
+                    {form.relationship === 'Child' && (
+                      <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 rounded border border-emerald-200">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <select 
+                    value={form.taxRegime}
+                    onChange={(e) => setForm(prev => ({ ...prev, taxRegime: e.target.value }))}
+                    className="w-full px-3 py-2 border border-[#bec9c2] rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#002d1f] bg-white"
+                  >
+                    <option value="Clubbed with Parent (Sec 64(1A))">Clubbed with Parent (Sec 64(1A))</option>
+                    <option value="New Regime (Sec 115BAC)">New Regime (Sec 115BAC)</option>
+                    <option value="Old Tax Regime">Old Tax Regime</option>
+                  </select>
                 </div>
               </div>
 
@@ -1200,6 +1460,18 @@ export default function OwnersSection({ owners = [], setOwners, showToast, onNav
         currentPhoto={photoModalTarget?.photo || photoModalTarget?.avatar || ''}
         memberName={photoModalTarget?.name || 'Profile'}
         onSavePhoto={handleSaveMemberPhoto}
+      />
+
+      {/* Kids Education Financial Forecast Modal */}
+      <KidsEducationForecastModal
+        isOpen={showKidsEduModal}
+        onClose={() => {
+          setShowKidsEduModal(false);
+          setSelectedChildForForecast(null);
+        }}
+        owners={owners}
+        initialOwnerId={selectedChildForForecast?.id || null}
+        showToast={showToast}
       />
 
     </div>

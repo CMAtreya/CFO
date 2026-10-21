@@ -3,15 +3,15 @@
 // Captures comprehensive wealth milestones with asset breakdown & owner allocation
 // ═══════════════════════════════════════════════════════════════════════════════
 
-import { today, genId } from './formatters';
+import { today, genId } from './formatters.js';
 import {
   calculateFamilyNetWorth,
   calculateActiveDebt,
   calculateTotalSanctioned,
   calculateTotalActiveEMI,
   calculateDebtToAssetRatio
-} from './financeEngines';
-import { calculateCoverageByOwner } from './insuranceEngine';
+} from './financeEngines.js';
+import { calculateCoverageByOwner } from './insuranceEngine.js';
 
 export const SNAPSHOT_TRIGGER_TABLES = {
   stocks: 'Stocks & Equities',

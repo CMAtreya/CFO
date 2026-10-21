@@ -31,6 +31,7 @@ import {
   validateInsuranceData
 } from '../utils/insuranceEngine';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
 
 const TYPE_COLORS = {
   'Term Life': { bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-300', dot: '#10b981' },
@@ -44,16 +45,19 @@ const TYPE_COLORS = {
   'Others': { bg: 'bg-gray-100', text: 'text-gray-800', border: 'border-gray-300', dot: '#6b7280' }
 };
 
-// Format raw string/number into Indian numeric system (e.g. "20000000" -> "2,00,00,000")
+// Format raw string/number into numeric system
 const formatIndianNumberStr = (val) => {
   if (val === null || val === undefined || val === '') return '';
   const cleanStr = String(val).replace(/[^0-9.]/g, '');
   if (!cleanStr) return '';
+  const isUS = getRegionVariant() === 'US';
   const parts = cleanStr.split('.');
   let integerPart = parts[0];
   const decimalPart = parts.length > 1 ? '.' + parts[1] : '';
 
-  if (integerPart.length > 3) {
+  if (isUS) {
+    integerPart = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  } else if (integerPart.length > 3) {
     const lastThree = integerPart.substring(integerPart.length - 3);
     const otherNumbers = integerPart.substring(0, integerPart.length - 3);
     integerPart = otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + lastThree;
@@ -62,6 +66,8 @@ const formatIndianNumberStr = (val) => {
 };
 
 export default function InsuranceSection({ owners = [], showToast }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [data, setData] = useState(() => {
     const existing = DB.get('insurance');
     return Array.isArray(existing) ? existing : [];
@@ -355,14 +361,14 @@ export default function InsuranceSection({ owners = [], showToast }) {
       'Insurance Provider',
       'Policy Type',
       'Policy Holder / Owner',
-      'Sum Assured / Life Cover (₹)',
-      'Installment Premium (₹)',
+      `Sum Assured / Life Cover (${currencySymbol})`,
+      `Installment Premium (${currencySymbol})`,
       'Premium Frequency',
-      'Annualized Premium (₹)',
+      `Annualized Premium (${currencySymbol})`,
       'Commencement Date',
       'Next Premium Due Date',
       'Maturity Date',
-      'Estimated Maturity (₹)',
+      `Estimated Maturity (${currencySymbol})`,
       'Nominee / Beneficiary',
       'Policy Status'
     ];
@@ -391,9 +397,9 @@ export default function InsuranceSection({ owners = [], showToast }) {
         prem,
         r.premiumFrequency || 'Annual',
         annPrem,
-        r.startDate || '—',
-        r.nextDueDate || '—',
-        r.maturityDate || '—',
+        r.startDate ? formatDateLocalized(r.startDate) : '—',
+        r.nextDueDate ? formatDateLocalized(r.nextDueDate) : '—',
+        r.maturityDate ? formatDateLocalized(r.maturityDate) : '—',
         matVal,
         r.nominee || '—',
         r.status || 'Active'
@@ -421,7 +427,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
       filename: `MyCFO_Insurance_Policies_${today()}.xlsx`,
       sheetName: 'Insurance Policies',
       title: 'MyCFO — Insurance Policies & Risk Protection Report',
-      subtitle: `Summary: ${data.length} Policies | Total Protection: ₹${totalSumAssured.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Annual Outlay: ₹${totalAnnualPremium.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${data.length} Policies | Total Protection: ${currencySymbol}${totalSumAssured.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Annual Outlay: ${currencySymbol}${totalAnnualPremium.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -759,7 +765,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
             <li className="flex items-start gap-3">
               <span className="material-symbols-outlined text-[20px] text-[#b3efd4] mt-0.5">receipt_long</span>
               <p className="opacity-90 text-[#eff1ee] text-xs sm:text-sm">
-                <strong>Tax Insights:</strong> Potential deductions may apply depending on policy eligibility. Term Life &amp; eligible ULIP premiums qualify under Section 80C (up to ₹1.50 L/yr), and Health Insurance premiums qualify under Section 80D (up to ₹75,000/yr for self, family &amp; parents).
+                <strong>Tax Insights:</strong> {isUS ? 'Potential tax deductions may apply. Health insurance premiums may qualify for pre-tax deduction under Section 125 / HSA / FSA, and life insurance death benefits are generally received income tax-free under US Code § 101(a).' : 'Potential deductions may apply depending on policy eligibility. Term Life & eligible ULIP premiums qualify under Section 80C (up to ₹1.50 L/yr), and Health Insurance premiums qualify under Section 80D (up to ₹75,000/yr for self, family & parents).'}
               </p>
             </li>
           </ul>
@@ -1499,10 +1505,10 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sum Assured (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sum Assured ({currencySymbol}) *</label>
                   <input
                     type="text"
-                    placeholder="e.g. 1,00,00,000"
+                    placeholder={isUS ? "e.g. 1,000,000" : "e.g. 1,00,00,000"}
                     value={form.sumAssured}
                     onChange={e => handleInputChange('sumAssured', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
@@ -1510,10 +1516,10 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Premium Amount (₹) *</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Premium Amount ({currencySymbol}) *</label>
                   <input
                     type="text"
-                    placeholder="e.g. 18,000"
+                    placeholder={isUS ? "e.g. 1,800" : "e.g. 18,000"}
                     value={form.premium}
                     onChange={e => handleInputChange('premium', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
@@ -1546,10 +1552,10 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Value (₹)</label>
+                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Value ({currencySymbol})</label>
                   <input
                     type="text"
-                    placeholder="e.g. 32,00,000"
+                    placeholder={isUS ? "e.g. 320,000" : "e.g. 32,00,000"}
                     value={form.maturityValue}
                     onChange={e => handleInputChange('maturityValue', e.target.value)}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"

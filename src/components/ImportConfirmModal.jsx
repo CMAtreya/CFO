@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { DB } from '../utils/db';
-import { ALL_MF_CATEGORIES, buildImportCategoryReport } from '../utils/mfCategoryEngine';
+import { ALL_MF_CATEGORIES, buildImportCategoryReport, inferCategoryFromFundName, resolveFundCategory } from '../utils/mfCategoryEngine';
 
 /**
  * Standardized Indian Currency Formatter
@@ -72,6 +72,12 @@ export function ImportConfirmModal({
     }
     return buildImportCategoryReport(importedItems);
   }, [isMutualFundImport, importedItems]);
+
+  // Auto-resolved count for Stocks (broker codes or guessed tickers mapped to official NSE symbols)
+  const autoResolvedCount = useMemo(() => {
+    if (!importedItems || !Array.isArray(importedItems)) return 0;
+    return importedItems.filter(item => item.wasAutoResolved).length;
+  }, [importedItems]);
 
   // Helper to map a raw owner string from file to a known family member ID
   const mapFileOwnerToMemberId = (fileOwnerStr) => {
@@ -263,10 +269,24 @@ export function ImportConfirmModal({
       // Determine final confirmed category for Mutual Funds
       let finalCategory = item.fundSubType || item.category || 'Large Cap';
       if (isMutualFundImport) {
-        finalCategory = categoryOverrides[idx] || (categoryReport.processed && categoryReport.processed[idx]?.resolvedCategory) || item.fundSubType || 'Large Cap';
+        finalCategory = categoryOverrides[idx] || (categoryReport.processed && categoryReport.processed[idx]?.resolvedCategory) || item.fundSubType || item.category || 'Large Cap';
+        if (finalCategory === 'Others' || finalCategory === 'Value / Contra' || !ALL_MF_CATEGORIES.includes(finalCategory)) {
+          const inferred = inferCategoryFromFundName(item.schemeName || item.fundName || item.name);
+          if (inferred && inferred !== 'Others') {
+            finalCategory = inferred;
+          }
+        }
       }
 
-      const fundType = finalCategory === 'Debt' ? 'Debt' : (finalCategory === 'Hybrid' ? 'Hybrid' : (finalCategory === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+      const fundType = finalCategory === 'Debt'
+        ? 'Debt'
+        : (finalCategory === 'Hybrid' || finalCategory === 'Multi Asset')
+          ? 'Hybrid'
+          : (finalCategory === 'Gold/Commodity')
+            ? 'Commodity'
+            : (finalCategory === 'International')
+              ? 'International'
+              : 'Equity';
 
       return {
         ...item,
@@ -394,6 +414,24 @@ export function ImportConfirmModal({
               </div>
             </div>
           </div>
+
+          {/* Auto-Resolved Stock Symbols Notification Banner */}
+          {autoResolvedCount > 0 && (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-emerald-500/5 border border-solid border-emerald-500/30 dark:border-emerald-500/20 shadow-sm flex items-start gap-3 animate-fade-in">
+              <span className="material-symbols-outlined text-emerald-600 dark:text-emerald-400 text-xl flex-shrink-0 mt-0.5">auto_fix_high</span>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5 flex-wrap">
+                  <span>{autoResolvedCount} Stock Code{autoResolvedCount > 1 ? 's' : ''} Automatically Resolved to Official NSE Tickers</span>
+                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-600 text-white uppercase tracking-wider">
+                    Smart Mapping
+                  </span>
+                </div>
+                <div className="text-[11px] text-emerald-900/80 dark:text-emerald-300/80 mt-1 leading-relaxed">
+                  We analyzed your spreadsheet details (ICICI Direct mnemonic codes, ISINs, and company names) and mapped them to official NSE symbols so real-time prices will stream without 404 errors or wrong quotes.
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* STEP 4: Category Review Step for Mutual Funds (Triggered when categories are inferred or unresolved) */}
           {isMutualFundImport && categoryReport.needsReviewCount > 0 && (
@@ -641,7 +679,14 @@ export function ImportConfirmModal({
                           return (
                             <tr key={originalIdx} className="hover:bg-[#f0f5f1] dark:hover:bg-[#1a251e] transition-colors">
                               <td className="p-2.5 pl-3 font-medium text-[#191c1a] dark:text-[#e1e3e0] truncate max-w-[240px]" title={name}>
-                                {name}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span>{name}</span>
+                                  {item.wasAutoResolved && (
+                                    <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60" title={`Auto-resolved from '${item.originalSymbol || ''}' to official NSE symbol '${item.symbol}'`}>
+                                      NSE: {item.symbol}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="p-2.5 font-mono text-[11px] text-[#5c6e64] dark:text-[#889d91]">
                                 {rawFileOwner}

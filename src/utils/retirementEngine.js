@@ -2,7 +2,14 @@
 // MyCFO — Standardized Shared Retirement Calculation Engine (Asset-Class-Bucket Model)
 // ═══════════════════════════════════════════════════════════════════════════════
 import { DB } from './db.js';
-import { formatINR, calculateInsuranceCoverage } from './financeEngines.js';
+import {
+  formatINR,
+  calculateInsuranceCoverage,
+  calculateAgeFromDob,
+  getOwnerAge,
+  isSalaryIncomeSource,
+  isOwnerRetired
+} from './financeEngines.js';
 import { resolveFundCategory } from './mfCategoryEngine.js';
 
 /**
@@ -13,7 +20,7 @@ export const ASSET_CLASS_GROWTH_RATES = {
   equity: 0.12,
   debt: 0.07,
   gold: 0.08,
-  realEstate: 0.07,
+  realEstate: 0.04,
   cash: 0.04,
   retirals: 0.08,
   alternatives: 0.14
@@ -196,21 +203,43 @@ export function projectPortfolioYearByYear({
       continue;
     }
 
+    const liquidKeys = ['equity', 'debt', 'gold', 'cash', 'retirals', 'alternatives'];
+    const openingLiquid = liquidKeys.reduce((s, k) => s + (currentBuckets[k] || 0), 0);
+    const openingRealEstate = Number(currentBuckets.realEstate || 0);
+
     // 1. Grow every bucket independently with Rate Switching at Retirement Boundary
+    let totalLiquidReturn = 0;
+    let totalREReturn = 0;
+
     Object.keys(currentBuckets).forEach(key => {
       let rate;
       if (isRetired) {
         // Post-retirement rate switch at retirement milestone and drawdown phase (conservative portfolio e.g. 7-9%)
-        rate = Number(postRetirementRate) || 0.07;
+        // Real Estate maintains 4% growth rate post-retirement too, while financial assets switch to postRetirementRate
+        if (key === 'realEstate') {
+          rate = (growthRates && growthRates.realEstate !== undefined)
+            ? growthRates.realEstate
+            : (ASSET_CLASS_GROWTH_RATES.realEstate !== undefined ? ASSET_CLASS_GROWTH_RATES.realEstate : 0.04);
+        } else {
+          rate = Number(postRetirementRate) || 0.07;
+        }
       } else {
         // Pre-retirement growth rate (asset-class-specific or preRetirementRate)
         rate = (growthRates && growthRates[key] !== undefined) 
           ? growthRates[key] 
           : (ASSET_CLASS_GROWTH_RATES[key] !== undefined ? ASSET_CLASS_GROWTH_RATES[key] : (Number(preRetirementRate) || 0.11));
       }
+
+      const returnAmt = currentBuckets[key] * rate;
+      if (key === 'realEstate') {
+        totalREReturn += returnAmt;
+      } else {
+        totalLiquidReturn += returnAmt;
+      }
       currentBuckets[key] = currentBuckets[key] * (1 + rate);
     });
 
+    const grossLiquid = liquidKeys.reduce((s, k) => s + (currentBuckets[k] || 0), 0);
     const grossTotal = Object.values(currentBuckets).reduce((a, b) => a + b, 0);
 
     // 2. Contributions & Inflation-Adjusted Expenses
@@ -238,21 +267,37 @@ export function projectPortfolioYearByYear({
       ? (-expense - lifeEventThisYear)
       : (yearContribution - lifeEventThisYear);
 
-    // 3. Apply net cashflow PROPORTIONALLY across all active buckets
-    if (netCashflow !== 0 && grossTotal > 0) {
-      Object.keys(currentBuckets).forEach(key => {
-        const proportion = currentBuckets[key] / grossTotal;
-        currentBuckets[key] = Math.max(0, currentBuckets[key] + netCashflow * proportion);
-      });
+    // 3. Apply net cashflow to LIQUID buckets (or fallback across all buckets if liquid is 0)
+    if (netCashflow !== 0) {
+      if (grossLiquid > 0) {
+        liquidKeys.forEach(key => {
+          const proportion = currentBuckets[key] / grossLiquid;
+          currentBuckets[key] = Math.max(0, currentBuckets[key] + netCashflow * proportion);
+        });
+      } else if (grossTotal > 0) {
+        Object.keys(currentBuckets).forEach(key => {
+          const proportion = currentBuckets[key] / grossTotal;
+          currentBuckets[key] = Math.max(0, currentBuckets[key] + netCashflow * proportion);
+        });
+      }
     }
 
-    const yearEndTotal = Math.round(Object.values(currentBuckets).reduce((a, b) => a + b, 0));
+    const closingLiquid = liquidKeys.reduce((s, k) => s + (currentBuckets[k] || 0), 0);
+    const closingRealEstate = Number(currentBuckets.realEstate || 0);
+    const yearEndTotal = Math.round(closingLiquid + closingRealEstate);
 
     yearlyResults.push({
       age,
       year,
       yearEndTotal,
       corpus: yearEndTotal,
+      openingLiquid: Math.round(openingLiquid),
+      closingLiquid: Math.round(closingLiquid),
+      openingRealEstate: Math.round(openingRealEstate),
+      closingRealEstate: Math.round(closingRealEstate),
+      investmentReturn: Math.round(totalLiquidReturn),
+      realEstateGrowth: Math.round(totalREReturn),
+      earningsInflow: isRetired ? 0 : Math.round(yearContribution),
       buckets: { ...currentBuckets },
       expenseThisYear: Math.round(expense),
       annualExpense: isRetired ? Math.round(expense) : 0,
@@ -519,7 +564,7 @@ export function calculateSuccessProbability(params, iterations = 1000) {
       equity: Math.max(-0.25, (ASSET_CLASS_GROWTH_RATES.equity || 0.12) + gaussianRandom(rng) * 0.14),
       debt: Math.max(0.01, (ASSET_CLASS_GROWTH_RATES.debt || 0.07) + gaussianRandom(rng) * 0.03),
       gold: Math.max(-0.10, (ASSET_CLASS_GROWTH_RATES.gold || 0.08) + gaussianRandom(rng) * 0.09),
-      realEstate: Math.max(-0.05, (ASSET_CLASS_GROWTH_RATES.realEstate || 0.07) + gaussianRandom(rng) * 0.05),
+      realEstate: Math.max(-0.05, (ASSET_CLASS_GROWTH_RATES.realEstate || 0.04) + gaussianRandom(rng) * 0.05),
       cash: Math.max(0.01, (ASSET_CLASS_GROWTH_RATES.cash || 0.04) + gaussianRandom(rng) * 0.01),
       retirals: Math.max(0.03, (ASSET_CLASS_GROWTH_RATES.retirals || 0.08) + gaussianRandom(rng) * 0.02),
       alternatives: Math.max(-0.30, (ASSET_CLASS_GROWTH_RATES.alternatives || 0.14) + gaussianRandom(rng) * 0.16)
@@ -1353,8 +1398,9 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
   const get = typeof dbGetter === 'function' ? dbGetter : (dbGetter?.get ? dbGetter.get.bind(dbGetter) : (DB?.get ? DB.get.bind(DB) : () => []));
   const getObj = dbGetter?.getObj ? dbGetter.getObj.bind(dbGetter) : (DB?.getObj ? DB.getObj.bind(DB) : (typeof window !== 'undefined' && window.DB?.getObj ? window.DB.getObj.bind(window.DB) : (key, def) => def));
 
-  const primaryOwner = (get('owners') || []).find(o => o.is_primary) || (get('owners') || [])[0] || { age: 35 };
-  const defaultUserAge = Number(primaryOwner?.age) || 35;
+  const ownersList = get('owners') || [];
+  const primaryOwner = ownersList.find(o => o.is_primary) || ownersList[0] || { age: 35 };
+  const defaultUserAge = getOwnerAge(primaryOwner, 35);
 
   const savedAssumptions = getObj('retirement_assumptions', null) || (get('retirement_assumptions')?.length ? get('retirement_assumptions')[0] : null);
   const assumptions = userAssumptions || savedAssumptions || {
@@ -1369,16 +1415,44 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
     recommendedSavingsRate: 0.20
   };
 
+  const currentAge = Number(assumptions.currentAge) || getOwnerAge(primaryOwner, defaultUserAge);
+  const retirementAge = Number(assumptions.retirementAge) || 58;
+  const targetAge = Number(assumptions.targetAge) || 95;
+  const infRate = Number(assumptions.inflationRate) || 0.06;
+  const healthInfRate = Number(assumptions.healthcareInflationRate) || 0.08;
+  const safeWithdrawalRate = Number(assumptions.safeWithdrawalRate) || 0.04;
+
   let incomeSources = getObj('income_sources', null) || get('income_sources');
   if (!Array.isArray(incomeSources) || incomeSources.length === 0) {
-    const ownersList = get('owners') || [];
-    incomeSources = ownersList.map((o, idx) => ({
-      id: `inc_${o.id || idx + 1}`,
-      name: idx === 0 ? 'Primary Annual Salary' : `${o.name}'s Annual Salary`,
-      amount: Number(o.annualIncome || o.salary || o.income || 0),
-      owner: o.name
-    })).filter(s => s.amount > 0);
+    incomeSources = ownersList.map((o, idx) => {
+      const oAge = getOwnerAge(o, currentAge);
+      const isRetired = oAge >= retirementAge;
+      const salary = isRetired ? 0 : Number(o.annualIncome || o.salary || o.income || 0);
+      return {
+        id: `inc_${o.id || idx + 1}`,
+        name: idx === 0 ? 'Primary Annual Salary' : `${o.name}'s Annual Salary`,
+        amount: salary,
+        owner: o.name,
+        owner_id: o.id
+      };
+    }).filter(s => s.amount > 0);
   }
+
+  // Active annual income considering retirement boundary (salary becomes 0 if owner age >= retirementAge)
+  const totalAnnualIncome = (incomeSources || []).reduce((s, r) => {
+    const isSalary = isSalaryIncomeSource(r);
+    let ownerRetired = currentAge >= retirementAge;
+    if (r.owner_id) {
+      const owner = ownersList.find(o => String(o.id) === String(r.owner_id));
+      if (owner) {
+        ownerRetired = isOwnerRetired(owner, retirementAge);
+      }
+    }
+    if (isSalary && ownerRetired) {
+      return s; // Salary drops to 0 after retirement
+    }
+    return s + Number(r.amount || 0);
+  }, 0);
 
   const insuranceList = (get('insurance') || []).filter(p => {
     const st = (p.status || '').toLowerCase();
@@ -1401,15 +1475,6 @@ export function getRetirementSummaryForDashboard(dbGetter = null, userAssumption
   const totalMonthlyExpenses = Math.round(totalAnnualExpenses / 12);
 
   const lifeEvents = getObj('life_events', null) || get('life_events') || [];
-
-  const currentAge = Number(assumptions.currentAge) || defaultUserAge;
-  const retirementAge = Number(assumptions.retirementAge) || 58;
-  const targetAge = Number(assumptions.targetAge) || 95;
-  const infRate = Number(assumptions.inflationRate) || 0.06;
-  const healthInfRate = Number(assumptions.healthcareInflationRate) || 0.08;
-  const safeWithdrawalRate = Number(assumptions.safeWithdrawalRate) || 0.04;
-
-  const totalAnnualIncome = (incomeSources || []).reduce((s, r) => s + Number(r.amount || 0), 0);
   const monthlyIncome = totalAnnualIncome > 0 ? totalAnnualIncome / 12 : 0;
   const monthlyExpenses = totalMonthlyExpenses;
   const monthlySavingsRate = Math.max(0, monthlyIncome - monthlyExpenses);
@@ -1577,6 +1642,106 @@ export function getRetirementCalculationTrace(inputs = {}, result = null) {
   };
 }
 
+/**
+ * STEP 10: Canonical Word-Doc / Spreadsheet Year-by-Year Cash Flow & Wealth Schedule Generator
+ * Implements the gold-standard algorithm from Section 11 of the Retirement View specification:
+ * Separates Liquid Asset Compounding & Drawdown from Real Estate Property Value appreciation.
+ */
+export function generateYearByYearSchedule({
+  currentAge = 56,
+  retirementAge = 60,
+  targetAge = 85,
+  currentLiquid = 110000000,
+  realEstate = 107000000,
+  annualEarnings = 1850000,
+  annualExpenses = 1690000,
+  preRetirementRate = 0.08,
+  postRetirementRate = 0.07,
+  expenseInflation = 0.06,
+  realEstateGrowth = 0.04,
+  lifeEvents = []
+} = {}) {
+  const currentYear = new Date().getFullYear();
+  const schedule = [];
+  let openingLiquid = Number(currentLiquid) || 0;
+  const initialRE = Number(realEstate) || 0;
+  const cAge = Number(currentAge) || 56;
+  const rAge = Number(retirementAge) || 60;
+  const tAge = Number(targetAge) || 85;
+  const baseSalary = Number(annualEarnings) || 0;
+  const baseExpense = Number(annualExpenses) || 0;
+  const inf = Number(expenseInflation) || 0.06;
+  const preRate = Number(preRetirementRate) || 0.08;
+  const postRate = Number(postRetirementRate) || 0.07;
+  const reRate = Number(realEstateGrowth) || 0.04;
+
+  for (let age = cAge; age <= tAge; age++) {
+    const yearIndex = age - cAge;
+    const year = currentYear + yearIndex;
+    const isRetired = age >= rAge;
+
+    // 1. Employment Income (0 once retired)
+    const earnings = isRetired ? 0 : baseSalary;
+
+    // 2. Inflation-Adjusted Expenses
+    const livingExpense = baseExpense * Math.pow(1 + inf, yearIndex);
+
+    // 3. Investment Return on Opening Liquid Assets
+    const rateApplied = isRetired ? postRate : preRate;
+    const investmentReturn = openingLiquid * rateApplied;
+
+    // 4. Life Events matching this year
+    const matchingEvents = (lifeEvents || []).filter(e => {
+      const evtAge = Number(e.eventAge ?? e.age ?? (e.year ? cAge + (Number(e.year) - currentYear) : 0));
+      const evtYear = Number(e.year || (currentYear + (evtAge - cAge)));
+      return evtAge === age || evtYear === year;
+    });
+
+    const lifeEventsCost = matchingEvents.reduce((sum, e) => {
+      const costToday = Number(e.cost_today ?? e.amount ?? e.eventAmount ?? 0);
+      const isFixed = e.inflation === 0 || e.isFixed === true;
+      const evtInf = isFixed ? 0 : Number(e.inflation ?? inf);
+      const inflatedCost = Math.round(costToday * Math.pow(1 + evtInf, Math.max(0, yearIndex)));
+      return sum + inflatedCost;
+    }, 0);
+
+    // 5. Closing Liquid Assets
+    const closingLiquid = openingLiquid + investmentReturn + earnings - livingExpense - lifeEventsCost;
+
+    // 6. Real Estate (Constant vs Appreciated at 4%)
+    const realEstateConstant = initialRE;
+    const realEstateAppreciated = initialRE * Math.pow(1 + reRate, yearIndex);
+
+    // 7. Total Net Worth
+    const totalNetWorthConstant = closingLiquid + realEstateConstant;
+    const totalNetWorthAppreciated = closingLiquid + realEstateAppreciated;
+
+    schedule.push({
+      year,
+      age,
+      phase: age < rAge ? 'Accumulation' : age === rAge ? 'Retirement' : 'Drawdown',
+      isRetired,
+      openingLiquid: Math.round(openingLiquid),
+      earnings: Math.round(earnings),
+      livingExpense: Math.round(livingExpense),
+      investmentReturn: Math.round(investmentReturn),
+      lifeEventsCost: Math.round(lifeEventsCost),
+      closingLiquid: Math.round(closingLiquid),
+      realEstateConstant: Math.round(realEstateConstant),
+      realEstateAppreciated: Math.round(realEstateAppreciated),
+      totalNetWorthConstant: Math.round(totalNetWorthConstant),
+      totalNetWorthAppreciated: Math.round(totalNetWorthAppreciated),
+      rateApplied,
+      matchingEvents
+    });
+
+    // Carry forward
+    openingLiquid = closingLiquid;
+  }
+
+  return schedule;
+}
+
 export default {
   ASSET_CLASS_GROWTH_RATES,
   sumStocksCurrentValue,
@@ -1607,5 +1772,7 @@ export default {
   generateAICFOAdvisorAnalysis,
   calculateAnnualExpenses,
   getRetirementSummaryForDashboard,
-  getRetirementCalculationTrace
+  getRetirementCalculationTrace,
+  generateYearByYearSchedule
 };
+

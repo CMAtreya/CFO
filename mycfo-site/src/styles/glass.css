@@ -1,0 +1,178 @@
+/**
+ * MyCFO V10.0 Glassmorphic Architecture & Specular Shaders
+ */
+
+.glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--color-border-specular);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-ambient);
+  position: relative;
+  transition: transform var(--duration-normal) var(--ease-expo-out),
+              box-shadow var(--duration-normal) var(--ease-expo-out),
+              border-color var(--duration-normal) var(--ease-expo-out);
+}
+
+.glass-panel-elevated {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-blur-lg);
+  -webkit-backdrop-filter: var(--glass-blur-lg);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-elevated);
+}
+
+/* Iridescent Conic Border Effect via Mask Composite */
+.iridescent-border {
+  position: relative;
+  isolation: isolate;
+}
+
+.iridescent-border::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from 180deg at 50% 50%,
+    rgba(16, 185, 129, 0.6) 0deg,
+    rgba(255, 255, 255, 0.95) 60deg,
+    rgba(52, 211, 153, 0.7) 140deg,
+    rgba(0, 69, 50, 0.3) 220deg,
+    rgba(255, 255, 255, 0.9) 300deg,
+    rgba(16, 185, 129, 0.6) 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.8;
+  transition: opacity var(--duration-normal) var(--ease-expo-out);
+}
+
+.iridescent-border:hover::before {
+  opacity: 1;
+}
+
+/* Ambient Grain Overlay */
+.film-grain {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+}
+
+/* Floating Glass Pill Badge */
+.glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0.4rem 0.95rem;
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-full);
+  box-shadow: 0 4px 20px -3px rgba(0, 69, 50, 0.07);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-mono-sm);
+  color: var(--color-ink-primary);
+  letter-spacing: var(--letter-spacing-mono);
+  white-space: nowrap;
+}
+
+.glass-pill-emerald {
+  background: rgba(240, 253, 244, 0.85);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: var(--color-brand-obsidian);
+}
+
+.glass-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-brand-mint);
+  box-shadow: 0 0 10px var(--color-brand-mint);
+  animation: pulseDot 2.4s infinite ease-in-out;
+}
+
+@keyframes pulseDot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.6;
+  }
+}
+
+/* Animated Gradient CTA Button */
+.cta-gradient-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: 0.85rem 1.85rem;
+  background: linear-gradient(135deg, #004532 0%, #00674E 45%, #0B3B2C 100%);
+  color: #FFFFFF;
+  font-family: var(--font-family-display);
+  font-weight: 600;
+  font-size: var(--font-size-body);
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 10px 25px -5px rgba(0, 69, 50, 0.35), 0 0 0 1px rgba(16, 185, 129, 0.3);
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform var(--duration-fast) var(--ease-spring),
+              box-shadow var(--duration-fast) var(--ease-spring);
+}
+
+.cta-gradient-button::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: linear-gradient(
+    45deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.25) 50%,
+    transparent 80%
+  );
+  transform: rotate(35deg) translateY(-100%);
+  transition: transform 0.75s ease;
+}
+
+.cta-gradient-button:hover::before {
+  transform: rotate(35deg) translateY(100%);
+}
+
+.cta-gradient-button:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 15px 35px -5px rgba(0, 69, 50, 0.45), 0 0 25px rgba(16, 185, 129, 0.45);
+}
+
+.cta-gradient-button:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+/* Specular Shimmer Beam for Cards */
+@keyframes specularSweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}

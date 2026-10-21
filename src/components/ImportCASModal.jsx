@@ -1,7 +1,10 @@
 import React, { useState, useId } from 'react';
 import { checkPdfEncrypted, parseCASPdf } from '../utils/casParserClient';
+import { formatCurrencyLocalized, getCurrencySymbol } from '../utils/localeConfig';
+import { resolveFundCategory } from '../utils/mfCategoryEngine';
 
 export default function ImportCASModal({ isOpen, onClose, owners = [], onImportComplete, showToast }) {
+  const currencySymbol = getCurrencySymbol();
   const [step, setStep] = useState('select'); // 'select' | 'password' | 'processing' | 'review'
   const [file, setFile] = useState(null);
   const [password, setPassword] = useState('');
@@ -171,22 +174,27 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
       const gain = market - cost;
       const gainPct = cost > 0 ? Math.round(((market - cost) / cost) * 10000) / 100 : 0;
 
+      const schemeTitle = s.schemeName || s.fundName || '';
+      const { category: resolvedCat } = resolveFundCategory(s.fundSubType || s.category, schemeTitle);
+      const finalCategory = resolvedCat || s.fundSubType || 'Flexi Cap';
+      const fundType = finalCategory === 'Debt' ? 'Debt' : (finalCategory === 'Hybrid' ? 'Hybrid' : (finalCategory === 'Gold/Commodity' ? 'Commodity' : 'Equity'));
+
       return {
         id: `mf_cas_${Date.now()}_${idx}`,
         owner_id: selectedOwner.id,
         folioNo: s.folioNo || 'N/A',
         isin: s.isin || '',
         fundHouse: s.fundHouse || 'Mutual Fund',
-        schemeName: s.schemeName || s.fundName,
+        schemeName: schemeTitle,
         costValue: Math.round(cost * 100) / 100,
         marketValue: market,
         unitBalance: units,
         nav: navNum,
         navDate: new Date().toISOString().split('T')[0],
         purchaseDate: s.firstPurchaseDate || '',
-        fundType: s.fundType || 'Equity',
-        fundSubType: s.fundSubType || 'Flexi Cap',
-        category: s.fundSubType || 'Flexi Cap',
+        fundType,
+        fundSubType: finalCategory,
+        category: finalCategory,
         investmentType: s.investmentType || (s.transactionCount > 1 ? 'SIP' : 'Lumpsum'),
         sipAmount: Number(s.sipAmount) || 0,
         gain: Math.round(gain * 100) / 100,
@@ -416,7 +424,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                     Total Invested Cost
                   </span>
                   <p className="text-base font-black text-[#181c1a] m-0">
-                    ₹{totalCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                    {formatCurrencyLocalized(totalCost, false, false)}
                   </p>
                   <p className="text-[11px] text-[#6f7973] m-0 mt-0.5">Aggregate cost value</p>
                 </div>
@@ -426,10 +434,10 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                     Current Market Value
                   </span>
                   <p className="text-base font-black text-[#004532] m-0">
-                    ₹{totalMarket.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                    {formatCurrencyLocalized(totalMarket, false, false)}
                   </p>
                   <p className={`text-[11px] font-bold m-0 mt-0.5 ${totalGain >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                    {totalGain >= 0 ? '+' : ''}₹{totalGain.toLocaleString('en-IN', { maximumFractionDigits: 0 })} ({totalGainPct.toFixed(1)}%)
+                    {totalGain >= 0 ? '+' : ''}{formatCurrencyLocalized(totalGain, false, false)} ({totalGainPct.toFixed(1)}%)
                   </p>
                 </div>
               </div>
@@ -517,12 +525,12 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                         <div className="flex items-center flex-wrap gap-3 text-[11px] text-[#404944] mt-1">
                           <span><strong>{scheme.unitBalance}</strong> units</span>
                           <span>&bull;</span>
-                          <span>Invested: <strong>₹{(scheme.costValue || 0).toLocaleString('en-IN')}</strong></span>
+                          <span>Invested: <strong>{formatCurrencyLocalized(scheme.costValue || 0, false, false)}</strong></span>
                           <span>&bull;</span>
-                          <span>Valuation: <strong>₹{(scheme.marketValue || 0).toLocaleString('en-IN')}</strong></span>
+                          <span>Valuation: <strong>{formatCurrencyLocalized(scheme.marketValue || 0, false, false)}</strong></span>
                           {scheme.gain !== undefined && (
                             <span className={`font-semibold ${scheme.gain >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                              ({scheme.gain >= 0 ? '+' : ''}₹{Number(scheme.gain).toLocaleString('en-IN')})
+                              ({scheme.gain >= 0 ? '+' : ''}{formatCurrencyLocalized(Number(scheme.gain) || 0, false, false)})
                             </span>
                           )}
                         </div>
@@ -531,7 +539,7 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
                       <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
                         <div>
                           <label className="block text-[10px] font-bold uppercase text-[#6f7973] mb-0.5 text-right">
-                            Current NAV (₹)
+                            Current NAV ({currencySymbol})
                           </label>
                           <input
                             type="number"

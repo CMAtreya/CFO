@@ -280,7 +280,7 @@ export const ONBOARDING_STEPS = [
       { icon: '📈', name: 'Monthly Expense & Inflation Modeler', actionDesc: 'Simulate future monthly spending accounting for 6% to 7% annual inflation.' },
       { icon: '📊', name: 'Corpus Gap & SIP Calculator', actionDesc: 'Calculates additional monthly SIP investment required to close any retirement corpus gap.' }
     ],
-    proTip: 'Factoring in inflation is critical: ₹1 Lakh monthly expenses today will require over ₹3.2 Lakhs/month in 20 years.',
+    proTip: 'Factoring in inflation is critical: a monthly expense of $5,000 / ₹1 Lakh today will require over 3x more in 20 years to maintain purchasing power.',
     position: 'onboarding-pos-bottom-right'
   },
   {
@@ -335,23 +335,6 @@ export const ONBOARDING_STEPS = [
     position: 'onboarding-pos-bottom-right'
   },
   {
-    id: 'owners',
-    tab: 'portfolio',
-    section: 'owners',
-    badge: 'FAMILY MEMBERS',
-    icon: '👨‍👩‍👧‍👦',
-    title: 'Family Members & KYC',
-    subtitle: 'Multi-Generational Wealth Allocation',
-    description: 'Manage individual family member profiles, PAN credentials, avatars, and ownership shares across the portfolio.',
-    buttonsExplained: [
-      { icon: '+', name: '+ Add Family Member', actionDesc: 'Add profiles for Self, Spouse, Children, Parents, or Family Trust / HUF entities.' },
-      { icon: '🖼️', name: 'Custom Avatars & Photo Capture', actionDesc: 'Upload custom profile photos or capture live pictures using your laptop webcam.' },
-      { icon: '👑', name: 'Primary Taxpayer Designation', actionDesc: 'Set the primary household contact and link PAN identifiers for compliance.' }
-    ],
-    proTip: 'Assigning exact ownership to each asset ensures accurate individual tax reporting and estate distribution.',
-    position: 'onboarding-pos-bottom-right'
-  },
-  {
     id: 'settings',
     tab: 'portfolio',
     section: 'settings',
@@ -370,16 +353,33 @@ export const ONBOARDING_STEPS = [
     position: 'onboarding-pos-bottom-right'
   },
   {
+    id: 'owners',
+    tab: 'portfolio',
+    section: 'owners',
+    badge: 'FAMILY MEMBERS',
+    icon: '👨‍👩‍👧‍👦',
+    title: 'Family Members & KYC',
+    subtitle: 'Multi-Generational Wealth Allocation',
+    description: 'Manage individual family member profiles, PAN credentials, avatars, and ownership shares across the portfolio.',
+    buttonsExplained: [
+      { icon: '+', name: '+ Add Family Member', actionDesc: 'Add profiles for Self, Spouse, Children, Parents, or Family Trust / HUF entities.' },
+      { icon: '🖼️', name: 'Custom Avatars & Photo Capture', actionDesc: 'Upload custom profile photos or capture live pictures using your laptop webcam.' },
+      { icon: '👑', name: 'Primary Taxpayer Designation', actionDesc: 'Set the primary household contact and link PAN identifiers for compliance.' }
+    ],
+    proTip: 'Assigning exact ownership to each asset ensures accurate individual tax reporting and estate distribution.',
+    position: 'onboarding-pos-bottom-right'
+  },
+  {
     id: 'finish',
     tab: 'portfolio',
-    section: 'dashboard',
+    section: 'owners',
     badge: 'ALL SET!',
     icon: '🚀',
     title: "You're Ready to Build Wealth!",
-    subtitle: 'Your MyCFO Private Office is Configured',
-    description: 'Congratulations! You now have a complete overview of all features and modules in MyCFO. You can start adding your assets or import a statement right away.',
+    subtitle: 'Add Your Family Members to Begin',
+    description: 'Congratulations! You now have a complete overview of all modules in MyCFO. Begin by adding your family members (Spouse, Children, Parents) to allocate assets and model college education or FIRE goals.',
     buttonsExplained: [],
-    proTip: 'Tip: You can relaunch this onboarding walkthrough at any time from System Settings.',
+    proTip: 'Next Step: Add your family members below so every asset and retirement plan is tracked under their name.',
     position: 'onboarding-pos-center',
     isFinishStep: true
   }
@@ -395,6 +395,7 @@ export default function OnboardingWalkthrough({
 }) {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [showConfirmSkip, setShowConfirmSkip] = useState(false);
+  const [isFinishing, setIsFinishing] = useState(false);
 
   const step = ONBOARDING_STEPS[currentStepIndex] || ONBOARDING_STEPS[0];
   const isFirstStep = currentStepIndex === 0;
@@ -402,7 +403,7 @@ export default function OnboardingWalkthrough({
 
   // Auto navigate background application when step changes
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isFinishing) return;
 
     if (step.tab && onNavigateToTab && currentTab !== step.tab) {
       onNavigateToTab(step.tab);
@@ -410,18 +411,18 @@ export default function OnboardingWalkthrough({
     if (step.section && onNavigateToSection && currentSection !== step.section) {
       onNavigateToSection(step.section);
     }
-  }, [currentStepIndex, isOpen, step, onNavigateToSection, onNavigateToTab, currentSection, currentTab]);
+  }, [currentStepIndex, isOpen, isFinishing, step, onNavigateToSection, onNavigateToTab, currentSection, currentTab]);
 
   // Keyboard navigation support
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isFinishing) return;
 
     const handleKeyDown = (e) => {
       if (e.key === 'ArrowRight' || e.key === 'Enter') {
         if (!isLastStep) {
           handleNext();
         } else {
-          handleFinish();
+          handleFinish('owners');
         }
       } else if (e.key === 'ArrowLeft') {
         if (!isFirstStep) {
@@ -434,23 +435,26 @@ export default function OnboardingWalkthrough({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, currentStepIndex, isFirstStep, isLastStep]);
+  }, [isOpen, isFinishing, currentStepIndex, isFirstStep, isLastStep]);
 
   const handleNext = () => {
+    if (isFinishing) return;
     if (currentStepIndex < ONBOARDING_STEPS.length - 1) {
       setCurrentStepIndex(prev => prev + 1);
     } else {
-      handleFinish();
+      handleFinish('owners');
     }
   };
 
   const handleBack = () => {
+    if (isFinishing) return;
     if (currentStepIndex > 0) {
       setCurrentStepIndex(prev => prev - 1);
     }
   };
 
   const handleJumpToStep = (index) => {
+    if (isFinishing) return;
     const idx = Number(index);
     if (!isNaN(idx) && idx >= 0 && idx < ONBOARDING_STEPS.length) {
       setCurrentStepIndex(idx);
@@ -458,14 +462,30 @@ export default function OnboardingWalkthrough({
   };
 
   const handleSkip = () => {
-    if (onComplete) onComplete({ skipped: true });
+    if (isFinishing) return;
+    setIsFinishing(true);
+    if (onComplete) {
+      try {
+        onComplete({ skipped: true, targetSection: 'owners' });
+      } catch (err) {
+        console.warn('Error completing onboarding skip:', err);
+      }
+    }
   };
 
-  const handleFinish = () => {
-    if (onComplete) onComplete({ skipped: false });
+  const handleFinish = (targetSection = 'owners') => {
+    if (isFinishing) return;
+    setIsFinishing(true);
+    if (onComplete) {
+      try {
+        onComplete({ skipped: false, targetSection: targetSection || 'owners' });
+      } catch (err) {
+        console.warn('Error completing onboarding finish:', err);
+      }
+    }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || isFinishing) return null;
 
   const progressPercent = Math.round(((currentStepIndex + 1) / ONBOARDING_STEPS.length) * 100);
 
@@ -533,24 +553,39 @@ export default function OnboardingWalkthrough({
               <div className="onboarding-action-grid">
                 <div 
                   className="onboarding-action-card"
+                  style={{ border: '2px solid #004532', background: 'rgba(0, 69, 50, 0.05)' }}
                   onClick={() => {
-                    if (onNavigateToSection) onNavigateToSection('savings');
-                    handleFinish();
+                    if (onNavigateToSection) onNavigateToSection('owners');
+                    if (onNavigateToTab) onNavigateToTab('portfolio');
+                    handleFinish('owners');
                   }}
                 >
-                  <h4>🏦 Add Bank Balance</h4>
-                  <p>Log your current liquid savings to calculate initial net worth.</p>
+                  <h4 style={{ color: '#004532' }}>👨‍👩‍👧‍👦 Add Family Members</h4>
+                  <p>Add spouse, children, or parents to allocate assets and set up multi-generational tracking.</p>
                 </div>
 
                 <div 
                   className="onboarding-action-card"
                   onClick={() => {
-                    if (onNavigateToSection) onNavigateToSection('stocks');
-                    handleFinish();
+                    if (onNavigateToSection) onNavigateToSection('retirement');
+                    if (onNavigateToTab) onNavigateToTab('retirement');
+                    handleFinish('retirement');
                   }}
                 >
-                  <h4>📈 Add Stocks or MFs</h4>
-                  <p>Track your equity holdings or import a broker contract note.</p>
+                  <h4>🎓 Kids Education & FIRE</h4>
+                  <p>Model higher education costs with inflation, or calculate your early retirement trajectory.</p>
+                </div>
+
+                <div 
+                  className="onboarding-action-card"
+                  onClick={() => {
+                    if (onNavigateToSection) onNavigateToSection('savings');
+                    if (onNavigateToTab) onNavigateToTab('portfolio');
+                    handleFinish('savings');
+                  }}
+                >
+                  <h4>🏦 Add Bank Balance</h4>
+                  <p>Log your current liquid savings to initialize your consolidated net worth.</p>
                 </div>
               </div>
             </div>
@@ -639,12 +674,15 @@ export default function OnboardingWalkthrough({
 
             {isLastStep ? (
               <button
+                id="onboarding-finish-btn"
                 type="button"
                 className="onboarding-finish-btn"
-                onClick={handleFinish}
+                onClick={() => handleFinish('owners')}
+                disabled={isFinishing}
+                style={{ cursor: isFinishing ? 'wait' : 'pointer', opacity: isFinishing ? 0.7 : 1 }}
               >
-                <span>Explore MyCFO</span>
-                <span>✨</span>
+                <span>{isFinishing ? 'Finalizing Setup...' : 'Finish Tour & Get Started'}</span>
+                <span>{isFinishing ? '⏳' : '✓'}</span>
               </button>
             ) : (
               <button

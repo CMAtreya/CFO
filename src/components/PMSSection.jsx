@@ -8,31 +8,16 @@ import { validateImportFile, downloadImportTemplate, extractSheetRows, getImport
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
 
-// Format currency using Indian number system (e.g. ₹10,21,250 or -₹5,00,000)
+// Regional currency formatting
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
-  const num = Number(value) || 0;
-  const absNum = Math.abs(num);
-  const formatted = absNum.toLocaleString('en-IN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  const prefix = num < 0 ? '-' : '';
-  return showSymbol ? `${prefix}₹${formatted}` : `${prefix}${formatted}`;
+  return formatCurrencyLocalized(value, false, decimals > 0);
 };
 
-// Compact Indian format (e.g. ₹4.28Cr or -₹42.80L)
+// Compact regional format
 const formatIndianCurrencyCompact = (value) => {
-  const num = Number(value) || 0;
-  const absNum = Math.abs(num);
-  const prefix = num < 0 ? '-' : '';
-  if (absNum >= 1e7) {
-    return `${prefix}₹${(absNum / 1e7).toFixed(2)}Cr`;
-  }
-  if (absNum >= 1e5) {
-    return `${prefix}₹${(absNum / 1e5).toFixed(2)}L`;
-  }
-  return `${prefix}₹${absNum.toLocaleString('en-IN')}`;
+  return formatCurrencyLocalized(value, true);
 };
 
 const getOwnerColor = (name) => {
@@ -42,7 +27,9 @@ const getOwnerColor = (name) => {
   return "#dc948b"; // on-tertiary-container
 };
 
-export default function PMSSection({ owners, showToast }) {
+export default function PMSSection({ owners, showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [data, setData] = useState([]);
   const [pendingImport, setPendingImport] = useState(null);
   const [showDrawer, setShowDrawer] = useState(false);
@@ -523,9 +510,9 @@ export default function PMSSection({ owners, showToast }) {
       "Category / Vehicle",
       "Fund Manager / Broker",
       "Owner",
-      "Invested Capital (₹)",
-      "Current Valuation (₹)",
-      "Absolute Gain / Loss (₹)",
+      `Invested Capital (${currencySymbol})`,
+      `Current Valuation (${currencySymbol})`,
+      `Absolute Gain / Loss (${currencySymbol})`,
       "Return (%)",
       "Investment Date",
       "Status"
@@ -578,7 +565,7 @@ export default function PMSSection({ owners, showToast }) {
       filename: `MyCFO_PMS_Alternatives_${today()}.xlsx`,
       sheetName: "PMS & Alternatives",
       title: "MyCFO — Portfolio Management Services & Alternatives Report",
-      subtitle: `Summary: ${data.length} Strategies | Valuation: ₹${totalCurrent.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Generated on ${today()}`,
+      subtitle: `Summary: ${data.length} Strategies | Valuation: ${currencySymbol}${totalCurrent.toLocaleString(isUS ? 'en-US' : 'en-IN', { maximumFractionDigits: 2 })} | Generated on ${formatDateLocalized(today())}`,
       headers,
       rows,
       summaryRow,
@@ -732,7 +719,7 @@ export default function PMSSection({ owners, showToast }) {
     setData(finalData);
     setPendingImport(null);
     const totalCurrentVal = allocatedItems.reduce((sum, item) => sum + (Number(item.currentAmount) || Number(item.investedAmount) || 0), 0);
-    showToast(`Allocated ${allocatedItems.length} PMS holdings (₹${Math.round(totalCurrentVal).toLocaleString('en-IN')}) to ${targetOwnerName}!`, "success");
+    showToast(`Allocated ${allocatedItems.length} PMS holdings (${formatCurrencyLocalized(Math.round(totalCurrentVal))}) to ${targetOwnerName}!`, "success");
   };
 
   const handleExecuteRebalance = async () => {
@@ -934,6 +921,22 @@ export default function PMSSection({ owners, showToast }) {
       `}</style>
 
       <div className="w-full py-2">
+        {/* Breadcrumb Navigation: Assets > PMS */}
+        <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-2 text-xs text-[#404944]">
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToSection) onNavigateToSection('assets');
+              if (onNavigateToTab) onNavigateToTab('assets');
+            }}
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
+          >
+            Assets
+          </button>
+          <span className="text-[#bec9c2] font-semibold">›</span>
+          <span className="font-bold text-[#191c1a]">PMS</span>
+        </nav>
+
         {/* Header Section */}
         <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -1818,23 +1821,23 @@ export default function PMSSection({ owners, showToast }) {
               {/* Invested Capital & Current Value */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Invested Capital (₹)</label>
+                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider block">Invested Capital ({currencySymbol})</label>
                   <IndianNumberInput 
                     required
                     value={form.investedAmount}
                     onChange={(val) => setForm({ ...form, investedAmount: val })}
-                    placeholder="0.00"
+                    placeholder={isUS ? "e.g. 50,000" : "0.00"}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Current Value (₹)</label>
+                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider block">Current Value ({currencySymbol})</label>
                   <IndianNumberInput 
                     required
                     value={form.currentAmount}
                     onChange={(val) => setForm({ ...form, currentAmount: val })}
-                    placeholder="0.00"
+                    placeholder={isUS ? "e.g. 65,000" : "0.00"}
                     className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-primary/20 outline-none"
                   />
                 </div>

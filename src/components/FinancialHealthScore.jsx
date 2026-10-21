@@ -1,653 +1,1244 @@
-import { useEffect, useMemo, useState } from 'react';
+// ═══════════════════════════════════════════════════════════════════════════════
+// MyCFO — Premium Financial Health Score (FinScore) Intelligence Cockpit
+// Benchmarked against Global Private Wealth, FHN & CFPB Standard Frameworks
+// ═══════════════════════════════════════════════════════════════════════════════
+
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { DB } from '../utils/db';
 import { fmtCurr } from '../utils/formatters';
 import { theme } from '../utils/constants';
-import { calculateActiveDebt } from '../utils/financeEngines';
+import {
+  calculateComprehensiveFinScore,
+  simulateFinScoreScenario,
+  generateRadarVertices,
+  getFinScoreTier
+} from '../utils/finscoreEngine';
+import { getCurrencySymbol, getRegionVariant, formatCurrencyLocalized, getRegionLocale } from '../utils/localeConfig';
+import RetirementFreedomGraph from './RetirementFreedomGraph';
+import ScoreWaveChart from './ScoreWaveChart';
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-const palette = {
-  emerald: '#3ce36a',
-  gold: '#e9c349',
-  blue: '#7db7ff',
-  silver: '#c9c6c5',
-  error: '#ff8a80',
-  surface: '#FFFFFF',
-  surfaceHigh: '#EEF3FA',
-  surfaceHighest: '#D6DFEC',
-};
-
-const scoreRingSize = 200;
-
-function getStatus(score) {
-  if (score >= 85) return { label: 'Excellent', color: palette.emerald };
-  if (score >= 70) return { label: 'Good', color: palette.gold };
-  if (score >= 50) return { label: 'Needs Attention', color: palette.blue };
-  return { label: 'High Risk', color: palette.error };
-}
-
-function scoreFromRatio(ratio, target, ceiling) {
-  if (ratio <= 0) return 0;
-  const normalized = clamp(ratio / target, 0, ceiling);
-  return normalized;
-}
-
-function buildMiniTrend(base, points = 7) {
-  return Array.from({ length: points }, (_, index) => {
-    const drift = (index - (points - 1)) * 0.9;
-    const wave = Math.sin(index * 0.9) * 1.4;
-    return clamp(Math.round(base + drift + wave), 8, 25);
-  });
-}
-
-function sparklinePath(values, width = 120, height = 34) {
+// Sparkline SVG generator
+function generateSparkline(values = [], width = 120, height = 32) {
   if (!values.length) return '';
-  const max = Math.max(...values);
   const min = Math.min(...values);
-  const range = max - min || 1;
+  const max = Math.max(...values);
+  const range = max - min;
   return values
-    .map((value, index) => {
-      const x = (index / (values.length - 1 || 1)) * width;
-      const y = height - ((value - min) / range) * (height - 2) - 1;
-      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    .map((val, i) => {
+      const x = (i / (values.length - 1 || 1)) * width;
+      const y = range === 0 ? height / 2 : height - ((val - min) / range) * (height - 6) - 3;
+      return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
     })
     .join(' ');
 }
 
-function trendPath(values, width = 640, height = 220) {
-  if (!values.length) return '';
-  const max = Math.max(...values);
-  const min = Math.min(...values);
-  const range = max - min || 1;
-  return values
-    .map((value, index) => {
-      const x = (index / (values.length - 1 || 1)) * width;
-      const y = height - ((value - min) / range) * (height - 24) - 12;
-      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(' ');
-}
-
-function MetricCard({ title, value, maxValue, insight, trend, color, positive, onClick }) {
-  const pct = clamp((value / maxValue) * 100, 0, 100);
-  return (
-    <article 
-      onClick={onClick} 
-      className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col justify-between min-h-[212px] cursor-pointer"
-    >
-      <div className="flex justify-between items-start gap-12">
-        <div>
-          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">{title}</p>
-          <h3 className="text-2xl font-black text-[#191c1a] tracking-tight">{value} / {maxValue}</h3>
-        </div>
-        <div className={`text-[10px] font-bold uppercase ${positive ? 'text-[#1b6b51]' : 'text-[#ba1a1a]'}`}>
-          {positive ? '+ Strong' : 'Risk'}
-        </div>
-      </div>
-
-      <div className="h-2 rounded-full bg-[#ecefeb] overflow-hidden my-3">
-        <div 
-          className="h-full rounded-full transition-all duration-500" 
-          style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${color} 0%, rgba(27,107,81,0.3) 100%)` }} 
-        />
-      </div>
-
-      <svg viewBox="0 0 120 34" className="w-full h-8 my-2">
-        <path d={sparklinePath(trend)} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" opacity="0.95" />
-      </svg>
-
-      <p className="text-[#404944] text-xs leading-relaxed mt-2">{insight}</p>
-    </article>
-  );
-}
-
-function RecommendationCard({ title, detail, points, priority, impact, cta, color }) {
-  return (
-    <article className="bg-white border border-[#e1e3e0] rounded-xl p-5 premium-shadow hover:border-[#002d1f]/30 transition-all duration-300 flex flex-col gap-2">
-      <div className="flex justify-between gap-12 items-start">
-        <div>
-          <p className="text-[#404944] text-[10px] font-bold uppercase tracking-wider mb-1">Priority: {priority}</p>
-          <h4 className="text-sm font-bold text-[#191c1a]">{title}</h4>
-        </div>
-        <div className="text-xs font-bold text-[#002d1f]">+{points} pts</div>
-      </div>
-      <p className="text-[#404944] text-xs leading-relaxed">{detail}</p>
-      <div className="flex gap-2 flex-wrap items-center mt-2">
-        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase" style={{ background: `${color}18`, color }}>{impact}</span>
-        <button type="button" className="px-2 py-1 bg-[#f1f4f0] border-none rounded text-[#002d1f] font-bold text-[10px] hover:bg-[#ecefeb] transition-colors">{cta}</button>
-      </div>
-    </article>
-  );
-}
-
-export default function FinancialHealthScore({ owners = [], compact = false }) {
+export default function FinancialHealthScore({
+  owners = [],
+  compact = false,
+  onNavigateToSection,
+  onNavigateToTab,
+  showToast
+}) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [animatedScore, setAnimatedScore] = useState(0);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [selectedMetric, setSelectedMetric] = useState(null);
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'retirement' | 'radar' | 'simulator' | 'playbook'
+  const [selectedPillar, setSelectedPillar] = useState(null);
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [overviewChartTab, setOverviewChartTab] = useState('retirement'); // 'retirement' | 'finscore'
 
-  useEffect(() => {
-    const timer = setInterval(() => setRefreshTick((value) => value + 1), 2000);
-    return () => clearInterval(timer);
-  }, []);
+  // Scenario Simulator State
+  const [simParams, setSimParams] = useState({
+    monthlySipUplift: 25000,
+    liquidReserveInjection: 500000,
+    debtReductionPct: 50,
+    equityRebalancePct: 10
+  });
 
-  const scoreData = useMemo(() => {
-    const savings = DB.get('savings') || [];
-    const fd = DB.get('fd') || [];
-    const stocks = DB.get('stocks') || [];
-    const mf = DB.get('mf') || [];
-    const retirals = DB.get('retirals') || [];
-    const bonds = DB.get('bonds') || [];
-    const property = DB.get('property') || [];
-    const loans = DB.get('loans') || [];
-    const commodities = DB.get('commodities') || [];
-    const pms = DB.get('pms') || [];
-    const interestProjection = DB.getObj('interest_projection_latest', null);
-
-    const totals = {
-      savings: savings.reduce((sum, row) => sum + Number(row.balance || 0), 0),
-      fd: fd.reduce((sum, row) => sum + Number(row.principal || 0), 0),
-      stocks: stocks.reduce((sum, row) => sum + (Number(row.qty || 0) * Number(row.cmp || 0) || Number(row.valueAtMarket || 0)), 0),
-      mf: mf.reduce((sum, row) => sum + Number(row.marketValue || 0), 0),
-      retirals: retirals.reduce((sum, row) => sum + Number(row.currentAmount || 0), 0),
-      bonds: bonds.reduce((sum, row) => sum + Number(row.valueAtMarket || 0), 0),
-      property: property.reduce((sum, row) => sum + Number(row.marketValue || 0), 0),
-      loans: calculateActiveDebt(loans),
-      commodities: commodities.reduce((sum, row) => sum + Number(row.amount || 0), 0),
-      pms: pms.reduce((sum, row) => sum + Number(row.currentAmount || 0), 0),
-    };
-
-    const assets = totals.savings + totals.fd + totals.stocks + totals.mf + totals.retirals + totals.bonds + totals.property + totals.commodities + totals.pms;
-    const liabilities = totals.loans;
-    const liquid = totals.savings + totals.fd + totals.bonds + totals.commodities + totals.pms;
-    const growthAssets = totals.stocks + totals.mf + totals.pms;
-    const retirementAssets = totals.retirals + totals.mf + totals.bonds + totals.pms;
-    const defensiveAssets = totals.savings + totals.fd + totals.bonds + totals.commodities;
-    const totalInvestable = totals.savings + totals.fd + totals.stocks + totals.mf + totals.retirals + totals.bonds + totals.property + totals.commodities + totals.pms;
-
-    const weights = {
-      assetAllocation: 25,
-      liquidity: 20,
-      incomeStability: 20,
-      retirementReadiness: 20,
-      riskBalance: 15,
-    };
-
-    const shares = {
-      savings: totals.savings / (assets || 1),
-      fd: totals.fd / (assets || 1),
-      stocks: totals.stocks / (assets || 1),
-      mf: totals.mf / (assets || 1),
-      retirals: totals.retirals / (assets || 1),
-      bonds: totals.bonds / (assets || 1),
-      property: totals.property / (assets || 1),
-      commodities: totals.commodities / (assets || 1),
-      pms: totals.pms / (assets || 1),
-    };
-    const activeBuckets = Object.values(shares).filter((value) => value > 0);
-    const diversificationIndex = activeBuckets.reduce((sum, share) => sum + share * (1 - share), 0);
-    const largestBucket = Math.max(...Object.values(shares), 0);
-    const concentrationPenalty = clamp((largestBucket - 0.32) * 1.8, 0, 1);
-
-    const liquidShare = assets ? liquid / assets : 0;
-    const liquidVsLiability = liabilities > 0 ? liquid / liabilities : 99;
-    const emergencyCoverage = liabilities > 0 ? liquid / liabilities : 2.5;
-
-    const targetMix = {
-      liquid: 0.25,
-      growth: 0.28,
-      retirement: 0.22,
-      defensive: 0.18,
-      property: 0.22,
-    };
-
-    const mixDeviation = clamp(
-      Math.abs(liquidShare - targetMix.liquid) +
-      Math.abs((growthAssets / (assets || 1)) - targetMix.growth) +
-      Math.abs((retirementAssets / (assets || 1)) - targetMix.retirement) +
-      Math.abs((defensiveAssets / (assets || 1)) - targetMix.defensive) +
-      Math.abs((totals.property / (assets || 1)) - targetMix.property),
-      0,
-      1.2,
-    );
-    const allocationPrecision = 1 - clamp(mixDeviation / 1.2, 0, 1);
-    const assetAllocationScore = clamp(
-      Math.round(weights.assetAllocation * (0.35 + allocationPrecision * 0.45 + diversificationIndex * 0.35 - concentrationPenalty * 0.25)),
-      0,
-      weights.assetAllocation,
-    );
-
-    const liquidityPrecision = clamp(
-      (clamp(liquidShare / 0.22, 0, 1) * 0.45) +
-      (clamp(liquidVsLiability / 1.8, 0, 1) * 0.35) +
-      (clamp(liquidShare / 0.35, 0, 1) * 0.2),
-      0,
-      1,
-    );
-    const liquidityScore = clamp(Math.round(weights.liquidity * liquidityPrecision), 0, weights.liquidity);
-
-    const recurringValue = totals.fd + totals.bonds + totals.pms + totals.mf + totals.retirals;
-    const recurringShare = recurringValue / (assets || 1);
-    const incomeCount = [fd.length, bonds.length, mf.length, pms.length, retirals.length].filter(Boolean).reduce((sum, count) => sum + count, 0);
-    const incomePrecision = clamp((recurringShare / 0.4) * 0.6 + clamp(incomeCount / 12, 0, 1) * 0.4, 0, 1);
-    const incomeStabilityScore = clamp(Math.round(weights.incomeStability * incomePrecision), 0, weights.incomeStability);
-
-    const retirementRatio = assets ? retirementAssets / assets : 0;
-    const retirementPrecision = clamp((retirementRatio / 0.35) * 0.7 + clamp(owners.filter((owner) => owner.is_primary).length / Math.max(owners.length || 1, 1), 0, 1) * 0.3, 0, 1);
-    const retirementReadinessScore = clamp(Math.round(weights.retirementReadiness * retirementPrecision), 0, weights.retirementReadiness);
-
-    const debtRatio = liabilities / (assets || 1);
-    const riskExposure = clamp((shares.stocks + shares.mf + shares.property) - 0.55, 0, 1);
-    const riskPrecision = clamp(1 - (debtRatio * 2.2) - concentrationPenalty * 0.6 - riskExposure * 0.5, 0, 1);
-    const riskBalanceScore = clamp(Math.round(weights.riskBalance * riskPrecision), 0, weights.riskBalance);
-
-    const breakdown = [
-      {
-        key: 'Asset Allocation',
-        score: assetAllocationScore,
-        max: weights.assetAllocation,
-        insight: concentrationPenalty > 0.1 ? 'Largest bucket exceeds the recommended ceiling. Rebalance toward a more disciplined mix.' : 'Allocation is close to target across liquid, growth, retirement, and defensive buckets.',
-        positive: concentrationPenalty <= 0.1,
-        color: palette.gold,
-        detail: {
-          largestBucket,
-          diversificationIndex,
-          allocationPrecision,
-          targetMix,
-          shares,
-          notes: [
-            `Largest bucket concentration: ${(largestBucket * 100).toFixed(1)}%`,
-            `Diversification index: ${diversificationIndex.toFixed(3)}`,
-            `Target mix deviation: ${(mixDeviation * 100).toFixed(1)}%`,
-          ],
-          recommendation: concentrationPenalty > 0.1 ? 'Shift capital away from the biggest bucket and into underweighted categories.' : 'Maintain the current balance and review quarterly.'
-        },
-      },
-      {
-        key: 'Liquidity',
-        score: liquidityScore,
-        max: weights.liquidity,
-        insight: liquidShare >= 0.22 ? 'Liquidity is aligned with a disciplined private office reserve posture.' : 'Cash coverage is below the recommended operating range.',
-        positive: liquidShare >= 0.22,
-        color: palette.blue,
-        detail: {
-          liquidShare,
-          liquidVsLiability,
-          emergencyCoverage,
-          notes: [
-            `Liquid assets: ${fmtCurr(liquid, true)}`,
-            `Liquid / liabilities coverage: ${liquidVsLiability.toFixed(2)}x`,
-            `Liquid share of total assets: ${(liquidShare * 100).toFixed(1)}%`,
-          ],
-          recommendation: liquidShare >= 0.22 ? 'Maintain current reserves and reassess after any large capital deployment.' : 'Increase cash and near-cash reserves before expanding risk assets.'
-        },
-      },
-      {
-        key: 'Income Stability',
-        score: incomeStabilityScore,
-        max: weights.incomeStability,
-        insight: 'Recurring income-producing assets support a more dependable family office cash flow profile.',
-        positive: incomeStabilityScore >= 14,
-        color: palette.emerald,
-        detail: {
-          recurringValue,
-          recurringShare,
-          incomeCount,
-          notes: [
-            `Recurring income asset value: ${fmtCurr(recurringValue, true)}`,
-            `Recurring income share: ${(recurringShare * 100).toFixed(1)}%`,
-            `Income-producing holdings count: ${incomeCount}`,
-          ],
-          recommendation: recurringShare < 0.4 ? 'Add more recurring-income instruments or increase systematic contributions.' : 'Keep the current recurring-income structure in place.'
-        },
-      },
-      {
-        key: 'Retirement Readiness',
-        score: retirementReadinessScore,
-        max: weights.retirementReadiness,
-        insight: 'Retirement-oriented assets are building, but the long-term corpus should be reviewed against lifestyle needs.',
-        positive: retirementReadinessScore >= 13,
-        color: palette.silver,
-        detail: {
-          retirementRatio,
-          retirementAssets,
-          notes: [
-            `Retirement-oriented assets: ${fmtCurr(retirementAssets, true)}`,
-            `Retirement share: ${(retirementRatio * 100).toFixed(1)}%`,
-            `Primary family members: ${owners.filter((owner) => owner.is_primary).length || 0}`,
-          ],
-          recommendation: retirementRatio < 0.35 ? 'Channel more assets into retirement-oriented structures and recurring investing.' : 'Review assumptions annually and keep the retirement glidepath intact.'
-        },
-      },
-      {
-        key: 'Risk Balance',
-        score: riskBalanceScore,
-        max: weights.riskBalance,
-        insight: 'Leverage and higher-volatility allocations are still within a manageable band, but should be monitored quarterly.',
-        positive: riskBalanceScore >= 10,
-        color: palette.error,
-        detail: {
-          debtRatio,
-          riskExposure,
-          notes: [
-            `Debt / assets ratio: ${(debtRatio * 100).toFixed(1)}%`,
-            `Higher-risk asset mix: ${(riskExposure * 100).toFixed(1)}%`,
-            `Liquidity coverage: ${emergencyCoverage.toFixed(2)}x`,
-          ],
-          recommendation: debtRatio > 0.25 ? 'Lower leverage and rebalance high-volatility holdings.' : 'Monitor leverage but keep current risk posture under review.'
-        },
-      },
-    ];
-
-    const total = breakdown.reduce((sum, item) => sum + item.score, 0);
-    const status = getStatus(total);
-
-    const strongest = [...breakdown].sort((a, b) => b.score - a.score)[0];
-    const weakest = [...breakdown].sort((a, b) => a.score - b.score)[0];
-    const outlook = total >= 85 ? 'Very strong wealth profile with disciplined structure.' : total >= 70 ? 'Stable profile with a few areas to tighten.' : total >= 50 ? 'Healthy base, but several balance sheet improvements remain.' : 'Core risk controls need immediate attention.';
-
-    const recommendations = [
-      ...(interestProjection?.projectedValue ? [{ title: 'Interest projection synced', detail: `Latest calculator output projects ${fmtCurr(interestProjection.projectedValue, true)} and should be used as a forward-looking planning anchor for allocation, liquidity, and retirement decisions.`, points: 5, priority: 'Medium', impact: 'Projection sync', cta: 'Review forecast', color: palette.blue }] : []),
-      ...(liquidityScore < 14 ? [{ title: 'Build a larger emergency reserve', detail: 'Raise cash and near-cash coverage so the family office can absorb unexpected needs without forcing asset sales.', points: 7, priority: 'High', impact: 'Liquidity uplift', cta: 'Review cash reserve', color: palette.blue }] : []),
-      ...(assetAllocationScore < 18 ? [{ title: 'Reduce concentration in the largest bucket', detail: 'Introduce more balance between liquid, growth, and defensive assets to improve resilience.', points: 6, priority: 'High', impact: 'Diversification uplift', cta: 'Review allocation', color: palette.gold }] : []),
-      ...(retirementReadinessScore < 14 ? [{ title: 'Increase retirement corpus contributions', detail: 'Direct more SIP or recurring capital into retirement-oriented instruments to protect long-term outcomes.', points: 7, priority: 'Medium', impact: 'Retirement uplift', cta: 'Adjust retirement plan', color: palette.emerald }] : []),
-      ...(riskBalanceScore < 10 ? [{ title: 'Rebalance leverage and growth exposure', detail: 'Trim excess risk concentration and reassess liabilities relative to liquid coverage.', points: 5, priority: 'High', impact: 'Risk reduction', cta: 'Review risk posture', color: palette.error }] : []),
-    ];
-
-    const improvements = [
-      { title: 'Increase SIP by ₹10,000', impact: '+5 points', note: 'Strengthens retirement readiness and income stability', color: palette.emerald },
-      { title: 'Build 6-month emergency fund', impact: '+7 points', note: 'Improves liquidity and resilience', color: palette.blue },
-      { title: 'Reduce real-estate concentration', impact: '+4 points', note: 'Improves diversification and risk balance', color: palette.gold },
-    ];
-
-    const trendBase = total;
-    const monthlyTrend = Array.from({ length: 12 }, (_, index) => clamp(Math.round(trendBase - (11 - index) * 0.9 + Math.sin(index * 0.75) * 2.2), 20, 100));
-    const yearlyGrowth = monthlyTrend[11] - monthlyTrend[0];
-    const projectionSignal = interestProjection?.projectedValue
-      ? clamp(Math.round((Number(interestProjection.projectedValue) / Math.max(assets || 1, 1) - 1) * 4), 0, 8)
-      : 0;
-    const projectedFutureScore = clamp(Math.round(total + Math.max(5, weights.liquidity - liquidityScore + Math.max(0, 12 - riskBalanceScore) * 0.5) + projectionSignal), 0, 100);
-
+  // Pull fresh dataset from DB
+  const rawDataset = useMemo(() => {
     return {
-      total,
-      status,
-      breakdown,
-      strongest,
-      weakest,
-      outlook,
-      recommendations,
-      improvements,
-      monthlyTrend,
-      yearlyGrowth,
-      projectedFutureScore,
-      interestProjection,
-      assets,
-      liabilities,
-      liquid,
-      retirementAssets,
-      recurringValue,
+      savings: DB.get('savings') || [],
+      fd: DB.get('fd') || [],
+      stocks: DB.get('stocks') || [],
+      mf: DB.get('mf') || [],
+      retirals: DB.get('retirals') || [],
+      bonds: DB.get('bonds') || [],
+      property: DB.get('property') || [],
+      loans: DB.get('loans') || [],
+      commodities: DB.get('commodities') || [],
+      pms: DB.get('pms') || [],
+      insurance: DB.get('insurance') || [],
+      incomeSources: DB.getObj('income_sources', []) || DB.get('income_sources') || [],
+      expenseCategories: DB.getObj('expense_categories', []) || DB.get('expense_categories') || [],
+      retirementAssumptions: DB.getObj('retirement_assumptions', null) || (DB.get('retirement_assumptions')?.length ? DB.get('retirement_assumptions')[0] : {}) || {},
+      lifeEvents: DB.getObj('life_events', []) || DB.get('life_events') || [],
+      snapshots: DB.get('snapshots') || [],
+      owners: owners.length ? owners : (DB.get('owners') || [])
     };
   }, [owners, refreshTick]);
 
+  // Compute Base Live FinScore
+  const finScoreResult = useMemo(() => {
+    return calculateComprehensiveFinScore(rawDataset);
+  }, [rawDataset]);
+
+  // Compute Simulated FinScore
+  const simulatedResult = useMemo(() => {
+    return simulateFinScoreScenario(rawDataset, simParams);
+  }, [rawDataset, simParams]);
+
+  const scoreDelta = simulatedResult.totalScore - finScoreResult.totalScore;
+
+  // Smooth ease-out counter animation
   useEffect(() => {
     let frame = 0;
-    const total = scoreData.total;
+    const target = finScoreResult.totalScore;
+    const duration = 28;
     const animate = () => {
       frame += 1;
-      const progress = Math.min(1, frame / 24);
+      const progress = Math.min(1, frame / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setAnimatedScore(Math.round(total * eased));
+      setAnimatedScore(Math.round(target * eased));
       if (progress < 1) requestAnimationFrame(animate);
     };
     setAnimatedScore(0);
     requestAnimationFrame(animate);
-  }, [scoreData.total]);
+  }, [finScoreResult.totalScore]);
 
-  const circumference = 2 * Math.PI * 82;
-  const dashOffset = circumference * (1 - animatedScore / 100);
-  const status = getStatus(scoreData.total);
-  const fullTrendPath = trendPath(scoreData.monthlyTrend);
+  // Listen for global data updates
+  useEffect(() => {
+    const handleUpdate = () => setRefreshTick(t => t + 1);
+    window.addEventListener('mycfo:assets-updated', handleUpdate);
+    window.addEventListener('mycfo:owners-updated', handleUpdate);
+    window.addEventListener('mycfo:insurance-updated', handleUpdate);
+    window.addEventListener('mycfo:retirement-updated', handleUpdate);
+    window.addEventListener('mycfo:retirement-assumptions-updated', handleUpdate);
+    window.addEventListener('mycfo:commodities-updated', handleUpdate);
+    window.addEventListener('mycfo:snapshots-updated', handleUpdate);
+    return () => {
+      window.removeEventListener('mycfo:assets-updated', handleUpdate);
+      window.removeEventListener('mycfo:owners-updated', handleUpdate);
+      window.removeEventListener('mycfo:insurance-updated', handleUpdate);
+      window.removeEventListener('mycfo:retirement-updated', handleUpdate);
+      window.removeEventListener('mycfo:retirement-assumptions-updated', handleUpdate);
+      window.removeEventListener('mycfo:commodities-updated', handleUpdate);
+      window.removeEventListener('mycfo:snapshots-updated', handleUpdate);
+    };
+  }, []);
+
+  const tier = finScoreResult.tier;
+  const aggregates = finScoreResult.aggregates;
+  const radarGeometry = useMemo(() => {
+    return generateRadarVertices(finScoreResult.pillars, 95, 140, 140);
+  }, [finScoreResult.pillars]);
+
+  // Arc Gauge Geometry
+  const gaugeRadius = 78;
+  const gaugeCircumference = Math.PI * gaugeRadius; // Semi-circle gauge
+  const gaugeOffset = gaugeCircumference * (1 - animatedScore / 100);
+
   return (
-    <>
-      <div className="w-full px-4 md:px-8 py-6 flex flex-col gap-8">
-        
-        {/* Hero Header Section */}
-        <section className="bg-[#002d1f] text-white rounded-xl p-6 md:p-8 shadow-md flex flex-col lg:flex-row justify-between items-center gap-6">
-          <div className="flex-1">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/20 text-[#b3efd4] bg-white/5 text-[9px] font-black uppercase tracking-widest mb-4">
-              Financial Health Score
-            </span>
-            <h2 className="text-3xl font-extrabold tracking-tight text-white mb-3">
-              Wealth intelligence for disciplined private capital.
-            </h2>
-            <p className="text-white/70 text-sm leading-relaxed mb-6 max-w-3xl">
-              A premium family office score built from allocation quality, liquidity depth, retirement preparedness, income stability, diversification, and leverage discipline.
+    <div className="w-full min-h-screen bg-[#f7faf6] text-[#181c1a] px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-8">
+      
+      {/* ─── 1. HERO COCKPIT HEADER ─── */}
+      <section 
+        className="relative overflow-hidden rounded-2xl p-6 sm:p-8 lg:p-10 shadow-xl border border-[#004532]/20"
+        style={{
+          background: 'linear-gradient(135deg, #002d1f 0%, #004532 55%, #032b1f 100%)',
+          color: '#ffffff'
+        }}
+      >
+        {/* Decorative background glow rings */}
+        <div className="absolute top-0 right-1/4 w-96 h-96 rounded-full bg-[#10b981]/10 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-20 right-0 w-80 h-80 rounded-full bg-[#725c00]/15 blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-8">
+          
+          {/* Left Column: Intelligence Title & KPI Summary */}
+          <div className="flex-1 flex flex-col items-start text-left">
+            <div className="flex items-center gap-2 flex-wrap mb-3">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[#b3efd4] text-[10px] font-black uppercase tracking-widest">
+                <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
+                FinHealth Network & CFPB Standard Engine
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#e9c349]/20 border border-[#e9c349]/40 text-[#fef08a] text-[10px] font-bold">
+                {tier.percentile} Private Portfolios
+              </span>
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight mb-2">
+              Financial Health Intelligence <span className="text-[#a7f3d0]">(FinScore)</span>
+            </h1>
+
+            <p className="text-white/80 text-sm sm:text-base leading-relaxed max-w-2xl mb-6 font-normal">
+              A standardized 100-point private wealth fitness index evaluating liquidity runway, debt solvency, Herfindahl portfolio diversification, 4% SWR freedom multiples, and family risk shielding.
             </p>
-            <div className="flex flex-wrap gap-2">
-              <span className="px-2.5 py-1 bg-white/10 text-white rounded text-[10px] font-bold uppercase tracking-wider">Status: {status.label}</span>
-              <span className="px-2.5 py-1 bg-[#1b6b51]/30 text-[#b3efd4] rounded text-[10px] font-bold uppercase tracking-wider">Yearly progress: {scoreData.yearlyGrowth > 0 ? '+' : ''}{scoreData.yearlyGrowth} pts</span>
-              <span className="px-2.5 py-1 bg-[#ffe080]/30 text-[#fff0c2] rounded text-[10px] font-bold uppercase tracking-wider">Projected: {scoreData.projectedFutureScore}/100</span>
+
+            {/* Quick KPI Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-3xl mb-6">
+              <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 flex flex-col">
+                <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">Net Worth</span>
+                <span className="text-base sm:text-lg font-black text-white">{fmtCurr(aggregates.netWorth, true)}</span>
+              </div>
+              <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 flex flex-col">
+                <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">Living Runway</span>
+                <span className="text-base sm:text-lg font-black text-[#a7f3d0]">{aggregates.runwayMonths.toFixed(1)} Months</span>
+              </div>
+              <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 flex flex-col">
+                <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">Freedom Multiple</span>
+                <span className="text-base sm:text-lg font-black text-[#fef08a]">{aggregates.freedomMultiple.toFixed(1)}x Spend</span>
+              </div>
+              <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 flex flex-col">
+                <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">Solvency / Debt</span>
+                <span className="text-base sm:text-lg font-black text-white">
+                  {aggregates.totalLiabilities === 0 ? '0.0% (Pristine)' : `${(aggregates.debtToAsset * 100).toFixed(1)}% DTA`}
+                </span>
+              </div>
+            </div>
+
+            {/* Quick Action Navigation Buttons */}
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'overview'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                📊 5-Pillar Score
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('retirement')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'retirement'
+                    ? 'bg-[#10b981] text-[#002d1f] shadow-lg shadow-[#10b981]/30 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                ⏳ Retirement & FIRE Freedom
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('simulator')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'simulator'
+                    ? 'bg-[#10b981] text-[#002d1f] shadow-lg shadow-[#10b981]/30 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                🎯 "What-If" Simulator {scoreDelta > 0 && <span className="ml-1 px-1.5 py-0.5 rounded bg-white/30 text-[10px]">+{scoreDelta}</span>}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('radar')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'radar'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                🕸️ Spider Radar Web
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('playbook')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'playbook'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                ⚡ AI Action Playbook ({finScoreResult.recommendations.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPrintModal(true)}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-white/10 text-white/90 hover:bg-white/20 transition-all cursor-pointer ml-auto"
+                title="Print Executive Briefing"
+              >
+                🖨️ Export / Print
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center min-w-[200px]">
-            <div className="relative w-44 h-44 flex items-center justify-center">
-              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                <circle cx="50" cy="50" r="42" stroke="rgba(255,255,255,0.08)" strokeWidth="8" fill="transparent" />
-                <circle cx="50" cy="50" r="42" stroke={status.color} strokeWidth="8.5" fill="transparent"
-                  strokeDasharray={2 * Math.PI * 42}
-                  strokeDashoffset={(2 * Math.PI * 42) * (1 - animatedScore / 100)}
+          {/* Right Column: Speedometer / Radial Gauge with Glowing Ring */}
+          <div className="flex flex-col items-center justify-center p-6 bg-black/20 backdrop-blur-md rounded-2xl border border-white/10 min-w-[280px]">
+            <div className="relative w-56 h-56 flex items-center justify-center">
+              <svg className="w-full h-full transform -rotate-90" viewBox="0 0 200 200">
+                {/* Background Ring */}
+                <circle
+                  cx="100"
+                  cy="100"
+                  r={gaugeRadius}
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeWidth="14"
+                  fill="transparent"
+                />
+                {/* Segment Markers */}
+                <circle
+                  cx="100"
+                  cy="100"
+                  r={gaugeRadius}
+                  stroke="rgba(255,255,255,0.15)"
+                  strokeWidth="14"
+                  strokeDasharray="2 12"
+                  fill="transparent"
+                />
+                {/* Dynamic Glowing Progress Arc */}
+                <circle
+                  cx="100"
+                  cy="100"
+                  r={gaugeRadius}
+                  stroke={tier.color}
+                  strokeWidth="14"
+                  fill="transparent"
+                  strokeDasharray={2 * Math.PI * gaugeRadius}
+                  strokeDashoffset={(2 * Math.PI * gaugeRadius) * (1 - animatedScore / 100)}
                   strokeLinecap="round"
-                  style={{ transition: 'stroke-dashoffset 900ms ease' }}
+                  style={{
+                    transition: 'stroke-dashoffset 900ms cubic-bezier(0.16, 1, 0.3, 1), stroke 500ms ease',
+                    filter: `drop-shadow(0 0 12px ${tier.color}80)`
+                  }}
                 />
               </svg>
+
+              {/* Center Numerical Readout */}
               <div className="absolute flex flex-col items-center justify-center text-center">
-                <span className="text-white/60 text-[9px] uppercase tracking-widest font-black">Score</span>
-                <span className="text-3xl font-black text-white">{animatedScore}</span>
-                <span className="text-white/50 text-[10px]">/ 100</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Score Breakdown Section */}
-        <section className="flex flex-col gap-4">
-          <div className="flex justify-between items-end gap-4 flex-wrap">
-            <div>
-              <h3 className="text-xl font-bold text-[#002d1f] tracking-tight">Score Breakdown</h3>
-              <p className="text-xs text-[#404944] mt-1">A modular view of the six core health layers.</p>
-            </div>
-            <span className="px-2.5 py-1 bg-[#f1f4f0] text-[#002d1f] rounded text-[10px] font-bold">Auto-calculated from private wealth data</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {scoreData.breakdown.map((item) => (
-              <MetricCard
-                key={item.key}
-                title={item.key}
-                value={item.score}
-                maxValue={item.max}
-                insight={item.insight}
-                trend={buildMiniTrend(item.score)}
-                color={item.color}
-                positive={item.positive}
-                onClick={() => setSelectedMetric(item)}
-              />
-            ))}
-          </div>
-        </section>
-
-        {/* Insight Panels */}
-        <section className="grid grid-cols-1 lg:grid-cols-[1.2fr_1.8fr] gap-6">
-          
-          {/* Fitness Summary */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
-            <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Financial Fitness Summary</h3>
-            <div className="flex flex-col gap-3">
-              <SummaryRow label="Strongest area" value={scoreData.strongest.key} accent={palette.emerald} />
-              <SummaryRow label="Weakest area" value={scoreData.weakest.key} accent={palette.error} />
-              <SummaryRow label="Overall outlook" value={scoreData.outlook} accent={palette.silver} />
-              <SummaryRow label="Projected future score" value={`${scoreData.projectedFutureScore}/100`} accent={palette.gold} />
-            </div>
-          </div>
-
-          {/* Recommendations */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
-            <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Insights & Recommendations</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {scoreData.recommendations.length ? scoreData.recommendations.map((recommendation) => (
-                <RecommendationCard key={recommendation.title} {...recommendation} />
-              )) : (
-                <div className="col-span-2 text-xs text-[#404944] italic">No critical actions required. Maintain current discipline and revisit allocation quarterly.</div>
-              )}
-            </div>
-          </div>
-
-        </section>
-
-        {/* Trend Panel */}
-        <section className="grid grid-cols-1 lg:grid-cols-[1.8fr_1.2fr] gap-6">
-          
-          {/* Chart Card */}
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
-            <div className="flex justify-between items-start mb-2 gap-4 flex-wrap">
-              <div>
-                <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider">Score Trend</h3>
-                <p className="text-xs text-[#404944] mt-1">Monthly score progression and disciplined improvement over time.</p>
-              </div>
-              <div className="flex gap-2">
-                <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-[#ecefeb] text-[#404944] uppercase tracking-wider">12M trend</span>
-                <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-[#ffe080]/20 text-[#725c00] uppercase tracking-wider">Yearly +{scoreData.yearlyGrowth}</span>
-              </div>
-            </div>
-
-            <div className="relative h-56 w-full bg-gradient-to-t from-[#1b6b51]/5 to-transparent rounded-lg border-b border-l border-[#bec9c2] flex items-end">
-              <svg className="absolute inset-0 w-full h-full" viewBox="0 0 640 240" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#1b6b51" stopOpacity="0.25" />
-                    <stop offset="100%" stopColor="#1b6b51" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path d={`${fullTrendPath} L 640 228 L 0 228 Z`} fill="url(#trend-fill)" />
-                <path d={fullTrendPath} fill="none" stroke="#1b6b51" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </div>
-          </div>
-
-          {/* Improve score / coverage */}
-          <div className="flex flex-col gap-6">
-            
-            <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
-              <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Improve Your Score</h3>
-              <div className="flex flex-col gap-3">
-                {scoreData.improvements.map((card) => (
-                  <div key={card.title} className="p-4 rounded-xl border border-[#e1e3e0] bg-[#f8faf6] flex justify-between items-start gap-4">
-                    <div>
-                      <div className="text-xs font-bold text-[#191c1a]">{card.title}</div>
-                      <div className="text-[10px] text-[#404944] mt-0.5">{card.note}</div>
-                    </div>
-                    <span className="text-xs font-bold text-[#002d1f] whitespace-nowrap">{card.impact}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {!compact && (
-              <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow flex flex-col gap-4">
-                <h3 className="text-sm font-bold text-[#002d1f] uppercase tracking-wider mb-2">Coverage Snapshot</h3>
-                <div className="flex flex-col gap-3">
-                  {[
-                    { label: 'Assets monitored', value: fmtCurr(scoreData.assets, true) },
-                    { label: 'Liabilities monitored', value: fmtCurr(scoreData.liabilities, true) },
-                    { label: 'Liquid reserves', value: fmtCurr(scoreData.liquid, true) },
-                    { label: 'Retirement assets', value: fmtCurr(scoreData.retirementAssets, true) },
-                  ].map((item) => (
-                    <div key={item.label} className="flex justify-between items-center pb-2 border-b border-[#e1e3e0]/50 last:border-none text-xs">
-                      <span className="text-[#404944]">{item.label}</span>
-                      <span className="font-bold text-[#191c1a]">{item.value}</span>
-                    </div>
-                  ))}
+                <span className="text-white/60 text-[10px] uppercase font-black tracking-widest mb-0.5">
+                  Composite Score
+                </span>
+                <div className="flex items-baseline justify-center gap-1">
+                  <span className="text-5xl font-black text-white tracking-tight leading-none">
+                    {animatedScore}
+                  </span>
+                  <span className="text-white/40 text-sm font-bold">/ 100</span>
+                </div>
+                <div 
+                  className="mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider"
+                  style={{ backgroundColor: `${tier.color}25`, color: '#ffffff', border: `1px solid ${tier.color}60` }}
+                >
+                  {tier.label}
                 </div>
               </div>
-            )}
+            </div>
 
+            {/* Gauge Bottom Stats */}
+            <div className="flex items-center justify-between w-full mt-3 pt-3 border-t border-white/10 text-xs">
+              <span className="text-white/70 text-[11px]">12M Progress</span>
+              <span className="font-bold text-[#a7f3d0]">
+                {finScoreResult.yearlyGrowth >= 0 ? `+${finScoreResult.yearlyGrowth}` : finScoreResult.yearlyGrowth} pts
+              </span>
+            </div>
+            <div className="flex items-center justify-between w-full mt-1 text-xs">
+              <span className="text-white/70 text-[11px]">3-Yr Predictive Target</span>
+              <span className="font-bold text-[#fef08a]">{finScoreResult.projected3YrScore} / 100</span>
+            </div>
           </div>
 
-        </section>
+        </div>
+      </section>
 
-      </div>
+      {/* ─── 2. MAIN CONTENT TABS ─── */}
 
-      {/* Drill-down modal */}
-      {selectedMetric && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs" onClick={() => setSelectedMetric(null)}>
-          <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 max-w-2xl w-full premium-shadow flex flex-col gap-6" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-between items-start border-b border-[#e1e3e0]/50 pb-4">
-              <div>
-                <h3 className="text-xl font-bold text-[#002d1f]">{selectedMetric.key}</h3>
-                <p className="text-xs text-[#404944] mt-1">Detailed explanation of how this score is calculated.</p>
+      {/* ── TAB 1: 5-PILLAR OVERVIEW & DEEP-DIVE CARDS ── */}
+      {activeTab === 'overview' && (
+        <div className="flex flex-col gap-8">
+          
+          {/* Section Header */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3 border-b border-[#bec9c2]/40 pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xl font-black text-[#004532]">The 5 Financial Fitness Pillars</span>
+                <span className="px-2 py-0.5 rounded bg-[#004532]/10 text-[#004532] text-[10px] font-black uppercase">
+                  20 Pts Each = 100 Pts
+                </span>
               </div>
-              <button className="px-3 py-1 bg-white border border-[#bec9c2] hover:bg-[#f1f4f0] text-[#002d1f] font-bold text-xs rounded transition-all cursor-pointer" onClick={() => setSelectedMetric(null)}>
-                Close
+              <p className="text-xs text-[#5F6B7A] mt-1">
+                Click any pillar to inspect mathematical formulas, database inputs, and optimization levers.
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-[#5F6B7A] bg-[#f1f4f0] px-3 py-1.5 rounded-lg border border-[#bec9c2]/30">
+              ⚡ Automatically synced with your private wealth tables
+            </span>
+          </div>
+
+          {/* 5 Pillar Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
+            {finScoreResult.pillars.map((pillar) => {
+              const pct = pillar.pct;
+              const isPristine = pillar.score >= 18;
+              const isHealthy = pillar.score >= 14;
+
+              return (
+                <article
+                  key={pillar.id}
+                  onClick={() => setSelectedPillar(pillar)}
+                  className="bg-white rounded-2xl p-5 border border-[#bec9c2]/50 shadow-sm hover:shadow-xl hover:border-[#004532]/40 transition-all duration-300 flex flex-col justify-between cursor-pointer group hover:-translate-y-1"
+                >
+                  <div>
+                    {/* Header: Icon & Points */}
+                    <div className="flex justify-between items-start gap-2 mb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl p-2 rounded-xl bg-[#f1f4f0] group-hover:scale-110 transition-transform">
+                          {pillar.icon}
+                        </span>
+                        <div>
+                          <h3 className="text-sm font-bold text-[#181c1a] group-hover:text-[#004532] transition-colors leading-tight">
+                            {pillar.name}
+                          </h3>
+                          <span className="text-[10px] font-bold text-[#5F6B7A] uppercase tracking-wider">
+                            {pillar.status}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-lg font-black text-[#181c1a]">
+                          {pillar.score} <span className="text-xs text-[#5F6B7A] font-normal">/ {pillar.max}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="w-full h-2 rounded-full bg-[#e1e3e0] overflow-hidden mb-3">
+                      <div
+                        className="h-full rounded-full transition-all duration-700"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: pillar.color
+                        }}
+                      />
+                    </div>
+
+                    {/* Primary KPI Badge */}
+                    <div className="bg-[#f8faf6] rounded-xl p-2.5 border border-[#bec9c2]/30 mb-3 flex flex-col">
+                      <span className="text-[9px] font-bold text-[#5F6B7A] uppercase tracking-wider">
+                        {pillar.kpiLabel}
+                      </span>
+                      <span className="text-sm font-black text-[#004532] mt-0.5">
+                        {pillar.primaryKpi}
+                      </span>
+                    </div>
+
+                    {/* Sparkline & Insight Preview */}
+                    <p className="text-xs text-[#3f4944] leading-relaxed line-clamp-3 mb-2 font-normal">
+                      {pillar.insight}
+                    </p>
+                  </div>
+
+                  {/* Card Footer CTA */}
+                  <div className="pt-3 border-t border-[#e1e3e0]/60 flex items-center justify-between text-[11px] text-[#004532] font-bold group-hover:translate-x-0.5 transition-transform">
+                    <span>Audit Formula</span>
+                    <span>→</span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* ─── BOTTOM ROW: 12-MONTH HISTORICAL TRAJECTORY & EXECUTIVE SNAPSHOT ─── */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            {/* Historical Score Progression Chart & Retirement Trajectory */}
+            <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-[#bec9c2]/50 shadow-sm flex flex-col justify-between">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+                <div>
+                  <h3 className="text-base font-bold text-[#004532]">
+                    {overviewChartTab === 'retirement' ? 'Retirement & FIRE Freedom Trajectory' : '12-Month Financial Health Trajectory'}
+                  </h3>
+                  <p className="text-xs text-[#5F6B7A] mt-0.5">
+                    {overviewChartTab === 'retirement' 
+                      ? 'Actuarial multi-bucket compounding & safe withdrawal journey to Age 95.'
+                      : 'Historical balance sheet resilience and compound progress over time.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="bg-[#f1f4f0] p-1 rounded-xl flex items-center border border-[#bec9c2]/40 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setOverviewChartTab('retirement')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        overviewChartTab === 'retirement' ? 'bg-[#004532] text-white shadow-xs' : 'text-[#5F6B7A] hover:text-[#181c1a]'
+                      }`}
+                    >
+                      ⏳ Retirement Trajectory
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOverviewChartTab('finscore')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        overviewChartTab === 'finscore' ? 'bg-[#004532] text-white shadow-xs' : 'text-[#5F6B7A] hover:text-[#181c1a]'
+                      }`}
+                    >
+                      📈 12M Score Wave
+                    </button>
+                  </div>
+                  {overviewChartTab === 'retirement' && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('retirement')}
+                      className="text-xs font-bold text-[#004532] hover:underline cursor-pointer hidden sm:inline"
+                    >
+                      Cockpit View →
+                    </button>
+                  )}
+                  {overviewChartTab === 'finscore' && (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#10b981]/15 text-[#065f46] text-xs font-bold">
+                      12M Gain: {finScoreResult.yearlyGrowth >= 0 ? `+${finScoreResult.yearlyGrowth}` : finScoreResult.yearlyGrowth} pts
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {overviewChartTab === 'retirement' ? (
+                <RetirementFreedomGraph
+                  rawDataset={rawDataset}
+                  aggregates={aggregates}
+                  variant="overview"
+                  onNavigateToTab={setActiveTab}
+                  onNavigateToSection={onNavigateToSection}
+                  showToast={showToast}
+                />
+              ) : (
+                <ScoreWaveChart
+                  monthlyTimeline={finScoreResult.monthlyTimeline}
+                  monthlyTrend={finScoreResult.monthlyTrend}
+                  totalScore={finScoreResult.totalScore}
+                  yearlyGrowth={finScoreResult.yearlyGrowth}
+                  tier={tier}
+                  aggregates={aggregates}
+                  currencySymbol={currencySymbol}
+                />
+              )}
+            </div>
+
+            {/* Balance Sheet Coverage Summary Card */}
+            <div className="bg-white rounded-2xl p-6 border border-[#bec9c2]/50 shadow-sm flex flex-col justify-between">
+              <div>
+                <h3 className="text-base font-bold text-[#004532] mb-1">Balance Sheet Coverage</h3>
+                <p className="text-xs text-[#5F6B7A] mb-4">Capital foundation monitored by FinScore.</p>
+
+                <div className="flex flex-col gap-3">
+                  <div className="flex justify-between items-center pb-2 border-b border-[#e1e3e0] text-xs">
+                    <span className="text-[#5F6B7A]">Gross Family Assets</span>
+                    <span className="font-bold text-[#181c1a]">{fmtCurr(aggregates.grossAssets, true)}</span>
+                  </div>
+                  <div className="flex justify-between items-center pb-2 border-b border-[#e1e3e0] text-xs">
+                    <span className="text-[#5F6B7A]">Total Liabilities (Debt)</span>
+                    <span className="font-bold text-[#181c1a]">
+                      {aggregates.totalLiabilities === 0 ? `${currencySymbol}0 (Debt Free)` : fmtCurr(aggregates.totalLiabilities, true)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center pb-2 border-b border-[#e1e3e0] text-xs">
+                    <span className="text-[#5F6B7A]">Liquid Operating Reserves</span>
+                    <span className="font-bold text-[#181c1a]">{fmtCurr(aggregates.liquidAssets, true)}</span>
+                  </div>
+                  <div className="flex justify-between items-center pb-2 border-b border-[#e1e3e0] text-xs">
+                    <span className="text-[#5F6B7A]">Annual Living Burn</span>
+                    <span className="font-bold text-[#181c1a]">{fmtCurr(aggregates.annualExpenses, true)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs pt-1">
+                    <span className="text-[#004532] font-bold">4% SWR Safe Income</span>
+                    <span className="font-black text-[#004532]">{fmtCurr(aggregates.investableAssets * 0.04, true)} / yr</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('simulator')}
+                className="mt-4 w-full py-2.5 rounded-xl bg-[#004532] text-white font-bold text-xs hover:bg-[#003426] transition-all cursor-pointer text-center"
+              >
+                Run "What-If" Optimizer →
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-[180px_1fr] gap-6 items-center">
-              <div className="flex justify-center">
-                <div className="w-36 h-36 rounded-full flex flex-col items-center justify-center text-center border-4" style={{ borderColor: selectedMetric.color }}>
-                  <span className="text-2xl font-black text-[#191c1a]">{selectedMetric.score} / {selectedMetric.max}</span>
-                  <span className="text-[9px] uppercase tracking-wider font-bold text-[#404944] mt-1">Section Score</span>
+          </div>
+
+        </div>
+      )}
+
+      {/* ── TAB: DEDICATED RETIREMENT & FIRE FREEDOM ── */}
+      {activeTab === 'retirement' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-[#bec9c2]/50 shadow-sm flex flex-col gap-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#bec9c2]/40 pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-2xl p-2 rounded-xl bg-[#f1f4f0]">⏳</span>
+                <div>
+                  <h2 className="text-2xl font-black text-[#004532] tracking-tight">
+                    Retirement & FIRE Freedom Cockpit
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#5F6B7A] mt-0.5">
+                    Actuarial multi-bucket compounding, 4% SWR passive cash flows, and Growing Annuity required corpus benchmarks to Age 95.
+                  </p>
                 </div>
-              </div>
-              <div className="flex flex-col gap-3">
-                <div className="flex gap-2">
-                  <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase text-white" style={{ backgroundColor: selectedMetric.color }}>Score Driver</span>
-                  <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${selectedMetric.positive ? 'bg-growth-indicator/20 text-[#1b6b51]' : 'bg-loss-indicator/20 text-[#ba1a1a]'}`}>
-                    {selectedMetric.positive ? 'Positive' : 'Needs work'}
-                  </span>
-                </div>
-                <p className="text-[#404944] text-xs leading-relaxed">{selectedMetric.insight}</p>
-                <p className="text-xs text-[#191c1a] leading-relaxed"><strong className="text-[#002d1f]">Action:</strong> {selectedMetric.detail?.recommendation}</p>
               </div>
             </div>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1.5 rounded-xl bg-[#ecfdf5] border border-[#10b981]/40 text-[#065f46] text-xs font-black">
+                Pillar 4: {finScoreResult.pillars.find(p => p.id === 'retirement')?.score || 20} / 20 Pts
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className="px-3 py-1.5 rounded-xl bg-[#f1f4f0] hover:bg-[#e1e3e0] text-[#181c1a] text-xs font-bold cursor-pointer transition-colors"
+              >
+                ← Back to 5 Pillars
+              </button>
+            </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {(selectedMetric.detail?.notes || []).map((note) => (
-                <div key={note} className="p-3 rounded-xl bg-[#f8faf6] border border-[#e1e3e0] text-xs text-[#404944] leading-relaxed">
-                  {note}
+          <RetirementFreedomGraph
+            rawDataset={rawDataset}
+            aggregates={aggregates}
+            variant="cockpit"
+            onNavigateToTab={setActiveTab}
+            onNavigateToSection={onNavigateToSection}
+            showToast={showToast}
+          />
+        </div>
+      )}
+
+      {/* ── TAB 2: INTERACTIVE SPIDER / RADAR CHART ── */}
+      {activeTab === 'radar' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-[#bec9c2]/50 shadow-sm flex flex-col gap-8">
+          
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#bec9c2]/40 pb-4">
+            <div>
+              <h2 className="text-2xl font-black text-[#004532] tracking-tight">
+                Spider Radar Diagnostic Web
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5F6B7A] mt-1">
+                Visualizing multi-dimensional balance across all 5 financial health vectors compared to Top 10% Family Office benchmarks.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#181c1a]">
+                <span className="w-3 h-3 rounded-full bg-[#10b981]" /> Your Profile
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#5F6B7A]">
+                <span className="w-3 h-3 rounded-full bg-[#3b82f6]" /> Top 10% Peer Benchmark
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#a8a29e]">
+                <span className="w-3 h-3 rounded-full bg-[#d6d3d1]" /> Ideal Target (100%)
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            
+            {/* SVG Radar Polygon Visual */}
+            <div className="lg:col-span-7 flex items-center justify-center p-4">
+              <svg className="w-full max-w-[380px] h-[340px]" viewBox="0 0 280 280">
+                {/* Concentric Grid Rings */}
+                {[0.25, 0.5, 0.75, 1.0].map((level) => {
+                  const ringRadius = 95 * level;
+                  const ringGeo = generateRadarVertices(finScoreResult.pillars, ringRadius, 140, 140);
+                  return (
+                    <polygon
+                      key={level}
+                      points={ringGeo.targetPolygon}
+                      fill={level === 1.0 ? 'rgba(0,69,50,0.02)' : 'none'}
+                      stroke="rgba(190, 201, 194, 0.5)"
+                      strokeWidth="1"
+                      strokeDasharray={level < 1.0 ? '2 3' : undefined}
+                    />
+                  );
+                })}
+
+                {/* Axis Radial Lines */}
+                {radarGeometry.axisLines.map((axis, i) => (
+                  <line
+                    key={i}
+                    x1={axis.x1}
+                    y1={axis.y1}
+                    x2={axis.x2}
+                    y2={axis.y2}
+                    stroke="rgba(190, 201, 194, 0.6)"
+                    strokeWidth="1.2"
+                  />
+                ))}
+
+                {/* Benchmark Top 10% Polygon */}
+                <polygon
+                  points={radarGeometry.benchmarkPolygon}
+                  fill="rgba(59, 130, 246, 0.12)"
+                  stroke="#3b82f6"
+                  strokeWidth="1.8"
+                  strokeDasharray="4 3"
+                />
+
+                {/* User Live Polygon */}
+                <polygon
+                  points={radarGeometry.userPolygon}
+                  fill="rgba(16, 185, 129, 0.28)"
+                  stroke="#004532"
+                  strokeWidth="3"
+                  strokeLinejoin="round"
+                />
+
+                {/* Dimension Text Labels */}
+                {radarGeometry.axisLabels.map((lbl, i) => (
+                  <g key={i}>
+                    <text
+                      x={lbl.x}
+                      y={lbl.y - 4}
+                      textAnchor={lbl.align}
+                      fontSize="10"
+                      fontWeight="800"
+                      fill="#004532"
+                    >
+                      {lbl.label}
+                    </text>
+                    <text
+                      x={lbl.x}
+                      y={lbl.y + 8}
+                      textAnchor={lbl.align}
+                      fontSize="9"
+                      fontWeight="600"
+                      fill="#5F6B7A"
+                    >
+                      {lbl.score}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            </div>
+
+            {/* Radar Dimension Explanations */}
+            <div className="lg:col-span-5 flex flex-col gap-3">
+              <h3 className="text-sm font-black text-[#004532] uppercase tracking-wider mb-1">
+                Dimension Balance Matrix
+              </h3>
+              {finScoreResult.pillars.map((pillar) => (
+                <div
+                  key={pillar.id}
+                  onClick={() => setSelectedPillar(pillar)}
+                  className="p-3.5 rounded-xl border border-[#bec9c2]/40 bg-[#f8faf6] hover:bg-[#f1f4f0] transition-colors cursor-pointer flex justify-between items-center"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xl">{pillar.icon}</span>
+                    <div>
+                      <div className="text-xs font-bold text-[#181c1a]">{pillar.name}</div>
+                      <div className="text-[10px] text-[#5F6B7A]">{pillar.kpiLabel}: {pillar.primaryKpi}</div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs font-black text-[#004532]">{pillar.score} / 20</div>
+                    <span className="text-[9px] font-bold text-[#10b981]">{pillar.status}</span>
+                  </div>
                 </div>
               ))}
             </div>
 
-            {selectedMetric.key === 'Asset Allocation' && (
-              <div className="flex flex-col gap-3 pt-4 border-t border-[#e1e3e0]/50">
-                <div className="text-[10px] uppercase font-bold text-[#404944] tracking-wider">Target mix</div>
-                {Object.entries(selectedMetric.detail.targetMix).map(([label, target]) => (
-                  <div key={label} className="flex flex-col gap-1.5">
-                    <div className="flex justify-between text-xs font-semibold text-[#191c1a]">
-                      <span>{label}</span>
-                      <span className="text-[#404944]">{Math.round(target * 100)}%</span>
+          </div>
+
+        </div>
+      )}
+
+      {/* ── TAB 3: "WHAT-IF" SCENARIO SIMULATOR (GROUNDBREAKING INNOVATION) ── */}
+      {activeTab === 'simulator' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-[#bec9c2]/50 shadow-sm flex flex-col gap-8">
+          
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#bec9c2]/40 pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#10b981]/15 text-[#065f46] text-[10px] font-black uppercase">
+                  Interactive Optimization Engine
+                </span>
+                <span className="text-xs font-bold text-[#5F6B7A]">Real-Time Sensitivity Model</span>
+              </div>
+              <h2 className="text-2xl font-black text-[#004532] tracking-tight mt-1">
+                "What-If" Financial Health Simulator
+              </h2>
+              <p className="text-xs text-[#5F6B7A] mt-1">
+                Test how proactive family office decisions (increasing SIPs, cash reserve injections, or debt pre-payments) directly improve your FinScore.
+              </p>
+            </div>
+
+            {/* Score Comparison Display */}
+            <div className="flex items-center gap-4 bg-[#002d1f] text-white p-4 rounded-xl border border-[#004532]">
+              <div className="text-left">
+                <div className="text-[10px] uppercase font-bold text-white/60">Current</div>
+                <div className="text-2xl font-black text-white/80">{finScoreResult.totalScore}</div>
+              </div>
+              <span className="text-2xl font-thin text-white/40">→</span>
+              <div className="text-left">
+                <div className="text-[10px] uppercase font-bold text-[#a7f3d0]">Simulated</div>
+                <div className="text-3xl font-black text-[#10b981] flex items-baseline gap-1">
+                  {simulatedResult.totalScore}
+                  {scoreDelta > 0 && (
+                    <span className="text-xs font-black text-[#fef08a] bg-white/20 px-1.5 py-0.5 rounded">
+                      +{scoreDelta} pts
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Simulator Controls & Live Output Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            
+            {/* Left Column: Interactive Sliders */}
+            <div className="flex flex-col gap-6 bg-[#f8faf6] p-6 rounded-2xl border border-[#bec9c2]/40">
+              <h3 className="text-sm font-black text-[#004532] uppercase tracking-wider">
+                Adjust Strategic Levers
+              </h3>
+
+              {/* Slider 1: Monthly SIP / Equity Uplift */}
+              <div className="flex flex-col gap-2">
+                <div className="flex justify-between items-center text-xs">
+                  <label className="font-bold text-[#181c1a] flex items-center gap-1.5">
+                    <span>📈</span> Monthly Systematic Investment (SIP) Uplift
+                  </label>
+                  <span className="font-black text-[#004532] bg-white px-2 py-0.5 rounded border border-[#bec9c2]/30">
+                    +{currencySymbol}{simParams.monthlySipUplift.toLocaleString(isUS ? 'en-US' : 'en-IN')}/mo
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="200000"
+                  step="5000"
+                  value={simParams.monthlySipUplift}
+                  onChange={(e) => setSimParams({ ...simParams, monthlySipUplift: Number(e.target.value) })}
+                  className="w-full accent-[#004532] cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-[#5F6B7A]">
+                  <span>{currencySymbol}0</span>
+                  <span>{isUS ? `${currencySymbol}100,000` : '₹1,00,000'}</span>
+                  <span>{isUS ? `${currencySymbol}200,000 / mo` : '₹2,00,000 / mo'}</span>
+                </div>
+              </div>
+
+              {/* Slider 2: Emergency Cash Reserve Injection */}
+              <div className="flex flex-col gap-2">
+                <div className="flex justify-between items-center text-xs">
+                  <label className="font-bold text-[#181c1a] flex items-center gap-1.5">
+                    <span>💧</span> Liquid Emergency Buffer Top-Up
+                  </label>
+                  <span className="font-black text-[#004532] bg-white px-2 py-0.5 rounded border border-[#bec9c2]/30">
+                    +{isUS ? `${currencySymbol}${(simParams.liquidReserveInjection / 1000).toFixed(0)}K` : `₹${(simParams.liquidReserveInjection / 100000).toFixed(1)} Lakh`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="5000000"
+                  step="100000"
+                  value={simParams.liquidReserveInjection}
+                  onChange={(e) => setSimParams({ ...simParams, liquidReserveInjection: Number(e.target.value) })}
+                  className="w-full accent-[#004532] cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-[#5F6B7A]">
+                  <span>{currencySymbol}0</span>
+                  <span>{isUS ? `${currencySymbol}250K` : '₹25 Lakh'}</span>
+                  <span>{isUS ? `${currencySymbol}500K` : '₹50 Lakh'}</span>
+                </div>
+              </div>
+
+              {/* Slider 3: Debt Prepayment Reduction */}
+              <div className="flex flex-col gap-2">
+                <div className="flex justify-between items-center text-xs">
+                  <label className="font-bold text-[#181c1a] flex items-center gap-1.5">
+                    <span>💳</span> Debt Prepayment & Elimination
+                  </label>
+                  <span className="font-black text-[#004532] bg-white px-2 py-0.5 rounded border border-[#bec9c2]/30">
+                    {simParams.debtReductionPct}% of Debt
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="10"
+                  value={simParams.debtReductionPct}
+                  onChange={(e) => setSimParams({ ...simParams, debtReductionPct: Number(e.target.value) })}
+                  className="w-full accent-[#004532] cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-[#5F6B7A]">
+                  <span>0%</span>
+                  <span>50%</span>
+                  <span>100% (Debt Free)</span>
+                </div>
+              </div>
+
+              {/* Slider 4: Physical to Liquid Equity Rebalance */}
+              <div className="flex flex-col gap-2">
+                <div className="flex justify-between items-center text-xs">
+                  <label className="font-bold text-[#181c1a] flex items-center gap-1.5">
+                    <span>⚖️</span> Rebalance Illiquid Assets into Diversified Equity
+                  </label>
+                  <span className="font-black text-[#004532] bg-white px-2 py-0.5 rounded border border-[#bec9c2]/30">
+                    {simParams.equityRebalancePct}% Shift
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="30"
+                  step="5"
+                  value={simParams.equityRebalancePct}
+                  onChange={(e) => setSimParams({ ...simParams, equityRebalancePct: Number(e.target.value) })}
+                  className="w-full accent-[#004532] cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-[#5F6B7A]">
+                  <span>0%</span>
+                  <span>15%</span>
+                  <span>30% Rebalanced</span>
+                </div>
+              </div>
+
+              {/* Reset Controls */}
+              <button
+                type="button"
+                onClick={() => setSimParams({ monthlySipUplift: 0, liquidReserveInjection: 0, debtReductionPct: 0, equityRebalancePct: 0 })}
+                className="w-full py-2 rounded-xl bg-white border border-[#bec9c2] text-[#5F6B7A] hover:text-[#181c1a] text-xs font-bold transition-all cursor-pointer"
+              >
+                ↺ Reset All Levers to Zero
+              </button>
+            </div>
+
+            {/* Right Column: Pillar-by-Pillar Sensitivity Comparison */}
+            <div className="flex flex-col gap-4">
+              <h3 className="text-sm font-black text-[#004532] uppercase tracking-wider">
+                Simulated Impact Breakdown
+              </h3>
+
+              <div className="flex flex-col gap-3">
+                {simulatedResult.pillars.map((simPillar) => {
+                  const basePillar = finScoreResult.pillars.find(p => p.id === simPillar.id) || simPillar;
+                  const delta = simPillar.score - basePillar.score;
+
+                  return (
+                    <div key={simPillar.id} className="p-4 rounded-xl bg-[#f8faf6] border border-[#bec9c2]/40 flex flex-col gap-2">
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                          <span className="text-lg">{simPillar.icon}</span>
+                          <span className="text-xs font-bold text-[#181c1a]">{simPillar.name}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-[#5F6B7A]">{basePillar.score}/20</span>
+                          <span className="text-xs font-black text-[#004532]">→ {simPillar.score}/20</span>
+                          {delta > 0 && (
+                            <span className="px-2 py-0.5 rounded bg-[#10b981]/20 text-[#065f46] text-[10px] font-black">
+                              +{delta} pts
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="w-full h-2 rounded-full bg-[#e1e3e0] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${(simPillar.score / 20) * 100}%`,
+                            backgroundColor: simPillar.color
+                          }}
+                        />
+                      </div>
+
+                      <div className="text-[10px] text-[#5F6B7A] flex justify-between">
+                        <span>Simulated KPI: {simPillar.primaryKpi}</span>
+                        <span className="font-bold text-[#004532]">{simPillar.status}</span>
+                      </div>
                     </div>
-                    <div className="h-2 rounded-full bg-[#ecefeb] overflow-hidden">
-                      <div className="h-full bg-[#002d1f]" style={{ width: `${Math.round((selectedMetric.detail.shares[label] || 0) * 100)}%` }} />
+                  );
+                })}
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#004532]/10 border border-[#004532]/20 text-xs text-[#004532] font-semibold">
+                💡 <strong>Advisor Note:</strong> This sensitivity model applies compounding returns at 8% p.a. on SIP adjustments and accounts for debt service elimination.
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      )}
+
+      {/* ── TAB 4: AI STRATEGY PLAYBOOK (RANKED ACTION ITEMS) ── */}
+      {activeTab === 'playbook' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-[#bec9c2]/50 shadow-sm flex flex-col gap-6">
+          
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#bec9c2]/40 pb-4">
+            <div>
+              <h2 className="text-2xl font-black text-[#004532] tracking-tight">
+                AI Wealth Optimization Playbook
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5F6B7A] mt-1">
+                Ranked recommendations and high-impact interventions to systematically advance your FinScore.
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-[#10b981]/15 text-[#065f46] text-xs font-black">
+              {finScoreResult.recommendations.length} Actionable Levers
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {finScoreResult.recommendations.map((rec) => (
+              <div
+                key={rec.id}
+                className="bg-[#f8faf6] rounded-2xl p-5 border border-[#bec9c2]/50 hover:border-[#004532]/40 transition-all flex flex-col justify-between shadow-xs"
+              >
+                <div>
+                  <div className="flex justify-between items-start gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-2xl p-2 rounded-xl bg-white shadow-xs">{rec.icon}</span>
+                      <div>
+                        <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                          rec.priority === 'HIGH' ? 'bg-[#ba1a1a]/15 text-[#ba1a1a]' : 'bg-[#725c00]/15 text-[#725c00]'
+                        }`}>
+                          Priority: {rec.priority}
+                        </span>
+                        <h4 className="text-sm font-bold text-[#181c1a] mt-1">{rec.title}</h4>
+                      </div>
                     </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-[#004532] text-white text-xs font-black whitespace-nowrap">
+                      +{rec.points} pts
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-[#3f4944] leading-relaxed mb-4">
+                    {rec.detail}
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-[#bec9c2]/30 flex justify-between items-center">
+                  <span className="text-[10px] font-bold text-[#5F6B7A] uppercase">{rec.impact}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onNavigateToSection && rec.targetSection) {
+                        onNavigateToSection(rec.targetSection);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#004532] text-white text-xs font-bold hover:bg-[#003426] transition-colors cursor-pointer"
+                  >
+                    {rec.cta} →
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+        </div>
+      )}
+
+      {/* ─── 3. MATHEMATICAL AUDIT & BENCHMARK MODAL ─── */}
+      {selectedPillar && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setSelectedPillar(null)}
+        >
+          <div
+            className={`bg-white rounded-2xl ${selectedPillar.id === 'retirement' ? 'max-w-4xl' : 'max-w-2xl'} w-full p-6 sm:p-8 shadow-2xl border border-[#bec9c2] flex flex-col gap-6 max-h-[90vh] overflow-y-auto`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex justify-between items-start border-b border-[#e1e3e0] pb-4">
+              <div className="flex items-center gap-3">
+                <span className="text-3xl p-2 rounded-xl bg-[#f1f4f0]">{selectedPillar.icon}</span>
+                <div>
+                  <h3 className="text-xl font-black text-[#004532]">{selectedPillar.name} Audit</h3>
+                  <p className="text-xs text-[#5F6B7A] mt-0.5">Mathematical methodology & database input transparency</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPillar(null)}
+                className="w-8 h-8 rounded-full bg-[#f1f4f0] text-[#181c1a] font-bold text-sm hover:bg-[#e1e3e0] flex items-center justify-center cursor-pointer transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Score & Formula Box */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center bg-[#f8faf6] p-4 rounded-xl border border-[#bec9c2]/40">
+              <div className="flex flex-col items-center justify-center text-center p-2 border-r border-[#bec9c2]/40 last:border-none">
+                <span className="text-3xl font-black text-[#004532]">
+                  {selectedPillar.score} <span className="text-sm font-normal text-[#5F6B7A]">/ {selectedPillar.max}</span>
+                </span>
+                <span className="text-[10px] uppercase font-bold text-[#5F6B7A] mt-1">Pillar Points</span>
+              </div>
+              <div className="sm:col-span-2 flex flex-col gap-1">
+                <span className="text-[10px] uppercase font-bold text-[#5F6B7A] tracking-wider">Formula Rule</span>
+                <p className="text-xs font-mono font-bold text-[#181c1a] bg-white p-2 rounded border border-[#bec9c2]/30">
+                  {selectedPillar.formulaText}
+                </p>
+              </div>
+            </div>
+
+            {/* If Pillar is Retirement, render Interactive Retirement & FIRE Graph */}
+            {selectedPillar.id === 'retirement' && (
+              <div className="flex flex-col gap-3">
+                <div className="flex justify-between items-center">
+                  <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider">
+                    Actuarial Retirement & FIRE Freedom Trajectory
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPillar(null);
+                      setActiveTab('retirement');
+                    }}
+                    className="text-xs font-bold text-[#004532] hover:underline cursor-pointer"
+                  >
+                    Open Full Cockpit View →
+                  </button>
+                </div>
+                <div className="border border-[#bec9c2]/40 rounded-2xl p-4 bg-[#f8faf6]">
+                  <RetirementFreedomGraph
+                    rawDataset={rawDataset}
+                    aggregates={aggregates}
+                    variant="modal"
+                    onNavigateToTab={(tab) => {
+                      setSelectedPillar(null);
+                      setActiveTab(tab);
+                    }}
+                    onNavigateToSection={onNavigateToSection}
+                    showToast={showToast}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Inputs from DB Table */}
+            <div>
+              <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider mb-2">Live Database Metrics</h4>
+              <div className="grid grid-cols-2 gap-3">
+                {selectedPillar.metrics.map((m, idx) => (
+                  <div key={idx} className="bg-white p-3 rounded-xl border border-[#bec9c2]/40 flex justify-between items-center text-xs">
+                    <span className="text-[#5F6B7A]">{m.label}</span>
+                    <span className="font-black text-[#181c1a]">
+                      {typeof m.value === 'number' ? fmtCurr(m.value, true) : m.value}
+                    </span>
                   </div>
                 ))}
               </div>
-            )}
+            </div>
+
+            {/* Advisory Strategy & Recommendation */}
+            <div className="bg-[#004532]/5 p-4 rounded-xl border border-[#004532]/20 flex flex-col gap-1.5">
+              <span className="text-[10px] uppercase font-black text-[#004532] tracking-wider">Advisor Action Plan</span>
+              <p className="text-xs text-[#181c1a] leading-relaxed">
+                {selectedPillar.recommendation}
+              </p>
+            </div>
+
+            {/* Close CTA */}
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setSelectedPillar(null)}
+                className="px-5 py-2 rounded-xl bg-[#004532] text-white font-bold text-xs hover:bg-[#003426] transition-colors cursor-pointer"
+              >
+                Dismiss Audit
+              </button>
+            </div>
           </div>
         </div>
       )}
-    </>
-  );
-}
 
-function SummaryRow({ label, value, accent }) {
-  return (
-    <div className="p-4 rounded-xl bg-white border border-[#e1e3e0] flex flex-col gap-1">
-      <div className="text-[10px] text-[#404944] uppercase tracking-wider font-bold">{label}</div>
-      <div className="text-sm font-bold text-[#191c1a] flex items-center gap-2">
-        <span style={{ color: accent }}>●</span> {value}
-      </div>
+      {/* ─── 4. EXECUTIVE PRINT / PDF BRIEFING MODAL ─── */}
+      {showPrintModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setShowPrintModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-3xl w-full p-8 shadow-2xl border border-[#bec9c2] flex flex-col gap-6 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-start border-b border-[#e1e3e0] pb-4">
+              <div>
+                <div className="text-[10px] font-black uppercase text-[#004532] tracking-widest">MyCFO Private Office</div>
+                <h2 className="text-2xl font-black text-[#181c1a]">Executive Financial Health Briefing</h2>
+                <p className="text-xs text-[#5F6B7A]">Generated on {new Date().toLocaleDateString(getRegionLocale(), { dateStyle: 'full' })}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPrintModal(false)}
+                className="text-xs font-bold text-[#5F6B7A] hover:text-[#181c1a]"
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            {/* Printable Snapshot Summary */}
+            <div className="grid grid-cols-3 gap-4 bg-[#f8faf6] p-4 rounded-xl border border-[#bec9c2]/40 text-center">
+              <div>
+                <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">FinScore Index</div>
+                <div className="text-3xl font-black text-[#004532] mt-1">{finScoreResult.totalScore}/100</div>
+                <div className="text-[10px] font-bold text-[#10b981]">{tier.label}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">Total Net Worth</div>
+                <div className="text-2xl font-black text-[#181c1a] mt-1">{fmtCurr(aggregates.netWorth, true)}</div>
+                <div className="text-[10px] text-[#5F6B7A]">Liquid: {fmtCurr(aggregates.liquidAssets, true)}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">Freedom Multiple</div>
+                <div className="text-2xl font-black text-[#004532] mt-1">{aggregates.freedomMultiple.toFixed(1)}x</div>
+                <div className="text-[10px] text-[#5F6B7A]">4% SWR Safe</div>
+              </div>
+            </div>
+
+            {/* Pillar Breakdown Table */}
+            <div>
+              <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider mb-2">5-Pillar Score Breakdown</h4>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#bec9c2] text-[#5F6B7A]">
+                    <th className="py-2">Pillar</th>
+                    <th className="py-2">Score</th>
+                    <th className="py-2">Primary Metric</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {finScoreResult.pillars.map((p) => (
+                    <tr key={p.id} className="border-b border-[#e1e3e0]">
+                      <td className="py-2 font-bold text-[#181c1a] flex items-center gap-1.5">
+                        <span>{p.icon}</span> {p.name}
+                      </td>
+                      <td className="py-2 font-black text-[#004532]">{p.score} / 20</td>
+                      <td className="py-2 text-[#3f4944]">{p.primaryKpi}</td>
+                      <td className="py-2 font-bold text-[#10b981]">{p.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex justify-end gap-3 pt-4 border-t border-[#e1e3e0]">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-5 py-2 rounded-xl bg-[#004532] text-white font-bold text-xs hover:bg-[#003426] transition-colors cursor-pointer"
+              >
+                🖨️ Print / Save to PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPrintModal(false)}
+                className="px-4 py-2 rounded-xl bg-[#f1f4f0] text-[#181c1a] font-bold text-xs hover:bg-[#e1e3e0] transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

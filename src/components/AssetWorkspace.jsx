@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { theme } from '../utils/constants';
 import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
 import { formatIndianCurrency } from '../utils/numberFormat';
+import { getCurrencySymbol, getRegionLocale } from '../utils/localeConfig';
 import { DB } from '../utils/db';
 import { ownerName, ConfirmDialog, IndianNumberInput } from './SharedComponents';
 import { POPULAR_ASSET_TEMPLATES, customAssetsApi } from '../utils/customAssetsApi';
@@ -86,6 +87,7 @@ const DEFAULT_NEW_ASSET_FORM = {
 };
 
 export default function AssetWorkspace({ onNavigateToSection }) {
+  const currencySymbol = getCurrencySymbol();
   // DB & State Loading
   const [dbData, setDbData] = useState({
     owners: [],
@@ -167,7 +169,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
     ctx.fillText('MYCFO — WEALTH ALLOCATION CERTIFICATE', 70, 90);
 
     const now = new Date();
-    const dateFormatted = now.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) + ' at ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const dateFormatted = now.toLocaleDateString(getRegionLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) + ' at ' + now.toLocaleTimeString(getRegionLocale(), { hour: '2-digit', minute: '2-digit' });
 
     ctx.fillStyle = '#b3efd4';
     ctx.font = '600 18px sans-serif';
@@ -925,7 +927,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       .map(loan => {
         const dueDateStr = getNextEmiDueDate(loan.startDate);
         const daysLeft = dueDateStr ? daysUntil(dueDateStr) : null;
-        const formattedDate = dueDateStr ? new Date(dueDateStr).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : '';
+        const formattedDate = dueDateStr ? new Date(dueDateStr).toLocaleDateString(getRegionLocale(), { month: 'short', day: 'numeric' }) : '';
         
         return {
           id: loan.id,
@@ -952,7 +954,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       .map(ins => {
         const nextPremiumDate = calcNextPremiumDate(ins.startDate, ins.premiumFreq) || ins.startDate;
         const daysLeft = nextPremiumDate ? daysUntil(nextPremiumDate) : null;
-        const formattedDate = nextPremiumDate ? new Date(nextPremiumDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : '';
+        const formattedDate = nextPremiumDate ? new Date(nextPremiumDate).toLocaleDateString(getRegionLocale(), { month: 'short', day: 'numeric' }) : '';
         
         return {
           id: ins.id,
@@ -1478,13 +1480,13 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       <div className="w-full px-4 md:px-8 py-6">
         
         {/* Header Block */}
-        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <header className="asset-workspace-header mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Asset Command Center</h1>
             <p className="text-sm text-[#404944] mt-1">Real-time wealth tracking and liquidity optimization.</p>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
+          <div className="asset-workspace-controls flex items-center gap-2.5 flex-nowrap shrink-0 overflow-x-auto pb-1 max-w-full">
             <button
               type="button"
               onClick={() => handleOpenAddAssetModal('liquid')}
@@ -1991,8 +1993,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     onClick={() => navigate('reports')}
                     className="w-full flex items-center justify-center gap-2 p-3 bg-[#f2f4f1] rounded-xl border border-transparent hover:border-[#002d1f] hover:bg-[#b3efd4]/10 active:scale-95 transition-all group cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[#002d1f] text-xl group-hover:scale-110 transition-transform">file_download</span>
-                    <span className="text-xs font-bold text-[#191c1a]">Tax Reports</span>
+                    <span className="material-symbols-outlined text-[#002d1f] text-xl group-hover:scale-110 transition-transform">insights</span>
+                    <span className="text-xs font-bold text-[#191c1a]">Reports Workspace</span>
                   </button>
                 </div>
 
@@ -2362,7 +2364,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#404944] mb-1">
-                    Current Market Valuation (₹) <span className="text-rose-600">*</span>
+                    Current Market Valuation ({currencySymbol}) <span className="text-rose-600">*</span>
                   </label>
                   <IndianNumberInput
                     required
@@ -2375,7 +2377,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
                 <div>
                   <label className="block text-xs font-bold text-[#404944] mb-1">
-                    Total Invested / Acquisition Cost (₹)
+                    Total Invested / Acquisition Cost ({currencySymbol})
                   </label>
                   <IndianNumberInput
                     placeholder="e.g. 4,00,000 (Optional)"
@@ -2520,8 +2522,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                     <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold">
                       <th className="p-2.5 text-left">Asset / Holding Item</th>
                       <th className="p-2.5 text-right">Quantity / Units</th>
-                      <th className="p-2.5 text-right">Buy Price (₹)</th>
-                      <th className="p-2.5 text-right">Current Value (₹)</th>
+                      <th className="p-2.5 text-right">Buy Price ({currencySymbol})</th>
+                      <th className="p-2.5 text-right">Current Value ({currencySymbol})</th>
                       <th className="p-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -2636,7 +2638,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold text-[#404944] mb-1">Purchase / Cost Price (₹)</label>
+                  <label className="block font-bold text-[#404944] mb-1">Purchase / Cost Price ({currencySymbol})</label>
                   <IndianNumberInput
                     placeholder="e.g. 1,50,000"
                     value={newLineItemForm.buyPrice}
@@ -2646,7 +2648,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#404944] mb-1">Current Valuation (₹) <span className="text-rose-600">*</span></label>
+                  <label className="block font-bold text-[#404944] mb-1">Current Valuation ({currencySymbol}) <span className="text-rose-600">*</span></label>
                   <IndianNumberInput
                     required
                     placeholder="e.g. 2,00,000"

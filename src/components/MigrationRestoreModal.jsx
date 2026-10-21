@@ -9,6 +9,7 @@ import {
   restoreDatabaseFromGoogleDrive 
 } from '../utils/googleDriveSync';
 import { DB } from '../utils/db';
+import { getRegionLocale } from '../utils/localeConfig';
 
 export default function MigrationRestoreModal({ isOpen, onClose, onRestored }) {
   const [activeTab, setActiveTab] = useState('drive');
@@ -124,7 +125,7 @@ export default function MigrationRestoreModal({ isOpen, onClose, onRestored }) {
       const diffDays = Math.floor(diffHours / 24);
       if (diffDays === 1) return 'Yesterday';
       if (diffDays < 30) return `${diffDays} days ago`;
-      return date.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' });
+      return date.toLocaleDateString(getRegionLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
     } catch {
       return 'Recent';
     }
@@ -133,7 +134,7 @@ export default function MigrationRestoreModal({ isOpen, onClose, onRestored }) {
   const formatAbsoluteTime = (isoString) => {
     if (!isoString) return '';
     try {
-      return new Date(isoString).toLocaleString('en-IN', {
+      return new Date(isoString).toLocaleString(getRegionLocale(), {
         day: 'numeric',
         month: 'short',
         year: 'numeric',

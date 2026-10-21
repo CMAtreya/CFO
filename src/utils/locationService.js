@@ -17,7 +17,6 @@ export const BULLION_HUBS = [
 
   // Major International Bullion Hubs
   { id: 'ae_dxb', city: 'Dubai', region: 'Dubai', country: 'United Arab Emirates', countryCode: 'AE', currency: 'AED', currencySymbol: 'AED ', spreadFactor: 1.000 },
-  { id: 'us_nyc', city: 'New York', region: 'New York', country: 'United States', countryCode: 'US', currency: 'USD', currencySymbol: '$', spreadFactor: 1.000 },
   { id: 'gb_lon', city: 'London', region: 'England', country: 'United Kingdom', countryCode: 'GB', currency: 'GBP', currencySymbol: '£', spreadFactor: 1.000 },
   { id: 'sg_sin', city: 'Singapore', region: 'Singapore', country: 'Singapore', countryCode: 'SG', currency: 'SGD', currencySymbol: 'S$', spreadFactor: 1.000 },
   { id: 'de_fra', city: 'Frankfurt', region: 'Hesse', country: 'Germany', countryCode: 'DE', currency: 'EUR', currencySymbol: '€', spreadFactor: 1.000 },
@@ -79,9 +78,6 @@ export async function detectUserLocation() {
     if (tz.includes('London')) {
       return BULLION_HUBS.find(h => h.id === 'gb_lon') || DEFAULT_LOCATION;
     }
-    if (tz.includes('New_York') || tz.includes('America')) {
-      return BULLION_HUBS.find(h => h.id === 'us_nyc') || DEFAULT_LOCATION;
-    }
     if (tz.includes('Singapore')) {
       return BULLION_HUBS.find(h => h.id === 'sg_sin') || DEFAULT_LOCATION;
     }
@@ -106,8 +102,8 @@ function matchOrBuildLocation(data) {
     };
   }
 
-  const currency = data.currency || 'USD';
-  const currencySymbol = currency === 'INR' ? '₹' : (currency === 'USD' ? '$' : (currency === 'EUR' ? '€' : (currency === 'GBP' ? '£' : (currency === 'AED' ? 'AED ' : currency))));
+  const currency = 'INR';
+  const currencySymbol = '₹';
 
   return {
     id: `custom_${cityLower || 'loc'}`,

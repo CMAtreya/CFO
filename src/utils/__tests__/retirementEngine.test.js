@@ -43,7 +43,7 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     expect(ASSET_CLASS_GROWTH_RATES.equity).toBe(0.12);
     expect(ASSET_CLASS_GROWTH_RATES.debt).toBe(0.07);
     expect(ASSET_CLASS_GROWTH_RATES.gold).toBe(0.08);
-    expect(ASSET_CLASS_GROWTH_RATES.realEstate).toBe(0.07);
+    expect(ASSET_CLASS_GROWTH_RATES.realEstate).toBe(0.04);
     expect(ASSET_CLASS_GROWTH_RATES.cash).toBe(0.04);
     expect(ASSET_CLASS_GROWTH_RATES.retirals).toBe(0.08);
     expect(ASSET_CLASS_GROWTH_RATES.alternatives).toBe(0.14);
@@ -331,6 +331,46 @@ describe('Retirement Intelligence Asset-Class-Bucket Engine & Stress Testing', (
     expect(postRetYear.phase).toBe('Drawdown');
     expect(postRetYear.rateApplied).toBe(0.07);
     expect(postRetYear.withdrawalAmount).toBeGreaterThan(retYear.withdrawalAmount); // Inflated withdrawal
+  });
+
+  it('Real Estate 4% Growth: verifies Real Estate grows at 4% pre-retirement and 4% post-retirement', () => {
+    const buckets = {
+      equity: 0,
+      debt: 0,
+      gold: 0,
+      realEstate: 10000000, // 1 Cr
+      cash: 0,
+      retirals: 0,
+      alternatives: 0
+    };
+
+    const results = projectPortfolioYearByYear({
+      buckets,
+      annualContributionToday: 0,
+      annualExpenseToday: 0,
+      inflationRate: 0.06,
+      healthcareInflationRate: 0.08,
+      currentAge: 50,
+      retirementAge: 55,
+      targetAge: 60,
+      lifeEvents: [],
+      preRetirementRate: 0.11,
+      postRetirementRate: 0.07
+    });
+
+    // Year 0 (Age 50): 10,000,000
+    expect(results[0].buckets.realEstate).toBe(10000000);
+
+    // Pre-retirement: Age 51 (1 year @ 4% = 10,400,000)
+    expect(Math.round(results[1].buckets.realEstate)).toBe(10400000);
+
+    // Age 52 (2 years @ 4% = 10,816,000)
+    expect(Math.round(results[2].buckets.realEstate)).toBe(10816000);
+
+    // Post-retirement (Age 55+): maintains 4% growth
+    // Age 56 (6 years @ 4% = 10,000,000 * 1.04^6 = 12,653,190)
+    const age56 = results.find(r => r.age === 56);
+    expect(Math.round(age56.buckets.realEstate)).toBe(Math.round(10000000 * Math.pow(1.04, 6)));
   });
 
   it('Deterministic Financial Engine: executes full deterministic protocol and calculates target required corpus and health score', async () => {

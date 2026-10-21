@@ -4,6 +4,7 @@
 
 import { DB } from './db.js';
 import { genId, today } from './formatters.js';
+import { getChildProfileByAge } from './financeEngines.js';
 
 export const ASSET_TABLE_METADATA = [
   { id: 'stocks', label: 'Stocks & Equities', icon: 'trending_up', table: 'stocks', valueKey: 'valueAtMarket', fallbackValueKey: 'avgCost', countLabel: 'Holdings' },
@@ -545,19 +546,26 @@ export async function saveOwnerSafely(ownerData, customDb = null) {
   const isEditing = Boolean(ownerData.id);
   const isFirstOwner = owners.length === 0;
 
+  const memberAge = ownerData.age !== undefined && ownerData.age !== '' ? Number(ownerData.age) : 35;
+  const isChild = (ownerData.relationship || 'Self') === 'Child';
+  const autoChild = isChild ? getChildProfileByAge(memberAge) : null;
+
   const cleanMember = {
     id: ownerData.id || genId(),
     name: ownerData.name.trim(),
     relationship: ownerData.relationship || 'Self',
-    age: ownerData.age !== undefined && ownerData.age !== '' ? Number(ownerData.age) : 35,
+    dob: (ownerData.dob || '').trim(),
+    age: memberAge,
     pan: (ownerData.pan || '').trim().toUpperCase(),
     aadhaar: (ownerData.aadhaar || '').trim(),
     ckyc: (ownerData.ckyc || '').trim(),
     email: (ownerData.email || '').trim(),
     phone: (ownerData.phone || '').trim(),
-    occupation: ownerData.occupation || 'Executive / Salaried',
-    riskProfile: ownerData.riskProfile || 'Moderate',
-    taxRegime: ownerData.taxRegime || 'New Regime (Sec 115BAC)',
+    occupation: ownerData.occupation || (autoChild ? autoChild.occupation : 'Executive / Salaried'),
+    riskProfile: ownerData.riskProfile || (autoChild ? autoChild.riskProfile : 'Moderate'),
+    taxRegime: (isChild && autoChild?.isMinor && (!ownerData.taxRegime || ownerData.taxRegime === 'New Regime (Sec 115BAC)'))
+      ? autoChild.taxRegime 
+      : (ownerData.taxRegime || (autoChild ? autoChild.taxRegime : 'New Regime (Sec 115BAC)')),
     emergencyContact: (ownerData.emergencyContact || '').trim(),
     nomineeName: (ownerData.nomineeName || '').trim(),
     notes: (ownerData.notes || '').trim(),

@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
  * Clean column header: Strip parenthetical currency/unit suffixes like (₹), (₹/mo), (grams), (sqft)
  */
 export function cleanColHeader(col) {
-  return String(col || '').replace(/\s*\([^)]*\)/gi, '').trim().toLowerCase();
+  return String(col || '').replace(/\s*\([^)]*\)/gi, '').trim().toLowerCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ');
 }
 
 /**
@@ -13,18 +13,19 @@ export function cleanColHeader(col) {
  */
 export const COLUMN_ALIASES = {
   stocks: {
-    'Ticker Symbol': ['ticker symbol', 'symbol', 'ticker', 'instrument', 'stock name', 'stock', 'security name', 'scrip name', 'scrip', 'company/symbol'],
+    'Ticker Symbol': ['ticker symbol', 'symbol', 'ticker', 'instrument', 'stock code', 'code', 'scrip code', 'security code', 'trading symbol', 'underlying', 'stock name', 'stock', 'security name', 'scrip name', 'scrip', 'company/symbol'],
     'Exchange': ['exchange', 'segment', 'market'],
-    'Company Name': ['company name', 'company', 'stock name', 'name', 'instrument', 'security name', 'scrip name', 'symbol'],
-    'Quantity': ['quantity', 'qty', 'qty.', 'units', 'total qty', 'holding qty', 'no. of shares', 'shares', 'available qty'],
-    'Avg Purchase Price': ['avg purchase price', 'avg cost', 'avg. cost', 'average buy price', 'avg buy price', 'buy avg', 'buy average', 'buy price', 'purchase price', 'average cost', 'avg price', 'buy avg.', 'cost price', 'avg rate', 'price'],
+    'Company Name': ['company name', 'company', 'security description', 'stock name', 'name', 'instrument', 'security name', 'scrip name', 'symbol', 'description'],
+    'Quantity': ['quantity', 'qty', 'qty.', 'units', 'total qty', 'holding qty', 'no. of shares', 'shares', 'available qty', 'allocated qty', 'open qty'],
+    'Avg Purchase Price': ['avg purchase price', 'avg cost', 'avg. cost', 'average buy price', 'avg buy price', 'buy avg', 'buy average', 'buy price', 'purchase price', 'average cost', 'avg price', 'buy avg.', 'cost price', 'avg rate', 'price', 'average cost price', 'average price'],
     'Current Market Price': ['current market price', 'cmp', 'current price', 'ltp', 'last price', 'last traded price', 'market price', 'close price', 'cur. val', 'cur val', 'present value'],
     'Date of Purchase': ['date of purchase', 'purchase date', 'trade date', 'order date', 'buy date', 'date', 'transaction date'],
-    'Owner': ['owner', 'account owner', 'primary owner', 'client name', 'user']
+    'Owner': ['owner', 'account owner', 'primary owner', 'client name', 'user'],
+    'ISIN': ['isin', 'isin code', 'isin no', 'isin number', 'isin_code']
   },
   mutualFunds: {
     'Fund Name': ['fund name', 'scheme name', 'scheme', 'fund', 'scheme description', 'mutual fund scheme', 'security name', 'scrip', 'scheme / plan', 'name'],
-    'Category': ['category', 'scheme category', 'fund category', 'asset class', 'sub category', 'scheme type', 'type'],
+    'Category': ['category', 'scheme category', 'fund category', 'asset class', 'sub category', 'sub-category', 'sub_category', 'scheme type', 'type', 'market cap', 'cap', 'fund classification', 'classification', 'scheme sub category', 'scheme sub-category', 'fund sub type', 'fund subtype'],
     'Owner': ['owner', 'account owner', 'primary owner', 'investor name', 'first holder name', 'holder name', 'client name', 'user', 'investor', 'folio holder'],
     'Units': ['units', 'quantity', 'unit balance', 'closing balance', 'total units', 'available units', 'balance units', 'qty', 'units balance'],
     'Purchase NAV': ['purchase nav', 'buy nav', 'avg nav', 'purchase price', 'avg cost', 'average cost', 'cost per unit', 'cost nav', 'avg price'],
@@ -138,7 +139,7 @@ export const IMPORT_SCHEMAS = {
   stocks: {
     label: 'Stocks',
     requiredColumns: ['Ticker Symbol', 'Quantity', 'Avg Purchase Price'],
-    optionalColumns: ['Company Name', 'Current Market Price', 'Exchange', 'Date of Purchase', 'Owner', 'Portfolio Category']
+    optionalColumns: ['Company Name', 'Current Market Price', 'Exchange', 'Date of Purchase', 'Owner', 'Portfolio Category', 'ISIN']
   },
   mutualFunds: {
     label: 'Mutual Funds',
@@ -414,6 +415,44 @@ export const BROKER_COLUMN_MAPS = {
       'Quantity': 'Quantity',
       'Price': 'Avg Purchase Price',
       'Order Date': 'Date of Purchase'
+    },
+    exchangeDefault: 'NSE',
+    isPreAggregated: false
+  },
+  icicidirect_portfolio: {
+    label: 'ICICI Direct Equity Portfolio',
+    detectColumns: ['Stock Code', 'Company Name', 'Quantity', 'Average Cost Price'],
+    mapping: {
+      'Stock Code': 'Ticker Symbol',
+      'Company Name': 'Company Name',
+      'Quantity': 'Quantity',
+      'Average Cost Price': 'Avg Purchase Price',
+      'Current Market Price': 'Current Market Price',
+      'ISIN': 'ISIN'
+    },
+    exchangeDefault: 'NSE',
+    isPreAggregated: true
+  },
+  icicidirect_holdings: {
+    label: 'ICICI Direct Demat Holdings',
+    detectColumns: ['Stock Code', 'Quantity', 'Avg Cost'],
+    mapping: {
+      'Stock Code': 'Ticker Symbol',
+      'Quantity': 'Quantity',
+      'Avg Cost': 'Avg Purchase Price',
+      'ISIN': 'ISIN'
+    },
+    exchangeDefault: 'NSE',
+    isPreAggregated: true
+  },
+  icicidirect_tradebook: {
+    label: 'ICICI Direct Tradebook',
+    detectColumns: ['Stock Code', 'Quantity', 'Average Price', 'Trade Date'],
+    mapping: {
+      'Stock Code': 'Ticker Symbol',
+      'Quantity': 'Quantity',
+      'Average Price': 'Avg Purchase Price',
+      'Trade Date': 'Date of Purchase'
     },
     exchangeDefault: 'NSE',
     isPreAggregated: false

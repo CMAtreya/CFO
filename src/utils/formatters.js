@@ -2,34 +2,18 @@
 // MyCFO v2 — Formatters & Utilities
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { formatCurrencyLocalized, formatDateLocalized, getActiveRegionInfo } from './localeConfig';
+
 export const genId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 
 export const today = () => new Date().toISOString().split("T")[0];
 
 export const formatINR = (amount, compact = false, forceDecimals = true) => {
-  const n = Number(amount) || 0;
-  const absNum = Math.abs(n);
-  const prefix = n < 0 ? '−' : '';
-  const decimalOpts = forceDecimals
-    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-    : { maximumFractionDigits: 2 };
-
-  if (compact) {
-    if (absNum >= 1e7) {
-      const cr = absNum / 1e7;
-      return `${prefix}₹${cr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`;
-    }
-    if (absNum >= 1e5) {
-      const l = absNum / 1e5;
-      return `${prefix}₹${l.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`;
-    }
-    return `${prefix}₹${absNum.toLocaleString('en-IN', decimalOpts)}`;
-  }
-  return `${prefix}₹${absNum.toLocaleString('en-IN', decimalOpts)}`;
+  return formatCurrencyLocalized(amount, compact, forceDecimals);
 };
 
 export const fmtCurr = (v, compact = false, forceDecimals = true) => {
-  return formatINR(v, compact, forceDecimals);
+  return formatCurrencyLocalized(v, compact, forceDecimals);
 };
 
 export const fmtPct = (v, includeSign = false) => {
@@ -48,26 +32,20 @@ export const formatPL = (amount, includeSymbol = true) => {
   const n = Number(amount);
   const abs = Math.abs(n);
   const sign = n > 0 ? '+' : n < 0 ? '−' : '';
-  const sym = includeSymbol ? '₹' : '';
-  return `${sign}${sym}${abs.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const info = getActiveRegionInfo();
+  const sym = includeSymbol ? info.currencySymbol : '';
+  return `${sign}${sym}${abs.toLocaleString(info.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
-export const fmtDate = (dateStr) => {
-  if (!dateStr) return "—";
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-  } catch {
-    return dateStr;
-  }
+export const fmtDate = (dateStr, mode = 'short') => {
+  return formatDateLocalized(dateStr, mode);
 };
 
 export const fmtDateTime = (dateVal) => {
   if (!dateVal) return "—";
   try {
     const d = new Date(dateVal);
-    if (isNaN(d.getTime())) return String(dateVal);
-    const datePart = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const datePart = formatDateLocalized(d, 'short');
     const hours = d.getHours();
     const minutes = String(d.getMinutes()).padStart(2, "0");
     const ampm = hours >= 12 ? "PM" : "AM";
@@ -86,7 +64,7 @@ export const fmtSnapshotDateTime = (snapshot) => {
   if (timeSource) {
     const d = new Date(timeSource);
     if (!isNaN(d.getTime())) {
-      const datePart = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      const datePart = formatDateLocalized(d, 'short');
       const hours = d.getHours();
       const minutes = String(d.getMinutes()).padStart(2, "0");
       const ampm = hours >= 12 ? "PM" : "AM";
@@ -98,7 +76,7 @@ export const fmtSnapshotDateTime = (snapshot) => {
   if (dateSource) {
     const d = new Date(dateSource);
     if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      return formatDateLocalized(d, 'short');
     }
     return String(dateSource);
   }

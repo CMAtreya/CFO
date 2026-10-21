@@ -175,23 +175,25 @@
 }
 
 .auth-logo {
-  width: 220px;
-  max-width: 64vw;
-  height: auto;
+  width: 140px;
+  max-width: 50vw;
+  height: 140px;
   display: block;
-  margin: 0 auto;
-  object-fit: contain;
-  background: transparent;
+  margin: 0 auto 16px auto;
+  object-fit: cover;
+  border-radius: 24px;
+  background: #001f15;
   mix-blend-mode: normal;
-  filter: drop-shadow(0 5px 16px rgba(0, 0, 0, 0.12));
+  box-shadow: 0 12px 36px rgba(0, 45, 31, 0.28), 0 0 0 1px rgba(16, 185, 129, 0.2);
+  filter: drop-shadow(0 6px 20px rgba(0, 45, 31, 0.2));
   animation: logoFloat 4.8s ease-in-out infinite, logoPulse 3.1s ease-in-out infinite;
   transform-origin: center;
-  transition: transform 250ms ease, filter 250ms ease;
+  transition: transform 250ms ease, filter 250ms ease, box-shadow 250ms ease;
 }
 
 .auth-logo:hover {
-  transform: translateY(-2px) scale(1.02);
-  filter: drop-shadow(0 8px 22px rgba(0, 120, 212, 0.18));
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 16px 44px rgba(0, 45, 31, 0.38), 0 0 0 1.5px rgba(16, 185, 129, 0.4);
 }
 
 @keyframes logoFloat {

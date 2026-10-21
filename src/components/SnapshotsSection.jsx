@@ -610,7 +610,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
                         <div className="text-[11px] text-[#727974] flex items-center justify-end gap-1.5 flex-wrap">
                           <span>Assets: <strong className="text-[#191c1a] font-mono">{fmtCurr(assets, true)}</strong></span>
                           <span>•</span>
-                          <span>Debts: <strong className="text-loss-indicator font-mono">{debts > 0 ? fmtCurr(debts, true) : '₹0'}</strong></span>
+                          <span>Debts: <strong className="text-loss-indicator font-mono">{debts > 0 ? fmtCurr(debts, true) : fmtCurr(0, true)}</strong></span>
                           {delta !== null && (
                             <span className={`font-bold ${delta >= 0 ? 'text-growth-indicator' : 'text-loss-indicator'}`}>
                               ({delta >= 0 ? '+' : ''}{fmtCurr(delta, true)} {deltaPct ? `• ${deltaPct}%` : ''})
@@ -681,7 +681,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
 
                           <div className="bg-rose-50/50 p-3 rounded-lg border border-rose-100">
                             <span className="text-[10px] text-loss-indicator font-bold block truncate">Outstanding Debt</span>
-                            <div className="text-xs sm:text-sm font-black text-loss-indicator mt-0.5">{debts > 0 ? fmtCurr(debts, true) : '₹0'}</div>
+                            <div className="text-xs sm:text-sm font-black text-loss-indicator mt-0.5">{debts > 0 ? fmtCurr(debts, true) : fmtCurr(0, true)}</div>
                             <div className="text-[9px] text-[#727974]">
                               {debts > 0 ? 'Active Liabilities' : 'Zero Debt'}
                             </div>
@@ -792,7 +792,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
                   </div>
                   <div className="bg-white p-2 rounded-lg border border-[#ecefeb]">
                     <div className="text-[9px] text-loss-indicator font-bold uppercase">Debts</div>
-                    <div className="font-black text-loss-indicator">{livePortfolio.totalLiabilities > 0 ? fmtCurr(livePortfolio.totalLiabilities, true) : '₹0'}</div>
+                    <div className="font-black text-loss-indicator">{livePortfolio.totalLiabilities > 0 ? fmtCurr(livePortfolio.totalLiabilities, true) : fmtCurr(0, true)}</div>
                   </div>
                   <div className="bg-white p-2 rounded-lg border border-[#ecefeb]">
                     <div className="text-[9px] text-[#004532] font-bold uppercase">Protection</div>

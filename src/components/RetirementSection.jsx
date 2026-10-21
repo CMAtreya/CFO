@@ -1,8 +1,17 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { DB } from '../utils/db';
-import { formatINR, calculateInsuranceCoverage } from '../utils/financeEngines';
+import {
+  formatINR,
+  calculateInsuranceCoverage,
+  calculateAgeFromDob,
+  getOwnerAge,
+  isSalaryIncomeSource,
+  isOwnerRetired
+} from '../utils/financeEngines';
 import { IndianNumberInput } from './SharedComponents';
+import KidsEducationForecastModal from './KidsEducationForecastModal';
+import { formatCurrencyLocalized, getCurrencySymbol, formatDateLocalized, getRegionVariant } from '../utils/localeConfig';
 import {
   calculateCurrentCorpus,
   calculateInflationAdjustedExpenses,
@@ -20,7 +29,8 @@ import {
   buildWealthJourneyMilestones,
   getAssetClassBuckets,
   ASSET_CLASS_GROWTH_RATES,
-  calculateAnnualExpenses
+  calculateAnnualExpenses,
+  generateYearByYearSchedule
 } from '../utils/retirementEngine';
 
 const toTitleCase = (str) => {
@@ -209,13 +219,15 @@ function RetirementInfoTooltip({ title, content, formula, details }) {
 }
 
 export default function RetirementSection({ owners = [], showToast, onNavigateToSection, onNavigateToTab }) {
+  const isUS = getRegionVariant() === 'US';
+  const currencySymbol = getCurrencySymbol();
   const [tick, setTick] = useState(0);
 
   const primaryOwner = useMemo(() => {
     return owners.find(o => o.is_primary) || owners[0] || { name: 'Primary Member', age: 35, id: 'owner_1' };
   }, [owners]);
 
-  const defaultUserAge = Number(primaryOwner?.age) || 35;
+  const defaultUserAge = getOwnerAge(primaryOwner, 35);
 
   // Accurate Family Member Name & Profile Resolvers
   const getOwnerName = (ownerId, fallbackName) => {
@@ -262,14 +274,20 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const saved = DB.getObj('income_sources', null);
     if (Array.isArray(saved) && saved.length > 0) return saved;
 
+    const retirementAge = Number(safeAssumptions.retirementAge) || 58;
     // Dynamically derive from registered family members only if they have recorded income
-    const derived = (owners || []).map((o, idx) => ({
-      id: `inc_${o.id || idx + 1}`,
-      name: idx === 0 ? 'Primary Annual Salary' : `${o.name}'s Annual Salary`,
-      amount: Number(o.annualIncome || o.salary || o.income || 0),
-      owner: o.name,
-      owner_id: o.id
-    })).filter(s => s.amount > 0);
+    const derived = (owners || []).map((o, idx) => {
+      const ownerAge = getOwnerAge(o, defaultUserAge);
+      const isRetired = ownerAge >= retirementAge;
+      const salary = isRetired ? 0 : Number(o.annualIncome || o.salary || o.income || 0);
+      return {
+        id: `inc_${o.id || idx + 1}`,
+        name: idx === 0 ? 'Primary Annual Salary' : `${o.name}'s Annual Salary`,
+        amount: salary,
+        owner: o.name,
+        owner_id: o.id
+      };
+    }).filter(s => s.amount > 0);
 
     if (derived.length > 0) return derived;
     return Array.isArray(saved) ? saved : [];
@@ -330,6 +348,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const [activeModal, setActiveModal] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
   const [showExpenseGapPopup, setShowExpenseGapPopup] = useState(false);
+  const [showKidsEduModal, setShowKidsEduModal] = useState(false);
+  const [scheduleREMode, setScheduleREMode] = useState('appreciated'); // 'appreciated' (4% appreciation) or 'constant'
+  const [scheduleUnit, setScheduleUnit] = useState('cr'); // 'cr', 'lakh', 'inr'
 
   // Wealth Journey Interactive Hover Tooltip State
   const [hoveredWealthPoint, setHoveredWealthPoint] = useState(null);
@@ -415,8 +436,18 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   }, [expenseCategories]);
 
   const totalAnnualIncome = useMemo(() => {
-    return incomeSources.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-  }, [incomeSources]);
+    const retirementAge = Number(safeAssumptions.retirementAge) || 58;
+    return incomeSources.reduce((sum, r) => {
+      const isSalary = isSalaryIncomeSource(r);
+      const owner = (owners || []).find(o => String(o.id) === String(r.owner_id)) || (r.owner ? (owners || []).find(o => o.name === r.owner) : null) || primaryOwner;
+      const ownerAge = getOwnerAge(owner, Number(safeAssumptions.currentAge) || defaultUserAge);
+      const isRetired = ownerAge >= retirementAge;
+      if (isSalary && isRetired) {
+        return sum; // Salary becomes 0 after retirement
+      }
+      return sum + Number(r.amount || 0);
+    }, 0);
+  }, [incomeSources, owners, safeAssumptions.currentAge, safeAssumptions.retirementAge, primaryOwner, defaultUserAge]);
 
   const totalAnnualExpenses = useMemo(() => {
     const manualTotal = customExpenseCategories.reduce((sum, r) => sum + (Number(r.monthlyAmount || 0) * 12), 0);
@@ -677,6 +708,72 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     tick
   ]);
 
+  // Year-by-Year Full Cash Flow Schedule (Canonical Word-Doc & Spreadsheet Gold Standard)
+  const yearByYearSchedule = useMemo(() => {
+    return generateYearByYearSchedule({
+      currentAge: Number(safeAssumptions.currentAge) || defaultUserAge,
+      retirementAge: Number(safeAssumptions.retirementAge) || 58,
+      targetAge: Number(safeAssumptions.targetAge) || 95,
+      currentLiquid: liveCorpusData.financialAssets,
+      realEstate: liveCorpusData.realEstate,
+      annualEarnings: totalAnnualIncome,
+      annualExpenses: totalAnnualExpenses,
+      preRetirementRate: Number(safeAssumptions.preRetirementRate) || 0.11,
+      postRetirementRate: Number(safeAssumptions.postRetirementRate) || 0.07,
+      expenseInflation: Number(safeAssumptions.inflationRate) || 0.06,
+      realEstateGrowth: 0.04,
+      lifeEvents: lifeEvents
+    });
+  }, [safeAssumptions, defaultUserAge, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
+
+  // Schedule CSV Export Handler
+  const handleExportScheduleCSV = () => {
+    if (!yearByYearSchedule || yearByYearSchedule.length === 0) return;
+    const curCode = isUS ? 'USD' : 'INR';
+    const headers = [
+      'Year',
+      'Age',
+      'Phase',
+      `Opening Liquid (${curCode})`,
+      `Earnings / Inflow (${curCode})`,
+      `Living Expenses (${curCode})`,
+      `Investment Return (${curCode})`,
+      `Life Events (${curCode})`,
+      `Closing Liquid (${curCode})`,
+      `Real Estate Constant (${curCode})`,
+      `Real Estate Appreciated 4pct (${curCode})`,
+      `Total Net Worth Constant (${curCode})`,
+      `Total Net Worth Appreciated (${curCode})`
+    ];
+    const csvRows = [headers.join(',')];
+    yearByYearSchedule.forEach(r => {
+      csvRows.push([
+        r.year,
+        r.age,
+        r.phase,
+        r.openingLiquid,
+        r.earnings,
+        r.livingExpense,
+        r.investmentReturn,
+        r.lifeEventsCost,
+        r.closingLiquid,
+        r.realEstateConstant,
+        r.realEstateAppreciated,
+        r.totalNetWorthConstant,
+        r.totalNetWorthAppreciated
+      ].join(','));
+    });
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `MyCFO_Retirement_Schedule_${new Date().getFullYear()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    if (showToast) showToast("Cash flow projection schedule exported to CSV", "success");
+  };
+
   // Wealth Journey Interactive Hover Tooltip Handlers
   const handleSvgMouseMove = useCallback((e) => {
     if (!svgContainerRef.current || !calculations?.svgPoints || calculations.svgPoints.length === 0) return;
@@ -737,8 +834,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       postRetirementRate: Math.max(0.01, Math.min(0.30, (Number(formAssumption.postRetirementRate) || 7) / 100)),
       inflationRate: Math.max(0.01, Math.min(0.25, (Number(formAssumption.inflationRate) || 6) / 100)),
       healthcareInflationRate: Math.max(0.01, Math.min(0.30, (Number(formAssumption.healthcareInflationRate) || 8) / 100)),
-      safeWithdrawalRate: Math.max(0.01, Math.min(0.15, (Number(formAssumption.safeWithdrawalRate) || 4) / 100)),
-      recommendedSavingsRate: Math.max(0.05, Math.min(0.80, (Number(formAssumption.recommendedSavingsRate) || 20) / 100)),
+      safeWithdrawalRate: Number(assumptions.safeWithdrawalRate) || 0.04,
+      recommendedSavingsRate: Number(assumptions.recommendedSavingsRate) || 0.20,
     };
 
     DB.setObj('retirement_assumptions', validated);
@@ -996,7 +1093,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               <RetirementInfoTooltip
                 title="Retirement Intelligence Engine"
                 content="Live multi-bucket actuarial simulation modeling pre-retirement wealth accumulation and post-retirement longevity drawdown."
-                formula="Multi-Asset Class Growth (Equity 12%, Debt 7%, Gold 8%, Real Estate 7%, Retirals 8%) + Proportional Drawdown"
+                formula="Multi-Asset Class Growth (Equity 12%, Debt 7%, Gold 8%, Real Estate 4%, Retirals 8%) + Proportional Drawdown"
                 position="bottom-left"
               />
             </div>
@@ -1006,6 +1103,26 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
+            <button 
+              type="button"
+              onClick={() => setShowKidsEduModal(true)}
+              className="flex items-center gap-2 px-4 py-2 border border-emerald-600/40 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 rounded-lg font-bold text-xs transition-colors cursor-pointer shadow-2xs"
+              title="Child Higher Education Financial Forecast & Monthly SIP Calculator"
+            >
+              <span className="material-symbols-outlined text-[18px] text-emerald-700">school</span>
+              Kids Education Forecast
+            </button>
+
+            <button 
+              type="button"
+              onClick={() => setActiveModal('schedule')}
+              className="flex items-center gap-2 px-4 py-2 border border-[#1b6b51]/40 bg-[#e1f0da]/60 text-[#002d1f] hover:bg-[#e1f0da] rounded-lg font-bold text-xs transition-colors cursor-pointer shadow-2xs"
+              title="View Full Year-by-Year Cash Flow Projection Table"
+            >
+              <span className="material-symbols-outlined text-[18px] text-[#1b6b51]">calendar_view_month</span>
+              Year-by-Year Schedule
+            </button>
+
             <button 
               type="button"
               onClick={handleRecalculatePlan}
@@ -1021,7 +1138,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               className="flex items-center gap-2 px-4 py-2 bg-[#1b6b51] text-white rounded-lg font-bold text-xs hover:bg-[#14533e] transition-all cursor-pointer border-none shadow-xs"
             >
               <span className="material-symbols-outlined text-[18px]">tune</span>
-              Plan Settings
+              Retirement Plan Settings
             </button>
           </div>
         </header>
@@ -1095,7 +1212,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 title="Sustainable Monthly Withdrawal"
                 content="The safe monthly income your accumulated nest egg can provide in retirement without risking premature depletion over a 35+ year span."
                 formula="Monthly Withdrawal = (Corpus at Retirement × 4% SWR) / 12"
-                details={`Equivalent to ₹${formatINR(calculations.realMonthlyIncomeAtRetirement)}/mo in today's purchasing power (adjusted for inflation).`}
+                details={`Equivalent to ${formatCurrencyLocalized(calculations.realMonthlyIncomeAtRetirement)}/mo in today's purchasing power (adjusted for inflation).`}
                 position="bottom-left"
               />
             </div>
@@ -1220,7 +1337,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
                 <RetirementInfoTooltip
                   title="Multi-Bucket Wealth Journey Model"
-                  content="Exact year-by-year trajectory. Pre-retirement accumulates savings into asset buckets (Equity 12%, Debt 7%, Gold 8%, Real Estate 7%, Retirals 8%). Post-retirement subtracts inflated living expenses proportionally across all active buckets. Hover over any point on the journey to inspect age details."
+                  content="Exact year-by-year trajectory. Pre-retirement accumulates savings into asset buckets (Equity 12%, Debt 7%, Gold 8%, Real Estate 4%, Retirals 8%). Post-retirement subtracts inflated living expenses proportionally across all active buckets. Hover over any point on the journey to inspect age details."
                   formula="Accumulation: Corpus × (1 + r) + Contribution - LifeEvents | Drawdown: Bucket[k] × (1 + r[k]) - NetExpense × (Bucket[k] / Total)"
                   position="bottom-left"
                 />
@@ -1375,7 +1492,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
                     {/* Exact Full Value */}
                     <div className="text-[10px] text-slate-400/90 text-right -mt-1 font-mono">
-                      ₹{Number(hoveredWealthPoint.corpus || 0).toLocaleString('en-IN')}
+                      {currencySymbol}{Number(hoveredWealthPoint.corpus || 0).toLocaleString(isUS ? 'en-US' : 'en-IN')}
                     </div>
 
                     {/* Return Rate Applied */}
@@ -1529,13 +1646,22 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             <div className="flex gap-2 mt-4">
               <button 
                 type="button"
+                onClick={() => setShowKidsEduModal(true)}
+                className="px-2.5 py-2 bg-gradient-to-r from-emerald-700 to-teal-800 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1 hover:brightness-110 shadow-xs cursor-pointer"
+                title="Forecast Child Higher Education & Required Monthly SIP"
+              >
+                <span className="material-symbols-outlined text-[15px]">school</span>
+                Kids Education
+              </button>
+              <button 
+                type="button"
                 onClick={() => {
                   handleCancelEditLifeEvent();
                   setActiveModal('life_events');
                 }}
                 className="flex-1 py-2 text-[#002d1f] font-bold text-xs border border-[#bfc9c2]/50 rounded-lg flex items-center justify-center gap-1 hover:bg-[#f2f4f1] transition-colors cursor-pointer"
               >
-                Manage Life Events ({lifeEvents.length})
+                Manage ({lifeEvents.length})
                 <span className="material-symbols-outlined text-[16px]">chevron_right</span>
               </button>
               <button 
@@ -1863,7 +1989,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     </div>
                     <RetirementInfoTooltip
                       title="Actuarial & Return Assumptions"
-                      content="Configurable rates driving the planning engine: Pre-Retirement (11%), Post-Retirement (7%), CPI Inflation (6%), Medical Inflation (8%), and Safe Withdrawal Rate (4%)."
+                      content="Configurable rates driving the planning engine: Pre-Retirement Returns, Post-Retirement Returns, CPI Inflation, and Medical Inflation."
                       position="top-right"
                     />
                   </div>
@@ -1874,7 +2000,6 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     <div>Target Corpus: <strong className="text-[#002d1f] font-black">{formatINR(calculations.requiredCorpus, true)}</strong></div>
                     <div>Returns: <strong>{(safeAssumptions.preRetirementRate * 100).toFixed(1)}% / {(safeAssumptions.postRetirementRate * 100).toFixed(1)}%</strong></div>
                     <div>Inflation: <strong>{(safeAssumptions.inflationRate * 100).toFixed(1)}%</strong> (Med: {((safeAssumptions.healthcareInflationRate || 0.08) * 100).toFixed(1)}%)</div>
-                    <div>SWR / Savings: <strong>{(safeAssumptions.safeWithdrawalRate * 100).toFixed(1)}% / {(safeAssumptions.recommendedSavingsRate * 100).toFixed(0)}%</strong></div>
                   </div>
                 </div>
                 <button 
@@ -2002,32 +2127,6 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Safe Withdrawal Rate (%)</label>
-                  <input 
-                    type="number" 
-                    step="0.1" 
-                    min="1"
-                    max="15"
-                    value={formAssumption.safeWithdrawalRate} 
-                    onChange={e => setFormAssumption({ ...formAssumption, safeWithdrawalRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Recommended Savings Rate (%)</label>
-                  <input 
-                    type="number" 
-                    step="1" 
-                    min="5"
-                    max="80"
-                    value={formAssumption.recommendedSavingsRate} 
-                    onChange={e => setFormAssumption({ ...formAssumption, recommendedSavingsRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-[#bfc9c2]/30">
@@ -2062,28 +2161,48 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 {incomeSources.map(inc => {
                   const resolvedName = getOwnerName(inc.owner_id, inc.owner);
                   const resolvedRel = getOwnerRelationship(inc.owner_id, inc.owner);
+                  const isSalary = isSalaryIncomeSource(inc);
+                  const owner = (owners || []).find(o => String(o.id) === String(inc.owner_id)) || (inc.owner ? (owners || []).find(o => o.name === inc.owner) : null) || primaryOwner;
+                  const ownerAge = getOwnerAge(owner, Number(safeAssumptions.currentAge) || defaultUserAge);
+                  const retirementAge = Number(safeAssumptions.retirementAge) || 58;
+                  const isRetired = ownerAge >= retirementAge;
+
                   return (
                     <div key={inc.id} className={`flex items-center justify-between p-3 rounded-lg border text-sm transition-all ${
                       editingItem?.id === inc.id 
                         ? 'bg-[#e1f0da]/50 border-[#1b6b51]' 
-                        : 'bg-[#f8faf6] border-[#bfc9c2]/30'
+                        : isRetired && isSalary ? 'bg-amber-50/50 border-amber-200' : 'bg-[#f8faf6] border-[#bfc9c2]/30'
                     }`}>
                       <div>
-                        <div className="font-bold text-[#191c1a] flex items-center gap-1.5">
+                        <div className="font-bold text-[#191c1a] flex items-center gap-1.5 flex-wrap">
                           {inc.name}
                           {editingItem?.id === inc.id && (
                             <span className="px-1.5 py-0.2 bg-[#1b6b51] text-white text-[9px] font-bold rounded">Editing</span>
+                          )}
+                          {isRetired && isSalary && (
+                            <span className="px-2 py-0.5 bg-amber-100 text-[#725c00] border border-amber-300 text-[10px] font-black rounded-md flex items-center gap-1">
+                              🌴 Retired (Age {ownerAge} ≥ {retirementAge}: Salary = {currencySymbol}0)
+                            </span>
                           )}
                         </div>
                         <div className="text-xs text-[#404944] flex items-center gap-1.5 mt-0.5">
                           <span className="px-2 py-0.5 bg-[#e1f0da] text-[#1b6b51] rounded-full text-[10px] font-bold border border-[#1b6b51]/20 flex items-center gap-1">
                             <span className="material-symbols-outlined text-[12px]">person</span>
-                            {resolvedName} {resolvedRel ? `(${resolvedRel})` : ''}
+                            {resolvedName} {resolvedRel ? `(${resolvedRel})` : ''} • Age {ownerAge}
                           </span>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#002d1f] mr-1">{formatINR(inc.amount, true)} / yr</span>
+                        <div className="text-right mr-1">
+                          {isRetired && isSalary ? (
+                            <div>
+                              <div className="font-black text-[#725c00] text-sm">{currencySymbol}0 / yr</div>
+                              <div className="text-[10px] text-[#727974] line-through">{formatINR(inc.amount, true)}</div>
+                            </div>
+                          ) : (
+                            <span className="font-bold text-[#002d1f]">{formatINR(inc.amount, true)} / yr</span>
+                          )}
+                        </div>
                         <button 
                           type="button"
                           onClick={() => handleStartEditIncome(inc)}
@@ -2138,7 +2257,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   required
                 />
                 <IndianNumberInput 
-                  placeholder="Annual Amount (₹)"
+                  placeholder={isUS ? "Annual Amount ($)" : "Annual Amount (₹)"}
                   value={formIncome.amount}
                   onChange={val => setFormIncome({ ...formIncome, amount: val })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
@@ -2367,7 +2486,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   required
                 />
                 <IndianNumberInput 
-                  placeholder="Monthly Amount (₹)"
+                  placeholder={isUS ? "Monthly Amount ($)" : "Monthly Amount (₹)"}
                   value={formExpense.monthlyAmount}
                   onChange={val => setFormExpense({ ...formExpense, monthlyAmount: val })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
@@ -2544,7 +2663,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   required
                 />
                 <IndianNumberInput 
-                  placeholder="Amount (₹)"
+                  placeholder={isUS ? "Amount ($)" : "Amount (₹)"}
                   value={formEvent.amount}
                   onChange={val => setFormEvent({ ...formEvent, amount: val })}
                   className="px-3 py-2 border border-[#bfc9c2] rounded-lg text-xs focus:outline-none focus:border-[#1b6b51]"
@@ -2720,6 +2839,371 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         </div>
       )}
 
+      {/* ─── MODAL: YEAR-BY-YEAR CASH FLOW & WEALTH SCHEDULE ─────────────────── */}
+      {activeModal === 'schedule' && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white rounded-2xl shadow-2xl border border-[#bfc9c2]/40 max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            
+            {/* Modal Header */}
+            <div className="p-5 sm:p-6 border-b border-[#bfc9c2]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#f8faf6]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#1b6b51] text-2xl">calendar_view_month</span>
+                  <h3 className="text-xl font-extrabold text-[#002d1f] tracking-tight">
+                    Year-by-Year Retirement Cash Flow &amp; Wealth Schedule
+                  </h3>
+                </div>
+                <p className="text-xs text-[#404944] mt-1">
+                  Canonical simulation modeling opening liquid assets, annual earnings, inflation-adjusted living expenses, investment returns, life events, and physical real estate appreciation.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {/* Real Estate Mode Toggle */}
+                <div className="flex items-center bg-white border border-[#bfc9c2]/50 rounded-lg p-0.5 text-xs">
+                  <button 
+                    type="button"
+                    onClick={() => setScheduleREMode('appreciated')}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
+                      scheduleREMode === 'appreciated' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    4% RE Growth
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setScheduleREMode('constant')}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
+                      scheduleREMode === 'constant' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    Constant RE
+                  </button>
+                </div>
+
+                {/* Unit Selector */}
+                <div className="flex items-center bg-white border border-[#bfc9c2]/50 rounded-lg p-0.5 text-xs">
+                  <button 
+                    type="button"
+                    onClick={() => setScheduleUnit('cr')}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
+                      scheduleUnit === 'cr' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    {isUS ? '$ Millions' : '₹ Cr'}
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setScheduleUnit('lakh')}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
+                      scheduleUnit === 'lakh' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    {isUS ? '$ Thousands' : '₹ Lakh'}
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setScheduleUnit('inr')}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
+                      scheduleUnit === 'inr' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    {isUS ? 'Exact $' : 'Exact ₹'}
+                  </button>
+                </div>
+
+                {/* CSV Export Button */}
+                <button 
+                  type="button"
+                  onClick={handleExportScheduleCSV}
+                  className="px-3 py-1.5 bg-white border border-[#bfc9c2] text-[#002d1f] hover:bg-[#f1f4f0] rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title="Export Schedule to CSV"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">download</span>
+                  Export CSV
+                </button>
+
+                {/* Close Button */}
+                <button 
+                  type="button"
+                  onClick={() => setActiveModal(null)} 
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-[#404944] hover:text-[#191c1a] hover:bg-[#ecefeb] text-lg font-bold cursor-pointer bg-transparent border-none p-0"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body & Milestone Overview Cards */}
+            <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-6">
+              
+              {/* Top Key Milestones Summary (Matching Word Doc Milestones) */}
+              {(() => {
+                const retM = yearByYearSchedule.find(r => r.age === Number(safeAssumptions.retirementAge)) || yearByYearSchedule[0];
+                const age70M = yearByYearSchedule.find(r => r.age === 70) || yearByYearSchedule[Math.min(yearByYearSchedule.length - 1, 14)];
+                const age80M = yearByYearSchedule.find(r => r.age === 80) || yearByYearSchedule[Math.min(yearByYearSchedule.length - 1, 24)];
+                const termM = yearByYearSchedule[yearByYearSchedule.length - 1];
+
+                const formatM = (val) => formatINR(val, true);
+
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    {/* Milestone 1: At Retirement */}
+                    <div className="p-3.5 bg-[#e1f0da]/40 border border-[#1b6b51]/30 rounded-xl flex flex-col justify-between shadow-2xs">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-black uppercase text-[#1b6b51] tracking-wider mb-1">
+                          <span>AT RETIREMENT (AGE {safeAssumptions.retirementAge})</span>
+                          <span className="material-symbols-outlined text-[14px]">flag</span>
+                        </div>
+                        <div className="text-lg font-extrabold text-[#002d1f]">
+                          {formatM(scheduleREMode === 'appreciated' ? retM?.totalNetWorthAppreciated : retM?.totalNetWorthConstant)}
+                        </div>
+                        <div className="text-[11px] text-[#404944] mt-1 space-y-0.5">
+                          <div className="flex justify-between">
+                            <span>Liquid Assets:</span>
+                            <span className="font-bold text-[#002d1f]">{formatM(retM?.closingLiquid)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Real Estate:</span>
+                            <span className="font-bold text-[#725c00]">{formatM(scheduleREMode === 'appreciated' ? retM?.realEstateAppreciated : retM?.realEstateConstant)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Milestone 2: At Age 70 */}
+                    <div className="p-3.5 bg-white border border-[#bfc9c2]/40 rounded-xl flex flex-col justify-between shadow-2xs">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#404944] tracking-wider mb-1">
+                          <span>AT AGE 70</span>
+                          <span className="material-symbols-outlined text-[14px]">schedule</span>
+                        </div>
+                        <div className="text-lg font-extrabold text-[#002d1f]">
+                          {formatM(scheduleREMode === 'appreciated' ? age70M?.totalNetWorthAppreciated : age70M?.totalNetWorthConstant)}
+                        </div>
+                        <div className="text-[11px] text-[#404944] mt-1 space-y-0.5">
+                          <div className="flex justify-between">
+                            <span>Liquid Assets:</span>
+                            <span className="font-bold text-[#002d1f]">{formatM(age70M?.closingLiquid)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Real Estate:</span>
+                            <span className="font-bold text-[#725c00]">{formatM(scheduleREMode === 'appreciated' ? age70M?.realEstateAppreciated : age70M?.realEstateConstant)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Milestone 3: At Age 80 */}
+                    <div className="p-3.5 bg-white border border-[#bfc9c2]/40 rounded-xl flex flex-col justify-between shadow-2xs">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#404944] tracking-wider mb-1">
+                          <span>AT AGE 80</span>
+                          <span className="material-symbols-outlined text-[14px]">timeline</span>
+                        </div>
+                        <div className="text-lg font-extrabold text-[#002d1f]">
+                          {formatM(scheduleREMode === 'appreciated' ? age80M?.totalNetWorthAppreciated : age80M?.totalNetWorthConstant)}
+                        </div>
+                        <div className="text-[11px] text-[#404944] mt-1 space-y-0.5">
+                          <div className="flex justify-between">
+                            <span>Liquid Assets:</span>
+                            <span className="font-bold text-[#002d1f]">{formatM(age80M?.closingLiquid)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Real Estate:</span>
+                            <span className="font-bold text-[#725c00]">{formatM(scheduleREMode === 'appreciated' ? age80M?.realEstateAppreciated : age80M?.realEstateConstant)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Milestone 4: Terminal at Target Age */}
+                    <div className="p-3.5 bg-white border border-[#bfc9c2]/40 rounded-xl flex flex-col justify-between shadow-2xs">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#404944] tracking-wider mb-1">
+                          <span>AT LIFE EXPECTANCY (AGE {safeAssumptions.targetAge})</span>
+                          <span className="material-symbols-outlined text-[14px]">elderly</span>
+                        </div>
+                        <div className="text-lg font-extrabold text-[#002d1f]">
+                          {formatM(scheduleREMode === 'appreciated' ? termM?.totalNetWorthAppreciated : termM?.totalNetWorthConstant)}
+                        </div>
+                        <div className="text-[11px] text-[#404944] mt-1 space-y-0.5">
+                          <div className="flex justify-between">
+                            <span>Liquid Assets:</span>
+                            <span className="font-bold text-[#002d1f]">{formatM(termM?.closingLiquid)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Real Estate:</span>
+                            <span className="font-bold text-[#725c00]">{formatM(scheduleREMode === 'appreciated' ? termM?.realEstateAppreciated : termM?.realEstateConstant)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Full Projection Table */}
+              <div className="border border-[#bfc9c2]/40 rounded-xl overflow-hidden shadow-xs bg-white">
+                <div className="overflow-x-auto max-h-[50vh]">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-[#f1f4f0] text-[#002d1f] sticky top-0 z-10 border-b border-[#bfc9c2]/40 shadow-2xs">
+                      <tr className="font-extrabold text-[11px]">
+                        <th className="py-3 px-3">YEAR</th>
+                        <th className="py-3 px-2 text-center">AGE</th>
+                        <th className="py-3 px-2 text-center">PHASE</th>
+                        <th className="py-3 px-3 text-right">OPENING LIQUID</th>
+                        <th className="py-3 px-3 text-right">EARNINGS / INFLOW</th>
+                        <th className="py-3 px-3 text-right">EXPENSE</th>
+                        <th className="py-3 px-3 text-right">RETURN ({(safeAssumptions.preRetirementRate * 100).toFixed(0)}% / {(safeAssumptions.postRetirementRate * 100).toFixed(0)}%)</th>
+                        <th className="py-3 px-3 text-right">LIFE EVENTS</th>
+                        <th className="py-3 px-3 text-right bg-[#e1f0da]/40">CLOSING LIQUID</th>
+                        <th className="py-3 px-3 text-right">REAL ESTATE {scheduleREMode === 'appreciated' ? '(@ 4%)' : '(CONST.)'}</th>
+                        <th className="py-3 px-3 text-right bg-[#002d1f] text-white">TOTAL NET WORTH</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#bfc9c2]/20 font-medium">
+                      {yearByYearSchedule.map((row) => {
+                        const isRetAge = row.age === Number(safeAssumptions.retirementAge);
+                        const isMilestoneAge = [70, 75, 80, 85, Number(safeAssumptions.targetAge)].includes(row.age);
+
+                        const fmt = (val) => {
+                          if (val === undefined || val === null || isNaN(val)) return '—';
+                          if (val === 0) return '—';
+                          if (isUS) {
+                            if (scheduleUnit === 'cr') return `${currencySymbol}${(val / 1000000).toFixed(2)} M`;
+                            if (scheduleUnit === 'lakh') return `${currencySymbol}${(val / 1000).toFixed(1)} K`;
+                            return `${currencySymbol}${Math.round(val).toLocaleString('en-US')}`;
+                          }
+                          if (scheduleUnit === 'cr') return `₹${(val / 10000000).toFixed(2)} Cr`;
+                          if (scheduleUnit === 'lakh') return `₹${(val / 100000).toFixed(2)} L`;
+                          return `₹${Math.round(val).toLocaleString('en-IN')}`;
+                        };
+
+                        const reVal = scheduleREMode === 'appreciated' ? row.realEstateAppreciated : row.realEstateConstant;
+                        const totVal = scheduleREMode === 'appreciated' ? row.totalNetWorthAppreciated : row.totalNetWorthConstant;
+
+                        return (
+                          <tr 
+                            key={row.year} 
+                            className={`transition-colors ${
+                              isRetAge 
+                                ? 'bg-emerald-50/80 font-bold' 
+                                : isMilestoneAge 
+                                ? 'bg-amber-50/40' 
+                                : 'hover:bg-[#f8faf6]'
+                            }`}
+                          >
+                            <td className="py-2.5 px-3 font-bold text-[#002d1f]">{row.year}</td>
+                            <td className="py-2.5 px-2 text-center font-bold">{row.age}</td>
+                            <td className="py-2.5 px-2 text-center">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                isRetAge 
+                                  ? 'bg-[#1b6b51] text-white' 
+                                  : row.phase === 'Accumulation' 
+                                  ? 'bg-[#e1f0da] text-[#1b6b51]' 
+                                  : 'bg-sky-100 text-sky-800'
+                              }`}>
+                                {isRetAge ? 'Retirement' : row.phase}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-slate-700">{fmt(row.openingLiquid)}</td>
+                            <td className="py-2.5 px-3 text-right font-mono text-emerald-700">
+                              {row.earnings > 0 ? `+${fmt(row.earnings)}` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-amber-700">
+                              {row.livingExpense > 0 ? `-${fmt(row.livingExpense)}` : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-[#002d1f]">
+                              +{fmt(row.investmentReturn)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-rose-700">
+                              {row.lifeEventsCost > 0 ? (
+                                <span className="font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                                  -{fmt(row.lifeEventsCost)}
+                                </span>
+                              ) : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[#002d1f] bg-[#e1f0da]/30">
+                              {fmt(row.closingLiquid)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-[#725c00]">
+                              {fmt(reVal)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-extrabold text-[#002d1f] bg-[#f8faf6]">
+                              {fmt(totVal)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Methodology & Actuarial Formula Audit Callout */}
+              <div className="p-4 bg-[#f8faf6] rounded-xl border border-[#bfc9c2]/40 text-xs text-[#404944] space-y-2">
+                <div className="flex items-center gap-1.5 font-extrabold text-[#002d1f] text-xs uppercase tracking-wider">
+                  <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">verified</span>
+                  Mathematical Formulas &amp; Actuarial Engine Specification
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] leading-relaxed pt-1">
+                  <div>
+                    <strong className="text-[#002d1f]">1. Liquid Compounding &amp; Drawdown:</strong>
+                    <div className="font-mono text-[10px] bg-white p-1.5 rounded border border-[#bfc9c2]/30 mt-0.5 text-[#002d1f]">
+                      ClosingLiquid(t) = OpeningLiquid(t) + Return(t) + Earnings(t) - LivingExpenses(t) - LifeEvents(t)
+                    </div>
+                  </div>
+                  <div>
+                    <strong className="text-[#002d1f]">2. Physical Real Estate Appreciation:</strong>
+                    <div className="font-mono text-[10px] bg-white p-1.5 rounded border border-[#bfc9c2]/30 mt-0.5 text-[#725c00]">
+                      RealEstate(t) = RealEstate(t-1) × (1 + 4% Appreciation) [Tracked separately from Liquid Pool]
+                    </div>
+                  </div>
+                  <div>
+                    <strong className="text-[#002d1f]">3. Inflation-Adjusted Living Expenses:</strong>
+                    <div className="font-mono text-[10px] bg-white p-1.5 rounded border border-[#bfc9c2]/30 mt-0.5 text-amber-800">
+                      LivingExpense(t) = CurrentExpense × (1 + {(safeAssumptions.inflationRate * 100).toFixed(1)}%)^(Year - {new Date().getFullYear()})
+                    </div>
+                  </div>
+                  <div>
+                    <strong className="text-[#002d1f]">4. Total Net Worth Balance:</strong>
+                    <div className="font-mono text-[10px] bg-white p-1.5 rounded border border-[#bfc9c2]/30 mt-0.5 text-[#002d1f]">
+                      TotalNetWorth(t) = ClosingLiquid(t) + RealEstate(t) - Liabilities(t)
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-[#bfc9c2]/30 flex justify-between items-center bg-[#f8faf6]">
+              <div className="text-xs text-[#404944] font-medium">
+                Showing {yearByYearSchedule.length} years of projection (Age {safeAssumptions.currentAge || defaultUserAge} → {safeAssumptions.targetAge || 95})
+              </div>
+              <button 
+                type="button" 
+                onClick={() => setActiveModal(null)} 
+                className="px-5 py-2 bg-[#002d1f] text-white rounded-lg text-xs font-bold hover:bg-[#002116] cursor-pointer border-none shadow-xs"
+              >
+                Done
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {/* Kids Education Financial Forecast Modal */}
+      <KidsEducationForecastModal
+        isOpen={showKidsEduModal}
+        onClose={() => setShowKidsEduModal(false)}
+        owners={owners}
+        showToast={showToast}
+      />
+
     </div>
   );
 }
+

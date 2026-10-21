@@ -3,19 +3,19 @@ import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { customAssetsApi } from '../utils/customAssetsApi';
 import { ownerName, SectionNavigationContext, ConfirmDialog, IndianNumberInput } from './SharedComponents';
+import { formatCurrencyLocalized, getCurrencySymbol } from '../utils/localeConfig';
 
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
-  const num = Number(value) || 0;
-  const absNum = Math.abs(num);
-  const formatted = absNum.toLocaleString('en-IN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  const prefix = num < 0 ? '-' : '';
-  return showSymbol ? `${prefix}₹${formatted}` : `${prefix}${formatted}`;
+  const formatted = formatCurrencyLocalized(value, false, decimals > 0);
+  if (!showSymbol) {
+    const sym = getCurrencySymbol();
+    return formatted.replace(sym, '').trim();
+  }
+  return formatted;
 };
 
 export default function CustomAssetPage({ assetType, onNavigateToSection, owners = [], showToast }) {
+  const currencySymbol = getCurrencySymbol();
   const [currentType, setCurrentType] = useState(assetType);
   const [holdings, setHoldings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -137,7 +137,7 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
     fieldSchema.forEach(f => {
       if (f.type === 'currency' || f.type === 'number' || f.type === 'percentage') {
         if (submissionValues[f.key] !== '' && submissionValues[f.key] !== undefined && submissionValues[f.key] !== null) {
-          const raw = String(submissionValues[f.key]).replace(/₹|,/g, '').trim();
+          const raw = String(submissionValues[f.key]).replace(/[₹$,]/g, '').trim();
           submissionValues[f.key] = raw !== '' && !isNaN(Number(raw)) ? Number(raw) : 0;
         }
       }
@@ -245,7 +245,7 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
               const matchField = fieldSchema.find(f => f.label.toLowerCase() === header || f.key.toLowerCase() === header);
               if (matchField) {
                 if (matchField.type === 'currency' || matchField.type === 'number' || matchField.type === 'percentage') {
-                  const sanitized = String(val || '').replace(/₹|,/g, '').trim();
+                  const sanitized = String(val || '').replace(/[₹$,]/g, '').trim();
                   vals[matchField.key] = sanitized !== '' && !isNaN(Number(sanitized)) ? Number(sanitized) : 0;
                 } else {
                   vals[matchField.key] = val;
@@ -297,18 +297,17 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
   return (
     <div className="w-full max-w-7xl mx-auto space-y-6 animate-fadeIn pb-16">
       
-      {/* 1. Breadcrumb & Back navigation */}
+      {/* 1. Breadcrumb navigation */}
       <div className="flex items-center justify-between text-xs text-[#404944]">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => onNavigateToSection ? onNavigateToSection('assets') : (goBack && goBack())}
-            className="flex items-center gap-1 text-[#004532] hover:text-[#002d1f] font-bold transition-colors bg-transparent border-none cursor-pointer p-0"
+            className="text-[#004532] hover:text-[#002d1f] font-bold hover:underline transition-colors bg-transparent border-none cursor-pointer p-0"
           >
-            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-            <span>Assets</span>
+            Assets
           </button>
-          <span>›</span>
+          <span className="text-[#bec9c2] font-semibold">›</span>
           <span className="font-bold text-[#191c1a]">{assetClassName}</span>
         </div>
 
@@ -629,7 +628,7 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
                         />
                       ) : isCurrency ? (
                         <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-[#004532]">₹</span>
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-[#004532]">{currencySymbol}</span>
                           <IndianNumberInput
                             required={f.required}
                             value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
