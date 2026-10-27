@@ -1,0 +1,25 @@
+{
+  "name": "MyCFO V10.1 — Sovereign Family Office",
+  "short_name": "MyCFO",
+  "description": "Sovereign Private Financial Office Operating System",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#004532",
+  "theme_color": "#004532",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/app/mycfo-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/app/mycfo-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

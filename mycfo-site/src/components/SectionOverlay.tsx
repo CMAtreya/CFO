@@ -105,25 +105,44 @@ export const SectionOverlay: React.FC = () => {
             {/* Direct Action Buttons for Active Platform */}
             <div className="hero-cta-group" style={{ display: 'flex', gap: '1rem', marginTop: '1.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
               {selectedPlatform === 'ios' ? (
-                <button
-                  onClick={() => window.dispatchEvent(new CustomEvent('mycfo:open-ios-pwa-prompt'))}
-                  className="cta-gradient-button"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.55rem',
-                    padding: '0.85rem 1.75rem',
-                    fontSize: '0.95rem',
-                    fontWeight: 700,
-                    borderRadius: 'var(--radius-full)',
-                    boxShadow: '0 8px 24px -6px rgba(16, 185, 129, 0.4)',
-                    cursor: 'pointer',
-                    border: 'none',
-                  }}
-                >
-                  <span>Install Instant Safari App (PWA)</span>
-                  <span style={{ fontSize: '1.1rem' }}>📱</span>
-                </button>
+                <div style={{ display: 'inline-flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <a
+                    href="/app/"
+                    className="cta-gradient-button"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.55rem',
+                      padding: '0.85rem 1.75rem',
+                      fontSize: '0.95rem',
+                      fontWeight: 700,
+                      borderRadius: 'var(--radius-full)',
+                      boxShadow: '0 8px 24px -6px rgba(16, 185, 129, 0.4)',
+                      textDecoration: 'none',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    <span>Launch MyCFO Web App (iOS)</span>
+                    <span style={{ fontSize: '1.1rem' }}>↗</span>
+                  </a>
+                  <button
+                    onClick={() => window.dispatchEvent(new CustomEvent('mycfo:open-ios-pwa-prompt'))}
+                    className="cta-secondary-button"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.55rem',
+                      padding: '0.85rem 1.4rem',
+                      fontSize: '0.92rem',
+                      fontWeight: 700,
+                      borderRadius: 'var(--radius-full)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>Install Safari App (PWA)</span>
+                    <span style={{ fontSize: '1.1rem' }}>📱</span>
+                  </button>
+                </div>
               ) : (
                 <a
                   href={activePlatformInfo.url}
@@ -898,8 +917,8 @@ export const SectionOverlay: React.FC = () => {
               </div>
 
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <button
-                  onClick={() => window.dispatchEvent(new CustomEvent('mycfo:open-ios-pwa-prompt'))}
+                <a
+                  href="/app/"
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -912,8 +931,28 @@ export const SectionOverlay: React.FC = () => {
                     borderRadius: 'var(--radius-full)',
                     width: '100%',
                     boxSizing: 'border-box',
+                    textDecoration: 'none',
+                    color: '#FFFFFF',
+                  }}
+                >
+                  <span>Launch MyCFO Web App</span>
+                  <span>↗</span>
+                </a>
+                <button
+                  onClick={() => window.dispatchEvent(new CustomEvent('mycfo:open-ios-pwa-prompt'))}
+                  className="cta-secondary-button"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.5rem',
+                    padding: '0.65rem 1.15rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    borderRadius: 'var(--radius-full)',
+                    width: '100%',
+                    boxSizing: 'border-box',
                     cursor: 'pointer',
-                    border: 'none',
                   }}
                 >
                   <span>Install Safari App (PWA)</span>

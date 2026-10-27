@@ -4,6 +4,11 @@
   "outputDirectory": "dist",
   "redirects": [
     {
+      "source": "/app",
+      "destination": "/app/",
+      "permanent": true
+    },
+    {
       "source": "/downloads/MyCFO-Setup.exe",
       "destination": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-Setup.exe",
       "permanent": false
@@ -31,7 +36,15 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!downloads/|.*\\.[\\w]+$).*)",
+      "source": "/app/",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/app/((?!.*\\.[\\w]+$).*)",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/((?!downloads/|app/|.*\\.[\\w]+$).*)",
       "destination": "/index.html"
     }
   ]

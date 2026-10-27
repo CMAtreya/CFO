@@ -155,7 +155,7 @@ export const IosPwaInstallPrompt: React.FC = () => {
           />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#004532' }}>MyCFO V10</span>
+              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#004532' }}>MyCFO V10.1</span>
               <span
                 style={{
                   fontSize: '0.62rem',
@@ -274,41 +274,63 @@ export const IosPwaInstallPrompt: React.FC = () => {
           <span>✓ Face ID Ready</span>
         </div>
 
-        {/* Action Buttons: Close / Dismiss */}
-        <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
-          <button
-            onClick={handleDismiss}
+        {/* Action Buttons: Launch Web App & PWA Installation */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+          <a
+            href="/app/"
             style={{
-              flex: 1,
-              padding: '0.75rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.5rem',
+              padding: '0.85rem 1.25rem',
               borderRadius: 'var(--radius-full, 9999px)',
-              background: '#004532',
+              background: 'linear-gradient(135deg, #004532 0%, #10B981 100%)',
               color: '#FFFFFF',
-              border: 'none',
-              fontSize: '0.88rem',
+              textDecoration: 'none',
+              fontSize: '0.92rem',
               fontWeight: 700,
-              cursor: 'pointer',
-              boxShadow: '0 4px 14px rgba(0, 69, 50, 0.3)',
+              boxShadow: '0 4px 16px rgba(16, 185, 129, 0.35)',
+              textAlign: 'center',
             }}
           >
-            I Understand / Added ✓
-          </button>
+            <span>Launch MyCFO Web App Now ↗</span>
+          </a>
 
-          <button
-            onClick={handleDismiss}
-            style={{
-              padding: '0.75rem 1.25rem',
-              borderRadius: 'var(--radius-full, 9999px)',
-              background: 'transparent',
-              color: '#475569',
-              border: '1px solid rgba(0, 69, 50, 0.15)',
-              fontSize: '0.84rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Maybe Later
-          </button>
+          <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'center' }}>
+            <button
+              onClick={handleDismiss}
+              style={{
+                flex: 1,
+                padding: '0.7rem',
+                borderRadius: 'var(--radius-full, 9999px)',
+                background: '#004532',
+                color: '#FFFFFF',
+                border: 'none',
+                fontSize: '0.84rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Added to Home Screen ✓
+            </button>
+
+            <button
+              onClick={handleDismiss}
+              style={{
+                padding: '0.7rem 1.15rem',
+                borderRadius: 'var(--radius-full, 9999px)',
+                background: 'transparent',
+                color: '#475569',
+                border: '1px solid rgba(0, 69, 50, 0.15)',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
 

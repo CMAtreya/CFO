@@ -25,6 +25,14 @@ const LandingPage: React.FC = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    // If launched as a standalone PWA on iOS or mobile, immediately redirect to the MyCFO application
+    const isStandalone = (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches;
+    if (isStandalone && !window.location.pathname.startsWith('/app')) {
+      window.location.replace('/app/');
+      return;
+    }
+
     // Check accessibility & device
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     setReducedMotion(motionQuery.matches);
