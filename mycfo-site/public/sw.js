@@ -3,7 +3,7 @@
  * Ensures full PWA compliance for 1-click install on Android, iOS, and Desktop.
  */
 
-const CACHE_NAME = 'mycfo-v10.1-v1';
+const CACHE_NAME = 'mycfo-v10.2-v1';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
