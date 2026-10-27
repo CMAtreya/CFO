@@ -4,22 +4,22 @@
   "platforms": {
     "windows": {
       "filename": "MyCFO-Setup.exe",
-      "url": "/downloads/MyCFO-Setup.exe",
+      "url": "https://github.com/CMAtreya/CFO/releases/latest/download/MyCFO-Setup.exe",
       "sizeBytes": 120811833,
       "sha512Hex": "f515be285a7c953e37d49b2150a7ecab31f4037d27cbf660180b037e002d12d9bfabdeea359d37fd15f1f1613c111b0a0463975ad2f27f2c27a1afb7c0cbe010",
-      "portableUrl": "https://github.com/CMAtreya/MyCFO/releases/latest/download/MyCFO-Portable.exe",
+      "portableUrl": "https://github.com/CMAtreya/CFO/releases/latest/download/MyCFO-Portable.exe",
       "minOS": "Windows 10 / 11 (64-bit)"
     },
     "macos": {
       "filename": "MyCFO-Universal.dmg",
-      "url": "/downloads/MyCFO-Universal.dmg",
+      "url": "https://github.com/CMAtreya/CFO/releases/latest/download/MyCFO-Universal.dmg",
       "sizeBytes": 5242880,
       "sha512Hex": "a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
       "minOS": "macOS 12+ (Apple Silicon M1/M2/M3/M4 & Intel)"
     },
     "android": {
       "filename": "MyCFO-v10.apk",
-      "url": "/downloads/MyCFO-v10.apk",
+      "url": "https://github.com/CMAtreya/CFO/releases/latest/download/MyCFO-v10.apk",
       "sizeBytes": 3145728,
       "sha512Hex": "b2c3d4e5f6a17890123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
       "minOS": "Android 10.0+ (ARM64 & x86_64)",

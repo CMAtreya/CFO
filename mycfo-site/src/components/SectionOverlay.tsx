@@ -736,29 +736,7 @@ export const SectionOverlay: React.FC = () => {
 
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
-                  href="/downloads/MyCFO-Setup.exe"
-                  download="MyCFO-Setup.exe"
-                  className="cta-gradient-button"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem',
-                    padding: '0.7rem 1.15rem',
-                    fontSize: '0.85rem',
-                    textDecoration: 'none',
-                    fontWeight: 700,
-                    borderRadius: 'var(--radius-full)',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <span>Download Installer</span>
-                  <span>↓</span>
-                </a>
-                <a
-                  href="/downloads/MyCFO-Setup.exe"
-                  download="MyCFO-Setup.exe"
+                  href={PLATFORM_DOWNLOADS.windows.url}
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -778,8 +756,7 @@ export const SectionOverlay: React.FC = () => {
                   <span>↓</span>
                 </a>
                 <a
-                  href="/downloads/MyCFO-Portable.exe"
-                  download="MyCFO-Portable.exe"
+                  href={PLATFORM_DOWNLOADS.windows.secondaryUrl}
                   style={{
                     textAlign: 'center',
                     fontSize: '0.75rem',
@@ -815,8 +792,7 @@ export const SectionOverlay: React.FC = () => {
 
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
-                  href="/downloads/MyCFO-Universal.dmg"
-                  download="MyCFO-Universal.dmg"
+                  href={PLATFORM_DOWNLOADS.macos.url}
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -862,8 +838,7 @@ export const SectionOverlay: React.FC = () => {
 
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
-                  href="/downloads/MyCFO-v10.apk"
-                  download="MyCFO-v10.apk"
+                  href={PLATFORM_DOWNLOADS.android.url}
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -1075,8 +1050,7 @@ export const SectionOverlay: React.FC = () => {
                 Manual (PDF)
               </a>
               <a
-                href="/downloads/MyCFO-Setup.exe"
-                download
+                href={PLATFORM_DOWNLOADS.windows.url}
                 style={{ fontSize: '0.82rem', color: '#00674E', textDecoration: 'none', fontWeight: 600 }}
               >
                 Download (.exe)
