@@ -85,3 +85,4 @@ jobs:
           }
 
           node scripts/publish-release.js --token="$env:GH_TOKEN" --tag="${{ steps.prep.outputs.tag }}" --repo="$repo"
+

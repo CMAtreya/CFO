@@ -42,9 +42,10 @@ const releaseDir = path.join(__dirname, '..', 'release');
 
 // Ensure artifacts exist and standardized names
 const artifacts = [
-  { source: 'MyCFO Setup.exe', target: 'MyCFO-Setup.exe', contentType: 'application/octet-stream' },
-  { source: 'MyCFO.exe', target: 'MyCFO-Portable.exe', contentType: 'application/octet-stream' },
-  { source: 'MyCFO.exe', target: 'MyCFO.exe', contentType: 'application/octet-stream' }
+  { source: 'MyCFO Setup.exe', target: 'MyCFO-Setup.exe', contentType: 'application/octet-stream', optional: false },
+  { source: 'MyCFO.exe', target: 'MyCFO-Portable.exe', contentType: 'application/octet-stream', optional: false },
+  { source: 'MyCFO.exe', target: 'MyCFO.exe', contentType: 'application/octet-stream', optional: false },
+  { source: 'latest.yml', target: 'latest.yml', contentType: 'text/yaml', optional: true }
 ];
 
 async function run() {
@@ -55,6 +56,7 @@ async function run() {
     const srcPath = path.join(releaseDir, item.source);
     const destPath = path.join(releaseDir, item.target);
     if (!fs.existsSync(srcPath) && !fs.existsSync(destPath)) {
+      if (item.optional) continue;
       console.error(`❌ Build artifact not found: ${item.source} or ${item.target} in ${releaseDir}`);
       console.log('Please run `npm run electron:build` first before publishing.');
       process.exit(1);
@@ -165,3 +167,4 @@ run().catch(err => {
   console.error('Fatal error:', err);
   process.exit(1);
 });
+
