@@ -16,7 +16,8 @@
     "build:android": "npm run build && npx cap sync android",
     "build:ios": "npm run build && npx cap sync ios",
     "build:mobile": "npm run build && npx cap sync",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "release": "node scripts/publish-release.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -1,0 +1,87 @@
+name: Build & Release Desktop Executable
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release Tag (e.g. v10.2.0)'
+        required: true
+        default: 'v10.2.0'
+      target_repo:
+        description: 'Target Repository for Release (default: CMAtreya/MyCFO-Releases)'
+        required: true
+        default: 'CMAtreya/MyCFO-Releases'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Windows Executables & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Web Application
+        run: npm run build
+
+      - name: Build Windows Electron Executable & Installer
+        run: npx electron-builder --win
+
+      - name: Prepare Release Artifacts
+        id: prep
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag_name }}"
+          if (-not $tag) {
+            $tag = "${{ github.ref_name }}"
+          }
+          if (-not $tag) {
+            $tag = "v10.2.0"
+          }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+          # Standardize filenames
+          if (Test-Path "release/MyCFO Setup.exe") {
+            Copy-Item "release/MyCFO Setup.exe" "release/MyCFO-Setup.exe" -Force
+          }
+          if (Test-Path "release/MyCFO.exe") {
+            Copy-Item "release/MyCFO.exe" "release/MyCFO-Portable.exe" -Force
+          }
+
+          Write-Host "Artifacts ready in release folder:"
+          Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object {
+            Write-Host "  - $($_.Name) ($([math]::Round($_.Length / 1MB, 2)) MB)"
+          }
+
+      - name: Publish Release (to CMAtreya/MyCFO-Releases or current repo)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          $repo = "${{ github.event.inputs.target_repo }}"
+          if (-not $repo) {
+            $repo = "CMAtreya/MyCFO-Releases"
+          }
+          
+          # If no custom RELEASES_TOKEN secret is configured, fallback to publishing to current repo
+          if (-not "${{ secrets.RELEASES_TOKEN }}") {
+            Write-Host "Note: RELEASES_TOKEN secret not set; releasing directly to current repository ${{ github.repository }}."
+            $repo = "${{ github.repository }}"
+          }
+
+          node scripts/publish-release.js --token="$env:GH_TOKEN" --tag="${{ steps.prep.outputs.tag }}" --repo="$repo"
