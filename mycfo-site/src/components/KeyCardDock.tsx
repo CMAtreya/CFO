@@ -44,8 +44,8 @@ export const KeyCardDock: React.FC = () => {
 
   if (!isLoaded) return null;
 
-  const version = releaseData?.version || '10.0.0';
-  const sizeFormatted = releaseData ? formatBytes(releaseData.sizeBytes) : '115 MB';
+  const version = releaseData?.version || '10.1.0';
+  const sizeFormatted = releaseData ? formatBytes(releaseData.sizeBytes) : '120.8 MB';
   const installerUrl = releaseData?.installerUrl || releaseData?.url || 'https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-Setup.exe';
   const portableUrl = releaseData?.portableUrl || 'https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-Portable.exe';
   const activeDownloadUrl = downloadType === 'installer' ? installerUrl : portableUrl;

@@ -35,8 +35,8 @@ export const CTADock: React.FC = () => {
 
   if (!isLoaded) return null;
 
-  const version = releaseData?.version || '10.0.0';
-  const sizeFormatted = releaseData ? formatBytes(releaseData.sizeBytes) : '115 MB';
+  const version = releaseData?.version || '10.1.0';
+  const sizeFormatted = releaseData ? formatBytes(releaseData.sizeBytes) : '120.8 MB';
   const downloadUrl = releaseData?.url || 'https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-Setup.exe';
   const sha512 = releaseData?.sha512 || '';
   const psCommand = generatePowerShellVerification(releaseData?.filename || 'MyCFO-Setup.exe');

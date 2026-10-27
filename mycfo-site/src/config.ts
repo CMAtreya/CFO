@@ -27,6 +27,6 @@ export const CONFIG: AppConfig = {
   staticFallbackUrl: `https://github.com/${import.meta.env.VITE_GITHUB_OWNER || "CMAtreya"}/${import.meta.env.VITE_GITHUB_REPO || "MyCFO-Releases"}/releases/latest/download/MyCFO-Setup.exe`,
   // Default values matching actual built binary if network is offline
   defaultSha512: "9VgOuUwCu8JwxUaNIQ7gV9BEwV/RpDXHpl8gJqWx1jX6Vb0WrpoNtKQpD35ELGsdeOT37N8E0SSiKnmvBFikMA==",
-  defaultSizeBytes: 120824026, // ~115.2 MB
+  defaultSizeBytes: 120824026, // ~120.8 MB
   sessionTtlMs: 10 * 60 * 1000, // 10 minutes cache TTL
 };

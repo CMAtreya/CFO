@@ -737,6 +737,7 @@ export const SectionOverlay: React.FC = () => {
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
                   href={PLATFORM_DOWNLOADS.windows.url}
+                  download="MyCFO-Setup.exe"
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -757,6 +758,7 @@ export const SectionOverlay: React.FC = () => {
                 </a>
                 <a
                   href={PLATFORM_DOWNLOADS.windows.secondaryUrl}
+                  download="MyCFO-Portable.exe"
                   style={{
                     textAlign: 'center',
                     fontSize: '0.75rem',
@@ -793,6 +795,7 @@ export const SectionOverlay: React.FC = () => {
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
                   href={PLATFORM_DOWNLOADS.macos.url}
+                  download="MyCFO-Universal.dmg"
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -839,6 +842,7 @@ export const SectionOverlay: React.FC = () => {
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
                   href={PLATFORM_DOWNLOADS.android.url}
+                  download="MyCFO-v10.apk"
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',
@@ -858,7 +862,7 @@ export const SectionOverlay: React.FC = () => {
                   <span>↓</span>
                 </a>
                 <a
-                  href="/downloads/MyCFO-Android-Project.zip"
+                  href={PLATFORM_DOWNLOADS.android.secondaryUrl}
                   download="MyCFO-Android-Project.zip"
                   style={{
                     textAlign: 'center',
@@ -1051,6 +1055,7 @@ export const SectionOverlay: React.FC = () => {
               </a>
               <a
                 href={PLATFORM_DOWNLOADS.windows.url}
+                download
                 style={{ fontSize: '0.82rem', color: '#00674E', textDecoration: 'none', fontWeight: 600 }}
               >
                 Download (.exe)
