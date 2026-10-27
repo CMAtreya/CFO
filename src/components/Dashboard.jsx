@@ -623,7 +623,7 @@ export function Dashboard({ owners = [], onNavigateToSection, onNavigateToTab, s
               MyCFO Private Family Office
             </span>
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#10b981]/15 text-[#065f46] text-[11px] font-black border border-[#10b981]/30">
-              V10
+              V10.1
             </span>
           </div>
           <h1 className="font-headline-lg text-headline-lg text-primary">{greeting}, {ownerFirstName}! 👋</h1>

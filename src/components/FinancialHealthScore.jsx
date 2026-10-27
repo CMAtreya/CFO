@@ -154,10 +154,11 @@ export default function FinancialHealthScore({
         <div className="absolute top-0 right-1/4 w-96 h-96 rounded-full bg-[#10b981]/10 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-20 right-0 w-80 h-80 rounded-full bg-[#725c00]/15 blur-3xl pointer-events-none" />
 
-        <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-8">
-          
-          {/* Left Column: Intelligence Title & KPI Summary */}
-          <div className="flex-1 flex flex-col items-start text-left">
+        <div className="relative z-10 flex flex-col gap-6">
+          <div className="flex flex-col lg:flex-row items-center justify-between gap-8">
+            
+            {/* Left Column: Intelligence Title & KPI Summary */}
+            <div className="flex-1 flex flex-col items-start text-left">
             <div className="flex items-center gap-2 flex-wrap mb-3">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[#b3efd4] text-[10px] font-black uppercase tracking-widest">
                 <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
@@ -177,7 +178,7 @@ export default function FinancialHealthScore({
             </p>
 
             {/* Quick KPI Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-3xl mb-6">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-3xl">
               <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 flex flex-col">
                 <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">Net Worth</span>
                 <span className="text-base sm:text-lg font-black text-white">{fmtCurr(aggregates.netWorth, true)}</span>
@@ -196,73 +197,6 @@ export default function FinancialHealthScore({
                   {aggregates.totalLiabilities === 0 ? '0.0% (Pristine)' : `${(aggregates.debtToAsset * 100).toFixed(1)}% DTA`}
                 </span>
               </div>
-            </div>
-
-            {/* Quick Action Navigation Buttons */}
-            <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => setActiveTab('overview')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'overview'
-                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                📊 5-Pillar Score
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('retirement')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'retirement'
-                    ? 'bg-[#10b981] text-[#002d1f] shadow-lg shadow-[#10b981]/30 font-black'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                ⏳ Retirement & FIRE Freedom
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('simulator')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'simulator'
-                    ? 'bg-[#10b981] text-[#002d1f] shadow-lg shadow-[#10b981]/30 font-black'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                🎯 "What-If" Simulator {scoreDelta > 0 && <span className="ml-1 px-1.5 py-0.5 rounded bg-white/30 text-[10px]">+{scoreDelta}</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('radar')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'radar'
-                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                🕸️ Spider Radar Web
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('playbook')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'playbook'
-                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-              >
-                ⚡ AI Action Playbook ({finScoreResult.recommendations.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPrintModal(true)}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-white/10 text-white/90 hover:bg-white/20 transition-all cursor-pointer ml-auto"
-                title="Print Executive Briefing"
-              >
-                🖨️ Export / Print
-              </button>
             </div>
           </div>
 
@@ -341,7 +275,93 @@ export default function FinancialHealthScore({
           </div>
 
         </div>
-      </section>
+
+        {/* Quick Action Navigation Toolbar - Single Line & Equal Width */}
+        <div className="w-full pt-4 border-t border-white/15">
+          <div className="w-full overflow-x-auto no-scrollbar pb-0.5">
+            <div className="grid grid-cols-6 gap-2.5 min-w-[1020px] xl:min-w-0 w-full">
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className={`w-full h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                  activeTab === 'overview'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <span className="shrink-0">📊</span>
+                <span>5-Pillar Score</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('retirement')}
+                className={`w-full h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                  activeTab === 'retirement'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <span className="shrink-0">⏳</span>
+                <span>Retirement &amp; FIRE Freedom</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('simulator')}
+                className={`w-full h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                  activeTab === 'simulator'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <span className="shrink-0">🎯</span>
+                <span>"What-If" Simulator</span>
+                {scoreDelta > 0 && (
+                  <span className={`ml-1 px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                    activeTab === 'simulator' ? 'bg-[#004532]/15 text-[#004532]' : 'bg-white/30 text-white'
+                  }`}>
+                    +{scoreDelta}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('radar')}
+                className={`w-full h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                  activeTab === 'radar'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <span className="shrink-0">🕸️</span>
+                <span>Spider Radar Web</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('playbook')}
+                className={`w-full h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] ${
+                  activeTab === 'playbook'
+                    ? 'bg-white text-[#004532] shadow-lg shadow-black/20 font-black'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <span className="shrink-0">⚡</span>
+                <span>AI Action Playbook ({finScoreResult.recommendations.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPrintModal(true)}
+                className="w-full h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-white/10 text-white/90 hover:bg-white/20 border border-white/15 transition-all cursor-pointer whitespace-nowrap active:scale-[0.98] shadow-xs"
+                title="Print Executive Briefing"
+              >
+                <span className="shrink-0">🖨️</span>
+                <span>Export / Print</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
 
       {/* ─── 2. MAIN CONTENT TABS ─── */}
 

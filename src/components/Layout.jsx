@@ -292,7 +292,7 @@ export const Header = ({
                 padding: '1px 6px',
                 borderRadius: '999px',
                 border: '1px solid rgba(0, 69, 50, 0.2)'
-              }}>V10</span>
+              }}>V10.1</span>
             </div>
             <div className="app-header-tag" style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6f7973' }}>Private Office</div>
           </div>

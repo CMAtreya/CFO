@@ -2264,7 +2264,7 @@ let mainWindow;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    title: 'MyCFO — Family Financial Office',
+    title: 'MyCFO V10.1 — Family Financial Office',
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2299,7 +2299,8 @@ function createWindow() {
   mainWindow.maximize();
   
   if (process.env.NODE_ENV === 'development') {
-    mainWindow.loadURL('http://localhost:5173');
+    const devPort = process.env.VITE_PORT || 5174;
+    mainWindow.loadURL(`http://localhost:${devPort}`);
     // Comment out or remove this line to hide the warning:
     // mainWindow.webContents.openDevTools();
   } else {

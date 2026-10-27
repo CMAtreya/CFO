@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MyCFO — FinScore Mathematical Specification & Engineering Manual</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  @page {
+    size: A4;
+    margin: 16mm 14mm 16mm 14mm;
+    @bottom-right {
+      content: counter(page);
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    line-height: 1.55;
+    font-size: 11pt;
+    margin: 0;
+    padding: 0;
+  }
+
+  .cover-header {
+    background: linear-gradient(135deg, #002d1f 0%, #004532 55%, #033a29 100%);
+    color: #ffffff;
+    padding: 32px 30px;
+    border-radius: 12px;
+    margin-bottom: 26px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .tagline {
+    display: inline-block;
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    font-size: 8.5pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+  }
+
+  h1 {
+    font-size: 24pt;
+    font-weight: 800;
+    margin: 0 0 6px 0;
+    letter-spacing: -0.5px;
+    color: #ffffff;
+  }
+
+  .subtitle {
+    font-size: 11pt;
+    color: #cbd5e1;
+    margin: 0;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+  }
+
+  .meta-item {
+    font-size: 8.5pt;
+  }
+  .meta-label {
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    display: block;
+    margin-bottom: 2px;
+  }
+  .meta-val {
+    color: #f8fafc;
+    font-weight: 600;
+    font-size: 9.5pt;
+  }
+
+  h2 {
+    font-size: 14pt;
+    font-weight: 700;
+    color: #0f172a;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 6px;
+    margin-top: 28px;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  h3 {
+    font-size: 11.5pt;
+    font-weight: 700;
+    color: #004532;
+    margin-top: 18px;
+    margin-bottom: 8px;
+  }
+
+  p {
+    margin: 0 0 10px 0;
+    color: #334155;
+    font-size: 10pt;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 18px 0;
+    font-size: 9pt;
+    page-break-inside: avoid;
+  }
+
+  th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    font-size: 8.5pt;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  td {
+    padding: 8px 10px;
+    border: 1px solid #e2e8f0;
+    vertical-align: top;
+    color: #334155;
+  }
+
+  tr:nth-child(even) td {
+    background-color: #f8fafc;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 7.8pt;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+
+  .badge-emerald { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
+  .badge-primary { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
+  .badge-amber { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+  .badge-red { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+
+  .formula-card {
+    background: #f8fafc;
+    border-left: 4px solid #004532;
+    border-top: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 12px 14px;
+    margin: 10px 0 14px 0;
+    border-radius: 0 8px 8px 0;
+    page-break-inside: avoid;
+  }
+
+  .formula-title {
+    font-size: 9.5pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 4px;
+  }
+
+  .formula-math {
+    font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+    font-size: 8.8pt;
+    color: #004532;
+    background: #ffffff;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    margin: 6px 0;
+    display: block;
+    line-height: 1.45;
+  }
+
+  .formula-expl {
+    font-size: 8.5pt;
+    color: #475569;
+    margin: 0;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin: 12px 0;
+    page-break-inside: avoid;
+  }
+
+  .pillar-box {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    page-break-inside: avoid;
+  }
+
+  .pillar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .pillar-name {
+    font-weight: 700;
+    font-size: 10.5pt;
+    color: #0f172a;
+  }
+
+  .pillar-pts {
+    font-size: 8.5pt;
+    font-weight: 700;
+    background: #e2e8f0;
+    color: #334155;
+    padding: 2px 7px;
+    border-radius: 12px;
+  }
+
+  .code-term {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8.5pt;
+    color: #0f172a;
+    background: #f1f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #e2e8f0;
+  }
+
+  .page-break {
+    page-break-before: always;
+  }
+
+  .callout-info {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 14px 0;
+    font-size: 9pt;
+    color: #166534;
+    page-break-inside: avoid;
+  }
+
+  .footer-note {
+    font-size: 8pt;
+    color: #94a3b8;
+    text-align: center;
+    margin-top: 30px;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 10px;
+  }
+</style>
+</head>
+<body>
+
+  <!-- COVER / HEADER -->
+  <div class="cover-header">
+    <div class="tagline">MyCFO Engineering Architecture Document</div>
+    <h1>Comprehensive FinScore Engine</h1>
+    <div class="subtitle">Complete Mathematical Specification: Values, Inputs, Outputs, Computation Logic & Formulas</div>
+    <div class="meta-grid">
+      <div class="meta-item">
+        <span class="meta-label">Framework Standards</span>
+        <span class="meta-val">FHN / CFPB / Private Wealth</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Scale & Granularity</span>
+        <span class="meta-val">0 to 100 Points (5 Pillars)</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Source Implementation</span>
+        <span class="meta-val">finscoreEngine.js</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Active Version</span>
+        <span class="meta-val">v2.4 Production Audit</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: OVERVIEW -->
+  <h2>1. What the FinScore Tells You</h2>
+  <p>
+    The <strong>FinScore (Financial Health Score)</strong> is an institutional-grade, multi-dimensional rating designed for high-net-worth (HNW) families, individuals, and family offices. It evaluates whether a household is financially robust, capable of weathering black swan events, self-sustaining without employment dependency, and protected against catastrophic loss.
+  </p>
+  <p>
+    Unlike conventional credit scores (e.g. CIBIL, FICO) which only gauge creditworthiness to repay debt, <strong>FinScore measures total balance sheet resilience, capital allocation efficiency, emergency runway, and retirement self-sufficiency.</strong>
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 16%;">Tier Name</th>
+        <th style="width: 12%;">Score Range</th>
+        <th style="width: 14%;">Percentile</th>
+        <th style="width: 58%;">Institutional Meaning & Strategic Diagnosis</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="badge badge-emerald">Financial Fortress</span></td>
+        <td><strong>90 – 100</strong></td>
+        <td>Top 5%</td>
+        <td><strong>Superior sovereign resilience:</strong> 100% unencumbered equity, zero or negligible debt, &gt;12 months living runway, investable assets &gt;25x annual burn (4% SWR fulfilled), and fortified multi-generational asset shield.</td>
+      </tr>
+      <tr>
+        <td><span class="badge badge-primary">Prime Health</span></td>
+        <td><strong>75 – 89</strong></td>
+        <td>Top 20%</td>
+        <td><strong>Disciplined wealth builder:</strong> Predictable recurring surplus, active emergency reserves (6–12 months), controlled debt-to-asset ratio (&lt;15%), and systematic SIP wealth accumulation.</td>
+      </tr>
+      <tr>
+        <td><span class="badge badge-amber">Expanding & Stable</span></td>
+        <td><strong>55 – 74</strong></td>
+        <td>Top 50%</td>
+        <td><strong>Moderate resilience with key vulnerabilities:</strong> Growing net worth, but constrained by either illiquid real estate concentration, sub-optimal emergency runway, or insurance under-hedging.</td>
+      </tr>
+      <tr>
+        <td><span class="badge badge-red">Needs Attention</span></td>
+        <td><strong>0 – 54</strong></td>
+        <td>Bottom 40%</td>
+        <td><strong>High structural vulnerability:</strong> Heavy loan leverage (DTA &gt; 30–50%), runway under 3 months, or complete absence of liquid reserves and term/health risk protection.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 2: INPUTS & DATA SCHEMAS -->
+  <h2>2. System Inputs & Ingestion Schema</h2>
+  <p>
+    The engine function <span class="code-term">calculateComprehensiveFinScore(dataset)</span> accepts an object with 16 database collections:
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 22%;">Input Collection</th>
+        <th style="width: 20%;">Key Fields Read</th>
+        <th style="width: 18%;">Fallback Value</th>
+        <th style="width: 40%;">Purpose in Scoring Engine</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="code-term">savings</span></td>
+        <td><span class="code-term">balance</span></td>
+        <td>0</td>
+        <td>Immediate bank liquidity; directly feeds Emergency Runway and Liquid Assets.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">fd</span> (Fixed Deposits)</td>
+        <td><span class="code-term">deposit_amount, principal</span></td>
+        <td>0</td>
+        <td>Guaranteed cash deposits; classified as liquid emergency reserves.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">stocks</span></td>
+        <td><span class="code-term">qty * cmp, valueAtMarket</span></td>
+        <td>0</td>
+        <td>Direct listed equities; feeds investable growth assets &amp; HHI concentration.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">mf</span> (Mutual Funds)</td>
+        <td><span class="code-term">current_value, marketValue</span></td>
+        <td>0</td>
+        <td>Pooled market investments; counts toward Investable Financial Assets.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">retirals</span></td>
+        <td><span class="code-term">current_balance, currentAmount</span></td>
+        <td>0</td>
+        <td>EPF, PPF, NPS; locked long-term retirement capital.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">bonds</span></td>
+        <td><span class="code-term">current_value, investmentAmount</span></td>
+        <td>0</td>
+        <td>Sovereign Gold Bonds, Corporate/Govt Bonds; liquid yield bucket.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">property</span></td>
+        <td><span class="code-term">market_value, marketValue</span></td>
+        <td>0</td>
+        <td>Physical residential/commercial real estate; physical illiquid asset bucket.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">loans</span></td>
+        <td><span class="code-term">current_outstanding, principal, status</span></td>
+        <td>0</td>
+        <td>Active liabilities. Inactive/closed loans (<span class="code-term">status !== 'ACTIVE'</span>) are excluded.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">commodities</span></td>
+        <td><span class="code-term">current_value, amount</span></td>
+        <td>0</td>
+        <td>Physical gold/silver; liquid inflation hedge.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">pms</span></td>
+        <td><span class="code-term">current_value, currentAmount</span></td>
+        <td>0</td>
+        <td>Portfolio Management Services &amp; AIFs; investable HNW equity.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">insurance</span></td>
+        <td><span class="code-term">type, sum_assured, premium, status</span></td>
+        <td>[]</td>
+        <td>Active health, term, and asset protection policies. Lapsed/inactive excluded.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">incomeSources</span></td>
+        <td><span class="code-term">amount, frequency, owner_id</span></td>
+        <td>8% of Gross Assets or ₹18.5L</td>
+        <td>Gross annual cash inflow. Salary income zeroed if owner is past retirement age.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">expenseCategories</span></td>
+        <td><span class="code-term">monthlyAmount, amount, freq</span></td>
+        <td>70% of Income or ₹16.9L</td>
+        <td>Annual living burn. Summed with active insurance annual premiums.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">retirementAssumptions</span></td>
+        <td><span class="code-term">currentAge, retirementAge</span></td>
+        <td>Age 35, Ret. 58</td>
+        <td>Actuarial benchmark parameters for FIRE Freedom Multiples.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">owners</span></td>
+        <td><span class="code-term">is_primary, dob, age</span></td>
+        <td>Primary / Age 35</td>
+        <td>Resolves exact age from DOB and retirement transition states.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">snapshots</span></td>
+        <td><span class="code-term">snapshotDate, totalAssets, netWorth</span></td>
+        <td>[]</td>
+        <td>Historical month-by-month financial ledger for 12-month trajectory cockpit.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- PAGE BREAK FOR CLEAN ALIGNMENT -->
+  <div class="page-break"></div>
+
+  <!-- SECTION 3: INTERMEDIATE VALUES & COMPUTATION -->
+  <h2>3. Intermediate Derived Aggregations</h2>
+  <p>The engine transforms raw collections into standard macro financial balance sheet metrics:</p>
+
+  <div class="formula-card">
+    <div class="formula-title">1. Gross Assets (A) &amp; Total Liabilities (L)</div>
+    <span class="formula-math">
+GrossAssets = Savings + FD + Stocks + MF + Retirals + Bonds + Property + Commodities + PMS
+TotalLiabilities = ∑ Active Loans (current_outstanding > 0)
+NetWorth = GrossAssets - TotalLiabilities
+    </span>
+  </div>
+
+  <div class="formula-card">
+    <div class="formula-title">2. Liquid vs. Investable Asset Classification</div>
+    <span class="formula-math">
+LiquidAssets = Savings + FD + Bonds + Commodities
+InvestableAssets = LiquidAssets + Stocks + MF + Retirals + PMS
+    </span>
+    <p class="formula-expl">
+      <em>Note:</em> Real estate (<span class="code-term">Property</span>) is excluded from Investable Financial Assets due to illiquidity, transaction friction, and inability to fund immediate emergency or SWR cash flow.
+    </p>
+  </div>
+
+  <div class="formula-card">
+    <div class="formula-title">3. Living Expenses &amp; Insurance Premium Drag</div>
+    <span class="formula-math">
+AnnualExpenses = RawAnnualExpenses + InsuranceAnnualPremiums
+MonthlyExpenses = max(AnnualExpenses / 12, ₹10,000)
+    </span>
+    <p class="formula-expl">
+      Floor of ₹10,000 prevents zero-division errors in runway calculations for empty profiles.
+    </p>
+  </div>
+
+  <!-- SECTION 4: THE 5 PILLARS DETAILED -->
+  <h2>4. Pillar-by-Pillar Mathematical Formulas (20 Points Each)</h2>
+
+  <!-- PILLAR 1 -->
+  <div class="pillar-box">
+    <div class="pillar-header">
+      <span class="pillar-name">💧 Pillar 1: Liquidity &amp; Emergency Runway</span>
+      <span class="pillar-pts">Max 20 Points</span>
+    </div>
+    <p><strong>Primary KPI:</strong> <span class="code-term">RunwayMonths = LiquidAssets / MonthlyExpenses</span></p>
+    <p><strong>Secondary KPI:</strong> <span class="code-term">LiquidToDebtRatio = TotalLiabilities > 0 ? (LiquidAssets / TotalLiabilities) : 999</span></p>
+    
+    <div class="formula-card" style="margin-top: 6px;">
+      <div class="formula-title">Part A: Runway Score (Max 14 Points)</div>
+      <span class="formula-math">
+if (RunwayMonths >= 12)       RunwayScore = 14
+else if (RunwayMonths >= 6)  RunwayScore = 10 + 4 * ((RunwayMonths - 6) / 6)
+else if (RunwayMonths >= 3)  RunwayScore = 5  + 5 * ((RunwayMonths - 3) / 3)
+else                         RunwayScore = 5  * (RunwayMonths / 3)
+      </span>
+      <div class="formula-title" style="margin-top: 8px;">Part B: Debt Reserve Buffer (Max 6 Points)</div>
+      <span class="formula-math">
+if (TotalLiabilities == 0)   DebtReserveScore = 6
+else                         DebtReserveScore = min(6, (LiquidToDebtRatio / 2.0) * 6)
+      </span>
+      <div class="formula-title" style="margin-top: 8px;">Composite Pillar 1 Output:</div>
+      <span class="formula-math">
+LiquidityScore = clamp(round(RunwayScore + DebtReserveScore), 0, 20)
+      </span>
+    </div>
+  </div>
+
+  <!-- PILLAR 2 -->
+  <div class="pillar-box" style="margin-top: 14px;">
+    <div class="pillar-header">
+      <span class="pillar-name">🏛️ Pillar 2: Solvency &amp; Debt Health</span>
+      <span class="pillar-pts">Max 20 Points</span>
+    </div>
+    <p><strong>Primary KPI:</strong> Debt-to-Asset Ratio (<span class="code-term">DTA = TotalLiabilities / GrossAssets</span>)</p>
+    
+    <div class="formula-card" style="margin-top: 6px;">
+      <div class="formula-title">Piecewise Continuous Solvency Curve (Max 20 Points)</div>
+      <span class="formula-math">
+if (DTA == 0)           SolvencyScore = 20    // 100% Unencumbered Balance Sheet
+else if (DTA <= 0.15)   SolvencyScore = 18 + 2 * (1 - (DTA / 0.15))
+else if (DTA <= 0.30)   SolvencyScore = 14 + 4 * (1 - ((DTA - 0.15) / 0.15))
+else if (DTA <= 0.50)   SolvencyScore = 8  + 6 * (1 - ((DTA - 0.30) / 0.20))
+else                    SolvencyScore = max(0, 8 * (1 - ((DTA - 0.50) / 0.50)))
+
+SolvencyScore = clamp(round(SolvencyScore), 0, 20)
+      </span>
+    </div>
+  </div>
+
+  <!-- PAGE BREAK -->
+  <div class="page-break"></div>
+
+  <!-- PILLAR 3 -->
+  <div class="pillar-box">
+    <div class="pillar-header">
+      <span class="pillar-name">📊 Pillar 3: Asset Allocation &amp; Diversification</span>
+      <span class="pillar-pts">Max 20 Points</span>
+    </div>
+    <p>Calculated across <strong>9 Asset Buckets</strong>: Savings, FD, Stocks, MF, Retirals, Bonds, Property, Commodities, PMS.</p>
+
+    <div class="formula-card" style="margin-top: 6px;">
+      <div class="formula-title">Herfindahl-Hirschman Index (HHI) &amp; Concentration Scoring</div>
+      <span class="formula-math">
+BucketShare(i) = BucketValue(i) / GrossAssets
+HHI = ∑ (BucketShare(i))^2                // Range: 0.11 (perfectly equal) to 1.0 (all in one)
+DiversificationIndex = 1 - HHI            // Range: 0.0 to ~0.89
+MaxConcentration = max(BucketShare(i))     // Largest single asset bucket
+
+1. Base Diversification (Max 12 pts):  min(12, max(0, (DiversificationIndex / 0.75) * 12))
+2. Breadth Bonus (Max 4 pts):         min(4, ActiveBucketCount * 0.8)
+3. Concentration Bonus (Max 4 pts):
+   - if (MaxConcentration > 0.60)     Bonus = 0
+   - else if (MaxConcentration > 0.35) Bonus = 4 * (1 - ((MaxConcentration - 0.35) / 0.25))
+   - else                             Bonus = 4
+
+DiversificationScore = clamp(round(Base + Breadth + Concentration), 0, 20)
+      </span>
+    </div>
+  </div>
+
+  <!-- PILLAR 4 -->
+  <div class="pillar-box" style="margin-top: 14px;">
+    <div class="pillar-header">
+      <span class="pillar-name">⏳ Pillar 4: Financial Freedom &amp; Retirement Readiness</span>
+      <span class="pillar-pts">Max 20 Points</span>
+    </div>
+    <p>Benchmarked on the <strong>4% Safe Withdrawal Rate (SWR) Trinity Rule</strong> adjusted for age milestones.</p>
+
+    <div class="formula-card" style="margin-top: 6px;">
+      <div class="formula-title">Freedom Multiple &amp; Age-Adjusted Benchmark Target</div>
+      <span class="formula-math">
+FreedomMultiple = InvestableAssets / AnnualExpenses
+SWR_AnnualIncome = InvestableAssets * 0.04
+SWR_CoverageRate = (SWR_AnnualIncome / AnnualExpenses) * 100
+
+TargetMultiple by Age Bracket:
+- CurrentAge < 35  => Target = 5x   (Early Career Milestone)
+- CurrentAge < 45  => Target = 10x  (Mid Career Milestone)
+- CurrentAge < 55  => Target = 18x  (Pre-Retirement Threshold)
+- CurrentAge >= 55 => Target = 25x  (Full 4% SWR Independence Milestone)
+
+if (FreedomMultiple >= TargetMultiple)
+    RetirementScore = 20
+else
+    RetirementScore = (FreedomMultiple / TargetMultiple) * 20
+
+RetirementReadinessScore = clamp(round(RetirementScore), 0, 20)
+      </span>
+    </div>
+  </div>
+
+  <!-- PILLAR 5 -->
+  <div class="pillar-box" style="margin-top: 14px;">
+    <div class="pillar-header">
+      <span class="pillar-name">🛡️ Pillar 5: Risk Protection &amp; Insurance Adequacy</span>
+      <span class="pillar-pts">Max 20 Points</span>
+    </div>
+    <p>Divided into 3 sub-components: <strong>Health Shield (8 pts)</strong>, <strong>Human Capital / Life Cover (7 pts)</strong>, and <strong>Asset Shield (5 pts)</strong>.</p>
+
+    <div class="formula-card" style="margin-top: 6px;">
+      <div class="formula-title">Multi-Layer Protection Rules</div>
+      <span class="formula-math">
+Part A: Health Cover (Max 8 pts)
+- if HealthCover >= ₹25,00,000 (₹25L)     => 8 pts
+- else if HealthCover >= ₹10,00,000 (₹10L) => 6 pts
+- else if HealthCover > 0                  => 4 pts
+- else if GrossAssets >= ₹5,00,00,000 (5Cr) => 5 pts (Self-insured HNW balance sheet)
+- else                                     => 0 pts
+
+Part B: Life / Term Cover (Max 7 pts)
+- if (CurrentAge >= 58 || FreedomMultiple >= 30)  => 7 pts (Retired / Zero dependency)
+- else if (LifeCover >= 10*AnnualIncome || >= 1Cr) => 7 pts
+- else if (LifeCover > 0)                         => 4 pts
+- else if (GrossAssets >= 5Cr && Debt == 0)       => 5 pts (Self-insured reserve)
+- else                                            => 0 pts
+
+Part C: Asset Protection (Max 5 pts)
+- if (Active Policies >= 2) [Vehicle/Home/Fire]   => 5 pts
+- else if (Active Policies == 1)                  => 4 pts
+- else if (PropertyCount > 0 && Policies == 0)    => 2 pts (Uninsured property penalty)
+- else                                            => 3 pts
+
+ProtectionScore = clamp(round(HealthScore + LifeScore + AssetScore), 0, 20)
+      </span>
+    </div>
+  </div>
+
+  <!-- PAGE BREAK -->
+  <div class="page-break"></div>
+
+  <!-- SECTION 5: COMPOSITE OUTPUT SCHEMA -->
+  <h2>5. System Outputs &amp; Data Contract</h2>
+  <p>The calculation returns an integrated object used across the entire MyCFO application:</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 25%;">Output Key</th>
+        <th style="width: 18%;">Data Type</th>
+        <th style="width: 57%;">Contents &amp; Downstream Usage</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="code-term">totalScore</span></td>
+        <td><span class="code-term">number (0-100)</span></td>
+        <td>The primary composite FinScore integer shown on the main gauge dial.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">tier</span></td>
+        <td><span class="code-term">object</span></td>
+        <td>Contains <span class="code-term">label, shortLabel, color, bgLight, percentile, description</span>.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">pillars</span></td>
+        <td><span class="code-term">Array&lt;Pillar&gt; (5)</span></td>
+        <td>Full breakdown with ID, name, score, KPI string, formula text, insight, and recommendations.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">recommendations</span></td>
+        <td><span class="code-term">Array&lt;Card&gt;</span></td>
+        <td>Ranked actionable priority cards (<span class="code-term">HIGH, MEDIUM, MAINTENANCE</span>) with uplift points.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">monthlyTrend</span></td>
+        <td><span class="code-term">number[12]</span></td>
+        <td>Trailing 12-month scores for sparklines, micro-charts, and delta indicators.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">monthlyTimeline</span></td>
+        <td><span class="code-term">Array&lt;Month&gt; (12)</span></td>
+        <td>Full actuarial backcast / snapshot reconciliation across net worth, liquid capital, and runway.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">yearlyGrowth</span></td>
+        <td><span class="code-term">number</span></td>
+        <td>Net point delta between Month -11 and current live score (<span class="code-term">totalScore - monthlyTrend[0]</span>).</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">projected3YrScore</span></td>
+        <td><span class="code-term">number (0-100)</span></td>
+        <td>
+          Predictive score under systematic savings and rebalancing:
+          <br>
+          <span class="code-term">TotalScore + max(2, (20-P1)*0.5 + (20-P3)*0.4 + (20-P4)*0.3)</span>
+        </td>
+      </tr>
+      <tr>
+        <td><span class="code-term">aggregates</span></td>
+        <td><span class="code-term">object</span></td>
+        <td>Exposes all normalized balance sheet values: <span class="code-term">grossAssets, totalLiabilities, netWorth, liquidAssets, investableAssets, annualIncome, annualExpenses, runwayMonths, debtToAsset, freedomMultiple, hhi</span>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 6: SCENARIO SIMULATOR -->
+  <h2>6. What-If Scenario Simulation Engine</h2>
+  <p>
+    The function <span class="code-term">simulateFinScoreScenario(baseDataset, params)</span> lets users adjust sliders in real-time to witness their FinScore uplift:
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 28%;">Simulation Parameter</th>
+        <th style="width: 22%;">Input Range</th>
+        <th style="width: 50%;">Mathematical Transformation on Dataset</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="code-term">liquidReserveInjection</span></td>
+        <td>₹0 to ₹50,00,000</td>
+        <td>Appends synthetic cash entry to <span class="code-term">savings</span>, immediately lifting Runway &amp; Liquidity score.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">debtReductionPct</span></td>
+        <td>0% to 100%</td>
+        <td>Multiplies all loan outstandings by <span class="code-term">(1 - debtReductionPct / 100)</span>, lowering DTA and lifting Solvency score.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">monthlySipUplift</span></td>
+        <td>₹0 to ₹2,00,000 / mo</td>
+        <td>Projects 24 months of compounded equity growth: <span class="code-term">AddedMF = monthlySip * 24 * 1.08</span>, boosting Freedom Multiple.</td>
+      </tr>
+      <tr>
+        <td><span class="code-term">equityRebalancePct</span></td>
+        <td>0% to 30%</td>
+        <td>Shifts percentage of illiquid <span class="code-term">property</span> into liquid <span class="code-term">mf</span>, directly lowering HHI concentration and raising Liquidity.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 7: STEP-BY-STEP WORKED EXAMPLE -->
+  <h2>7. Step-by-Step Worked Execution Example</h2>
+  <div class="callout-info">
+    <strong>Benchmark Profile:</strong> Age 56, Liquid Assets = ₹4.10 Cr, Property = ₹10.70 Cr, Mutual Funds = ₹4.00 Cr, Retirals = ₹3.00 Cr, Loans = ₹0, Annual Living Expenses = ₹16.90 Lakhs, Health Cover = ₹0 (HNW Tier).
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 25%;">Dimension</th>
+        <th style="width: 35%;">Calculated Metric</th>
+        <th style="width: 20%;">Pillar Score</th>
+        <th style="width: 20%;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. Liquidity &amp; Runway</strong></td>
+        <td>₹4.10 Cr / ₹1.41 L mo = <strong>29.1 Months Runway</strong> (&gt;12 mo)</td>
+        <td><strong>20 / 20</strong></td>
+        <td><span class="badge badge-emerald">Optimal</span></td>
+      </tr>
+      <tr>
+        <td><strong>2. Solvency &amp; Debt</strong></td>
+        <td>Liabilities = ₹0 $\implies$ <strong>DTA = 0.0%</strong></td>
+        <td><strong>20 / 20</strong></td>
+        <td><span class="badge badge-emerald">Debt Free</span></td>
+      </tr>
+      <tr>
+        <td><strong>3. Diversification</strong></td>
+        <td>5 Active Buckets, Property 49.1% max bucket share, HHI = 0.32</td>
+        <td><strong>15 / 20</strong></td>
+        <td><span class="badge badge-primary">Balanced</span></td>
+      </tr>
+      <tr>
+        <td><strong>4. Freedom Multiple</strong></td>
+        <td>Investable ₹11.10 Cr / ₹16.90 L = <strong>65.7x Spend</strong> (&gt;25x FIRE benchmark)</td>
+        <td><strong>20 / 20</strong></td>
+        <td><span class="badge badge-emerald">FIRE Complete</span></td>
+      </tr>
+      <tr>
+        <td><strong>5. Risk Protection</strong></td>
+        <td>Self-insured HNW balance sheet (&gt;₹5 Cr Net Worth &amp; Debt Free)</td>
+        <td><strong>14 / 20</strong></td>
+        <td><span class="badge badge-primary">Self-Insured</span></td>
+      </tr>
+      <tr style="background: #f0fdf4; font-weight: 700;">
+        <td><strong>TOTAL COMPOSITE</strong></td>
+        <td><strong>20 + 20 + 15 + 20 + 14</strong></td>
+        <td><strong>89 / 100</strong></td>
+        <td><span class="badge badge-primary">Prime / Near Fortress</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="footer-note">
+    MyCFO Financial Intelligence Platform &bull; Standardized on Global Private Wealth Governance &bull; Generated from live engine code
+  </div>
+
+</body>
+</html>

@@ -30,4 +30,5 @@ release
 *.apk
 release/
 mycfo-site/public/downloads/*.exe
+scratch/
 

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId } from '../utils/formatters';
-import { SectionNavigationContext, IndianNumberInput } from './SharedComponents';
+import { SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
@@ -31,6 +32,9 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  useModalScrollLock(showModal || !!confirmDeleteId || confirmClearAll || !!pendingImport);
+
   const [search, setSearch] = useState('');
   const [filterOwner, setFilterOwner] = useState('ALL');
 
@@ -783,34 +787,43 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
       </div>
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => setShowModal(false)} />
-          <div className="fixed inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl z-50 flex flex-col">
-            
-            {/* Header */}
-            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6]">
-              <div>
-                <h2 className="text-[#002d1f] font-bold text-base m-0">
-                  {editing ? 'Edit Savings Account' : 'Add Savings Account'}
-                </h2>
-                <p className="text-[11px] text-[#404944] m-0 mt-0.5">
-                  Record bank account details, balance, and nominee assignments.
-                </p>
+      {showModal && (() => {
+        const modalContent = (
+          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+            <div 
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain" 
+              onClick={() => setShowModal(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            <div 
+              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              
+              {/* Header */}
+              <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
+                <div>
+                  <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                    {editing ? 'Edit Savings Account' : 'Add Savings Account'}
+                  </h2>
+                  <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
+                    Record bank account details, balance, and nominee assignments.
+                  </p>
+                </div>
+                <button 
+                  type="button" 
+                  onClick={() => setShowModal(false)}
+                  className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowModal(false)}
-                className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
-              >
-                <span className="material-symbols-outlined text-lg">close</span>
-              </button>
-            </div>
 
-            {/* Form Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Bank Name *</label>
+              {/* Form Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-6 space-y-4">
+                <div className="space-y-1">
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Bank Name *</label>
                 <input
                   type="text"
                   placeholder="e.g. HDFC Bank"
@@ -822,7 +835,7 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Branch Name</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Branch Name</label>
                   <input
                     type="text"
                     placeholder="e.g. Koramangala"
@@ -833,7 +846,7 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Account Owner</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Account Owner</label>
                   <select
                     value={form.owner_id}
                     onChange={e => handleInputChange('owner_id', e.target.value)}
@@ -848,7 +861,7 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Account Number *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Account Number *</label>
                   <input
                     type="text"
                     placeholder="e.g. 50100123456789"
@@ -859,7 +872,7 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Nominee</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Nominee</label>
                   <input
                     type="text"
                     placeholder="e.g. Spouse Name"
@@ -872,7 +885,7 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Balance ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Current Balance ({currencySymbol}) *</label>
                   <IndianNumberInput
                     placeholder={isUS ? "e.g. 25,000" : "e.g. 2,50,000"}
                     value={form.balance}
@@ -882,7 +895,7 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Interest Rate (% p.a.)</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Interest Rate (% p.a.)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -894,38 +907,44 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
                 </div>
               </div>
 
-            </div>
+              </div>
 
-            {/* Footer Action Buttons */}
-            <div className="p-6 border-t border-[#bec9c2] bg-[#f8faf6] flex gap-3">
-              {editing && (
+              {/* Action Buttons - Docked in Footer */}
+              <div 
+                className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex gap-3 overscroll-none"
+                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              >
+                {editing && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(editing.id)}
+                    className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteId(editing.id)}
-                  className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
                 >
-                  Delete
+                  Cancel
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
-              >
-                Save Account
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
+                >
+                  Save Account
+                </button>
+              </div>
 
+            </div>
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

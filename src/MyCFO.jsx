@@ -70,8 +70,15 @@ import {
 import { GlobalStyles, Header } from './components/Layout';
 
 const reactExports = React;
+import { createPortal } from 'react-dom';
 import { jsx, jsxs } from 'react/jsx-runtime';
 const jsxRuntimeExports = { jsx, jsxs, Fragment };
+const portalToBody = (children) => {
+    if (typeof document !== 'undefined' && document.body) {
+        return createPortal(children, document.body);
+    }
+    return children;
+};
 const isElectron = typeof window !== "undefined" && !!window.electronAPI;
 
 const cleanSchemeName = (name) => {
@@ -2444,6 +2451,15 @@ export const StocksSection = ({
         change: 0
     }]);
 
+    useEffect(() => {
+        if (o) {
+            document.body.classList.add('modal-open');
+        } else {
+            document.body.classList.remove('modal-open');
+        }
+        return () => document.body.classList.remove('modal-open');
+    }, [o]);
+
     const syncStockPrices = async (targetStocks = null, isAuto = false) => {
         const list = targetStocks || _t.current || i;
         if (!list || list.length === 0) return;
@@ -4310,19 +4326,26 @@ export const StocksSection = ({
                     ]
                 })]
             })]
-        }), jsxRuntimeExports.jsxs("div", {
-            className: `fixed inset-0 z-[100] ${o?"visible":"invisible"}`,
+        }), portalToBody(jsxRuntimeExports.jsxs("div", {
+            className: `fixed inset-0 z-[100] overscroll-contain ${o?"visible pointer-events-auto":"invisible pointer-events-none"}`,
             children: [jsxRuntimeExports.jsx("div", {
-                className: `absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${o?"opacity-100":"opacity-0"}`,
-                onClick: pr
+                className: `fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${o?"opacity-100":"opacity-0"}`,
+                onClick: pr,
+                onWheel: (e) => { e.preventDefault(); e.stopPropagation(); },
+                onTouchMove: (e) => { e.preventDefault(); e.stopPropagation(); }
             }), jsxRuntimeExports.jsxs("div", {
-                className: `absolute right-0 top-0 h-full w-full max-w-[480px] bg-surface-container-lowest shadow-2xl border-l border-solid border-outline-variant transform transition-transform duration-300 ease-in-out flex flex-col ${o?"translate-x-0":"translate-x-full"}`,
+                className: `asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-surface-container-lowest shadow-2xl border-l border-solid border-outline-variant transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${o?"translate-x-0":"translate-x-full"}`,
                 children: [jsxRuntimeExports.jsxs("div", {
                     className: "p-6 border-b border-solid border-outline-variant flex justify-between items-center bg-surface-bright shrink-0",
-                    children: [jsxRuntimeExports.jsx("h2", {
-                        className: "font-headline-md text-primary m-0",
-                        id: "drawer-title",
-                        children: d ? "Edit Stock Position" : "Add Stock Position"
+                    children: [jsxRuntimeExports.jsxs("div", {
+                        children: [jsxRuntimeExports.jsx("h2", {
+                            className: "asset-drawer-title font-headline-md text-primary m-0",
+                            id: "drawer-title",
+                            children: d ? "Edit Stock Position" : "Add Stock Position"
+                        }), jsxRuntimeExports.jsx("p", {
+                            className: "asset-drawer-subtitle",
+                            children: "Record equity holdings, average purchase price & current market valuation"
+                        })]
                     }), jsxRuntimeExports.jsx("button", {
                         type: "button",
                         className: "p-2 hover:bg-surface-container rounded-full transition-colors border-none bg-transparent cursor-pointer flex items-center",
@@ -4335,8 +4358,10 @@ export const StocksSection = ({
                 }), jsxRuntimeExports.jsxs("form", {
                     id: "stock-form",
                     onSubmit: Wt,
-                    className: "flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar",
-                    children: [_.length > 0 && jsxRuntimeExports.jsx("div", {
+                    className: "flex-1 min-h-0 flex flex-col overflow-hidden overscroll-contain",
+                    children: [jsxRuntimeExports.jsxs("div", {
+                        className: "flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar min-h-0 overscroll-contain",
+                        children: [_.length > 0 && jsxRuntimeExports.jsx("div", {
                         className: "p-4 bg-error-container border border-solid border-error/20 rounded-lg",
                         children: _.map((vt, It) => jsxRuntimeExports.jsxs("div", {
                             className: "text-[13px] text-error",
@@ -4607,7 +4632,9 @@ export const StocksSection = ({
                         })]
                     })]
                 }), jsxRuntimeExports.jsxs("div", {
-                    className: "p-6 border-t border-solid border-outline-variant bg-surface-bright flex gap-4 shrink-0",
+                    className: "p-4 border-t border-solid border-outline-variant flex gap-4 bg-surface-container-lowest shrink-0 overscroll-none",
+                    onWheel: (e) => e.stopPropagation(),
+                    onTouchMove: (e) => e.stopPropagation(),
                     children: [d && jsxRuntimeExports.jsxs("button", {
                         type: "button",
                         className: "px-6 py-3 bg-error text-on-error rounded-lg font-bold hover:bg-error/90 transition-all active:scale-95 border-none cursor-pointer flex items-center gap-2 mr-auto",
@@ -4623,14 +4650,14 @@ export const StocksSection = ({
                         children: "Cancel"
                     }), jsxRuntimeExports.jsx("button", {
                         type: "submit",
-                        form: "stock-form",
                         className: "flex-1 bg-primary text-on-primary py-3 rounded-lg font-bold hover:bg-primary-container active:scale-95 transition-all border-none cursor-pointer shadow-md",
                         id: "save-stock",
                         children: "Save Position"
                     })]
                 })]
             })]
-        }), jsxRuntimeExports.jsx("div", {
+        })]
+    })), jsxRuntimeExports.jsx("div", {
             className: `fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 transition-opacity duration-300 ${xt?"opacity-100 pointer-events-auto":"opacity-0 pointer-events-none"}`,
             children: jsxRuntimeExports.jsxs("div", {
                 className: `bg-surface-container-lowest w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden transform transition-transform duration-300 ${xt?"scale-100":"scale-95"}`,
@@ -6493,6 +6520,15 @@ export const RetiralsSection = ({
     const [isEditingTarget, setIsEditingTarget] = useState(false);
     const [tempTarget, setTempTarget] = useState('');
 
+    useEffect(() => {
+        if (o) {
+            document.body.classList.add('modal-open');
+        } else {
+            document.body.classList.remove('modal-open');
+        }
+        return () => document.body.classList.remove('modal-open');
+    }, [o]);
+
     const currentCorpus = i.reduce((sum, item) => sum + (Number(item.corpus_amount) || Number(item.currentAmount) || 0), 0);
     const monthlyContribution = i.reduce((sum, item) => sum + (Number(item.monthly_contribution) || Number(item.monthlyContribution) || 0), 0);
 
@@ -7238,28 +7274,30 @@ export const RetiralsSection = ({
                     ]
                 })
             }),
-        jsxRuntimeExports.jsxs("div", {
-            className: `fixed inset-0 z-[100] transition-opacity duration-300 ${o ? "visible pointer-events-auto" : "invisible pointer-events-none"}`,
+        portalToBody(jsxRuntimeExports.jsxs("div", {
+            className: `fixed inset-0 z-[100] overscroll-contain transition-opacity duration-300 ${o ? "visible pointer-events-auto" : "invisible pointer-events-none"}`,
             children: [
                 jsxRuntimeExports.jsx("div", {
-                    className: `absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300 ${o ? "opacity-100" : "opacity-0"}`,
-                    onClick: () => { c(!1); h(null); rt([]); }
+                    className: `fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300 ${o ? "opacity-100" : "opacity-0"}`,
+                    onClick: () => { c(!1); h(null); rt([]); },
+                    onWheel: (e) => { e.preventDefault(); e.stopPropagation(); },
+                    onTouchMove: (e) => { e.preventDefault(); e.stopPropagation(); }
                 }),
                 jsxRuntimeExports.jsxs("aside", {
-                    className: `absolute right-0 top-0 h-full w-full max-w-xl bg-surface-bright shadow-2xl border-l border-solid border-outline-variant/30 transform transition-transform duration-300 ease-in-out overflow-y-auto ${o ? "translate-x-0" : "translate-x-full"}`,
+                    className: `asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-surface-bright shadow-2xl border-l border-solid border-outline-variant/30 transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${o ? "translate-x-0" : "translate-x-full"}`,
                     children: [
                         jsxRuntimeExports.jsxs("div", {
-                            className: "p-8 border-b border-solid border-outline-variant/30 flex items-center justify-between bg-surface-container-low",
+                            className: "p-6 border-b border-solid border-outline-variant/30 flex items-center justify-between bg-surface-container-low shrink-0",
                             children: [
                                 jsxRuntimeExports.jsxs("div", {
                                     className: "flex flex-col",
                                     children: [
                                         jsxRuntimeExports.jsx("h2", {
-                                            className: "text-headline-md font-bold text-primary m-0",
+                                            className: "asset-drawer-title font-bold text-primary m-0",
                                             children: d ? "Edit Retirement Asset" : "Add Retirement Asset"
                                         }),
                                         jsxRuntimeExports.jsx("p", {
-                                            className: "text-xs text-on-surface-variant m-0 mt-1",
+                                            className: "asset-drawer-subtitle m-0 mt-1",
                                             children: "Strategically orchestrate your long-term corpus"
                                         })
                                     ]
@@ -7275,12 +7313,13 @@ export const RetiralsSection = ({
                                 })
                             ]
                         }),
-                        jsxRuntimeExports.jsx("div", {
-                            className: "p-8",
-                            children: jsxRuntimeExports.jsxs("form", {
-                                className: "flex flex-col gap-8",
-                                onSubmit: (event) => { event.preventDefault(); it(); },
-                                children: [
+                        jsxRuntimeExports.jsxs("form", {
+                            className: "flex-1 min-h-0 flex flex-col overflow-hidden",
+                            onSubmit: (event) => { event.preventDefault(); it(); },
+                            children: [
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "flex-1 min-h-0 overflow-y-auto p-6 space-y-6 flex flex-col gap-6",
+                                    children: [
                                     _.length > 0 && jsxRuntimeExports.jsx("div", {
                                         className: "p-4 bg-error-container border border-solid border-error/20 rounded-lg",
                                         children: _.map((err, idx) => jsxRuntimeExports.jsxs("div", {
@@ -7385,29 +7424,32 @@ export const RetiralsSection = ({
                                         className: "text-xs text-outline italic m-0",
                                         children: "* Required fields for retirement projection"
                                     }),
-                                    jsxRuntimeExports.jsxs("div", {
-                                        className: "flex items-center gap-4 pt-4 border-t border-solid border-outline-variant/30",
-                                        children: [
-                                            jsxRuntimeExports.jsx("button", {
-                                                className: "flex-1 py-3 rounded-lg border border-solid border-outline-variant text-on-surface font-semibold hover:bg-surface-container transition-all bg-transparent cursor-pointer",
-                                                onClick: () => { c(!1); h(null); rt([]); },
-                                                type: "button",
-                                                children: "Cancel"
-                                            }),
-                                            jsxRuntimeExports.jsx("button", {
-                                                className: "flex-1 py-3 rounded-lg bg-primary text-on-primary font-semibold hover:bg-primary-container transition-all shadow-md border-none cursor-pointer",
-                                                type: "submit",
-                                                children: "Save Asset"
-                                            })
-                                        ]
-                                    })
-                                ]
-                            })
+                                    ]
+                                }),
+                                jsxRuntimeExports.jsxs("div", {
+                                    className: "flex items-center gap-4 p-4 border-t border-solid border-outline-variant/30 bg-surface-bright shrink-0 overscroll-none",
+                                    onWheel: (e) => e.stopPropagation(),
+                                    onTouchMove: (e) => e.stopPropagation(),
+                                    children: [
+                                        jsxRuntimeExports.jsx("button", {
+                                            className: "flex-1 py-3 rounded-lg border border-solid border-outline-variant text-on-surface font-semibold hover:bg-surface-container transition-all bg-transparent cursor-pointer",
+                                            onClick: () => { c(!1); h(null); rt([]); },
+                                            type: "button",
+                                            children: "Cancel"
+                                        }),
+                                        jsxRuntimeExports.jsx("button", {
+                                            className: "flex-1 py-3 rounded-lg bg-primary text-on-primary font-semibold hover:bg-primary-container transition-all shadow-md border-none cursor-pointer",
+                                            type: "submit",
+                                            children: "Save Asset"
+                                        })
+                                    ]
+                                })
+                            ]
                         })
                     ]
                 })
             ]
-        }),
+        })),
         g && jsxRuntimeExports.jsx(ConfirmDialog, {
             msg: "Delete this retiral?",
             onConfirm: () => nt(g),

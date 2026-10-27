@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
-import { SectionNavigationContext, IndianNumberInput } from './SharedComponents';
+import { SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { batchUpdateMutualFundNAVs, isDeviceOnline, subscribeToNetworkChanges } from '../utils/priceupdater';
@@ -72,6 +73,8 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [selectedFund, setSelectedFund] = useState(null);
   const [search, setSearch] = useState('');
+
+  useModalScrollLock(showModal || !!selectedFund || confirmClearAll || !!confirmDeleteId || !!pendingImport || showCasModal);
   const [filterCap, setFilterCap] = useState('ALL');
   const [filterOwner, setFilterOwner] = useState('ALL');
   const [isSyncingNavs, setIsSyncingNavs] = useState(false);
@@ -1435,34 +1438,40 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
       </div>
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => setShowModal(false)} />
-          <div className="fixed inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl z-50 flex flex-col">
-            
-            {/* Header */}
-            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6]">
-              <div>
-                <h2 className="text-[#002d1f] font-bold text-base m-0">
-                  {editing ? 'Edit Mutual Fund Scheme' : 'Add Mutual Fund Scheme'}
-                </h2>
-                <p className="text-[11px] text-[#404944] m-0 mt-0.5">
-                  Record folio details, NAV, invested cost, and market valuation.
-                </p>
+      {showModal && (() => {
+        const modalContent = (
+          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+            <div 
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" 
+              onClick={() => setShowModal(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            <div className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain">
+              
+              {/* Header */}
+              <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
+                <div>
+                  <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                    {editing ? 'Edit Mutual Fund Scheme' : 'Add Mutual Fund Scheme'}
+                  </h2>
+                  <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
+                    Record folio details, NAV, invested cost, and market valuation.
+                  </p>
+                </div>
+                <button 
+                  type="button" 
+                  onClick={() => setShowModal(false)}
+                  className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowModal(false)}
-                className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
-              >
-                <span className="material-symbols-outlined text-lg">close</span>
-              </button>
-            </div>
 
-            {/* Form Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Scheme Name *</label>
+              {/* Form Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4 overscroll-contain">
+                <div className="space-y-1">
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Scheme Name *</label>
                 <input
                   type="text"
                   placeholder="e.g. Parag Parikh Flexi Cap Fund Direct"
@@ -1474,7 +1483,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Fund House / AMC</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Fund House / AMC</label>
                   <input
                     type="text"
                     placeholder="e.g. PPFAS Mutual Fund"
@@ -1485,7 +1494,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Account Owner</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Account Owner</label>
                   <select
                     value={form.owner_id}
                     onChange={e => handleInputChange('owner_id', e.target.value)}
@@ -1500,7 +1509,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Folio Number</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Folio Number</label>
                   <input
                     type="text"
                     placeholder="e.g. 1029384756"
@@ -1511,7 +1520,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Category / Cap</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Category / Cap</label>
                   <select
                     value={form.fundSubType}
                     onChange={e => handleInputChange('fundSubType', e.target.value)}
@@ -1526,7 +1535,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Invested Cost ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Invested Cost ({currencySymbol}) *</label>
                   <IndianNumberInput
                     placeholder={isUS ? "e.g. 150,000" : "e.g. 1,50,000"}
                     value={form.costValue}
@@ -1536,7 +1545,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Market Value ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Market Value ({currencySymbol}) *</label>
                   <IndianNumberInput
                     placeholder={isUS ? "e.g. 210,000" : "e.g. 2,10,000"}
                     value={form.marketValue}
@@ -1548,7 +1557,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Unit Balance</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Unit Balance</label>
                   <input
                     type="number"
                     step="0.001"
@@ -1560,7 +1569,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current NAV ({currencySymbol})</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Current NAV ({currencySymbol})</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1574,7 +1583,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Investment Type</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Investment Type</label>
                   <select
                     value={form.investmentType}
                     onChange={e => handleInputChange('investmentType', e.target.value)}
@@ -1586,7 +1595,7 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly SIP Amount ({currencySymbol})</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Monthly SIP Amount ({currencySymbol})</label>
                   <IndianNumberInput
                     placeholder={isUS ? "e.g. 5,000" : "e.g. 5,000"}
                     value={form.sipAmount}
@@ -1596,38 +1605,44 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 </div>
               </div>
 
-            </div>
+              </div>
 
-            {/* Footer Action Buttons */}
-            <div className="p-6 border-t border-[#bec9c2] bg-[#f8faf6] flex gap-3">
-              {editing && (
+              {/* Action Buttons - Docked in Footer */}
+              <div 
+                className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex gap-3 overscroll-none"
+                onWheel={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+              >
+                {editing && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(editing.id)}
+                    className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteId(editing.id)}
-                  className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
                 >
-                  Delete
+                  Cancel
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
-              >
-                Save Scheme
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
+                >
+                  Save Scheme
+                </button>
+              </div>
 
+            </div>
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Detail View Fund Modal */}
       {selectedFund && (

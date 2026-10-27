@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import ReactDOM from 'react-dom';
+import ReactDOM, { createPortal } from 'react-dom';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { DB } from '../utils/db';
 import {
   formatINR,
@@ -352,6 +353,21 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
   const [scheduleREMode, setScheduleREMode] = useState('appreciated'); // 'appreciated' (4% appreciation) or 'constant'
   const [scheduleUnit, setScheduleUnit] = useState('cr'); // 'cr', 'lakh', 'inr'
 
+  // Modal background scroll lock & escape listener
+  useModalScrollLock(Boolean(activeModal || showKidsEduModal));
+
+  useEffect(() => {
+    if (!activeModal && !showKidsEduModal) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setActiveModal(null);
+        setShowKidsEduModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeModal, showKidsEduModal]);
+
   // Wealth Journey Interactive Hover Tooltip State
   const [hoveredWealthPoint, setHoveredWealthPoint] = useState(null);
   const [hoverCursorPos, setHoverCursorPos] = useState(null);
@@ -468,6 +484,24 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     }
   }, [totalAnnualExpenses, liveInsuranceAnnualPremium]);
 
+  // Year-by-Year Full Cash Flow Schedule (Canonical Word-Doc & Spreadsheet Gold Standard)
+  const yearByYearSchedule = useMemo(() => {
+    return generateYearByYearSchedule({
+      currentAge: Number(safeAssumptions.currentAge) || defaultUserAge,
+      retirementAge: Number(safeAssumptions.retirementAge) || 58,
+      targetAge: Number(safeAssumptions.targetAge) || 95,
+      currentLiquid: liveCorpusData.financialAssets,
+      realEstate: liveCorpusData.realEstate,
+      annualEarnings: totalAnnualIncome,
+      annualExpenses: totalAnnualExpenses,
+      preRetirementRate: Number(safeAssumptions.preRetirementRate) || 0.11,
+      postRetirementRate: Number(safeAssumptions.postRetirementRate) || 0.07,
+      expenseInflation: Number(safeAssumptions.inflationRate) || 0.06,
+      realEstateGrowth: 0.04,
+      lifeEvents: lifeEvents
+    });
+  }, [safeAssumptions, defaultUserAge, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
+
   // 6. Comprehensive Standardized Calculations Engine
   const calculations = useMemo(() => {
     const currentAge = Number(safeAssumptions.currentAge) || defaultUserAge;
@@ -533,11 +567,28 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       life_events: lifeEvents
     });
 
-    const canonicalPeakCorpus = deterministicEngineResult.peakCorpusAge45 || corpusAtRetirement;
+    // Milestone points directly extracted from Year-by-Year Schedule (Canonical Source of Truth)
+    const retM = (yearByYearSchedule || []).find(r => r.age === retirementAge) || (yearByYearSchedule || [])[0];
+    const termM = (yearByYearSchedule && yearByYearSchedule.length > 0) ? yearByYearSchedule[yearByYearSchedule.length - 1] : null;
+
+    const canonicalPeakCorpus = (scheduleREMode === 'appreciated' ? retM?.totalNetWorthAppreciated : retM?.totalNetWorthConstant)
+      ?? retM?.totalNetWorthAppreciated
+      ?? deterministicEngineResult.peakCorpusAge45
+      ?? corpusAtRetirement;
+
     const canonicalRequiredCorpus = deterministicEngineResult.targetRequiredCorpus || requiredCorpus;
-    const canonicalResidualCorpus = deterministicEngineResult.residualCorpusAge75 || corpusAtAge95;
-    const canonicalMonthlyPension = deterministicEngineResult.monthlySafeDrawdownNominal || monthlyIncomeAtRetirement;
-    const canonicalRealMonthlyPension = deterministicEngineResult.monthlySafeDrawdownReal || realMonthlyIncomeAtRetirement;
+
+    const canonicalResidualCorpus = (scheduleREMode === 'appreciated' ? termM?.totalNetWorthAppreciated : termM?.totalNetWorthConstant)
+      ?? termM?.totalNetWorthAppreciated
+      ?? deterministicEngineResult.residualCorpusAge75
+      ?? corpusAtAge95;
+
+    // SWR Monthly Pension based on liquid closing corpus at retirement
+    const liquidAtRetirement = retM?.closingLiquid ?? canonicalPeakCorpus;
+    const annualSafeDrawdown = Math.round(liquidAtRetirement * swr);
+    const canonicalMonthlyPension = Math.round(annualSafeDrawdown / 12);
+    const canonicalRealMonthlyPension = Math.round(canonicalMonthlyPension / Math.pow(1 + infRate, yearsToRetirement));
+
     const fundingRatio = canonicalRequiredCorpus > 0 ? canonicalPeakCorpus / canonicalRequiredCorpus : 1.0;
     const successProbability = deterministicEngineResult.monteCarloProbabilityPct ?? deterministicEngineResult.monte_carlo?.monte_carlo_success_pct ?? 91;
 
@@ -568,17 +619,43 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     // STEP 4: Build wealth journey milestones evenly
     const keyMilestones = buildWealthJourneyMilestones(currentAge, retirementAge, targetAge);
 
+    // Chart trajectory derived directly from Year-by-Year Schedule (100% matched to table & milestones)
+    const chartTrajectory = (yearByYearSchedule && yearByYearSchedule.length > 0)
+      ? yearByYearSchedule.map(r => {
+          const netWorth = scheduleREMode === 'appreciated' ? r.totalNetWorthAppreciated : r.totalNetWorthConstant;
+          const matchMilestone = (deterministicEngineResult.trajectoryMilestones || []).find(m => m.age === r.age) || {};
+          return {
+            ...r,
+            ...matchMilestone,
+            age: r.age,
+            year: r.year,
+            corpus: netWorth,
+            phase: r.phase,
+            closingLiquid: r.closingLiquid,
+            realEstate: scheduleREMode === 'appreciated' ? r.realEstateAppreciated : r.realEstateConstant,
+            annualExpense: r.livingExpense,
+            savingsInflow: r.earnings,
+            lifeEventsCost: r.lifeEventsCost,
+            rateApplied: r.rateApplied,
+            eventsNames: (r.matchingEvents || []).map(e => e.name || e.eventName || 'Life Milestone'),
+            eventsDetails: r.matchingEvents || []
+          };
+        })
+      : (deterministicEngineResult.trajectory && deterministicEngineResult.trajectory.length > 0 ? deterministicEngineResult.trajectory : trajectory);
+
     const wealthJourneyPoints = keyMilestones.map(age => {
-      const match = (deterministicEngineResult.trajectory || []).find(p => p.age === age) || trajectory.find(p => p.age === age) || {
+      const match = chartTrajectory.find(p => p.age === age) || {
         year: new Date().getFullYear() + (age - currentAge),
-        corpus: age === currentAge ? deterministicEngineResult.liveCorpus : (age === retirementAge ? canonicalPeakCorpus : (age === targetAge ? canonicalResidualCorpus : 0)),
+        corpus: age === currentAge ? (scheduleREMode === 'appreciated' ? yearByYearSchedule?.[0]?.totalNetWorthAppreciated : yearByYearSchedule?.[0]?.totalNetWorthConstant) : (age === retirementAge ? canonicalPeakCorpus : (age === targetAge ? canonicalResidualCorpus : 0)),
         phase: age < retirementAge ? 'Accumulation' : 'Drawdown'
       };
       return {
         age,
         year: match.year,
         corpus: match.corpus,
-        phase: age < retirementAge ? 'Accumulation' : (age === retirementAge ? 'Retirement' : 'Drawdown')
+        phase: match.phase || (age < retirementAge ? 'Accumulation' : (age === retirementAge ? 'Retirement' : 'Drawdown')),
+        closingLiquid: match.closingLiquid,
+        realEstate: match.realEstate
       };
     });
 
@@ -586,32 +663,24 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     const chartWidth = 500;
     const chartHeight = 200;
     const padding = 20;
-    const chartTrajectory = (deterministicEngineResult.trajectory && deterministicEngineResult.trajectory.length > 0)
-      ? deterministicEngineResult.trajectory
-      : trajectory;
     const maxVal = Math.max(...chartTrajectory.map(p => p.corpus), 1000000);
     const minVal = 0;
     const range = maxVal - minVal;
 
     const svgPoints = chartTrajectory.map((p, idx) => {
-      const matchMilestone = (deterministicEngineResult.trajectoryMilestones || []).find(m => m.age === p.age) 
-        || (trajectory || []).find(m => m.age === p.age) 
-        || {};
       const x = padding + (idx / Math.max(1, chartTrajectory.length - 1)) * (chartWidth - padding * 2);
       const y = chartHeight - padding - ((p.corpus - minVal) / range) * (chartHeight - padding * 2.5);
       
       const phase = p.phase || (p.age < retirementAge ? 'Accumulation' : (p.age === retirementAge ? 'Retirement' : 'Drawdown'));
-      const annualExpense = Number(matchMilestone.annual_expenses ?? matchMilestone.annualExpense ?? matchMilestone.expenseThisYear ?? 0);
-      const savingsInflow = Number(matchMilestone.savings_inflow ?? matchMilestone.yearContribution ?? (phase === 'Accumulation' ? annualSavingsToday : 0));
-      const lifeEventsCost = Number(matchMilestone.life_events_cost ?? matchMilestone.lifeEventCost ?? 0);
-      const eventsNames = matchMilestone.events_names || (matchMilestone.events_details ? matchMilestone.events_details.map(d => d.name) : []);
-      const eventsDetails = matchMilestone.events_details || [];
-      const buckets = matchMilestone.buckets || null;
-      const rateApplied = Number(matchMilestone.rateApplied ?? (p.age >= retirementAge ? safeAssumptions.postRetirementRate : safeAssumptions.preRetirementRate));
+      const annualExpense = Number(p.annualExpense ?? 0);
+      const savingsInflow = Number(p.savingsInflow ?? (phase === 'Accumulation' ? annualSavingsToday : 0));
+      const lifeEventsCost = Number(p.lifeEventsCost ?? 0);
+      const eventsNames = p.eventsNames || [];
+      const eventsDetails = p.eventsDetails || [];
+      const rateApplied = Number(p.rateApplied ?? (p.age >= retirementAge ? safeAssumptions.postRetirementRate : safeAssumptions.preRetirementRate));
 
       return {
         ...p,
-        ...matchMilestone,
         x,
         y,
         age: p.age,
@@ -624,9 +693,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
         savingsInflow,
         monthlySavings: Math.round(savingsInflow / 12),
         lifeEventsCost,
+        closingLiquid: p.closingLiquid ?? 0,
+        realEstate: p.realEstate ?? 0,
         eventsNames,
         eventsDetails,
-        buckets,
         rateApplied
       };
     });
@@ -705,26 +775,10 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
     liveCorpusData,
     lifeEvents,
     activeInsurancePolicies,
-    tick
+    tick,
+    yearByYearSchedule,
+    scheduleREMode
   ]);
-
-  // Year-by-Year Full Cash Flow Schedule (Canonical Word-Doc & Spreadsheet Gold Standard)
-  const yearByYearSchedule = useMemo(() => {
-    return generateYearByYearSchedule({
-      currentAge: Number(safeAssumptions.currentAge) || defaultUserAge,
-      retirementAge: Number(safeAssumptions.retirementAge) || 58,
-      targetAge: Number(safeAssumptions.targetAge) || 95,
-      currentLiquid: liveCorpusData.financialAssets,
-      realEstate: liveCorpusData.realEstate,
-      annualEarnings: totalAnnualIncome,
-      annualExpenses: totalAnnualExpenses,
-      preRetirementRate: Number(safeAssumptions.preRetirementRate) || 0.11,
-      postRetirementRate: Number(safeAssumptions.postRetirementRate) || 0.07,
-      expenseInflation: Number(safeAssumptions.inflationRate) || 0.06,
-      realEstateGrowth: 0.04,
-      lifeEvents: lifeEvents
-    });
-  }, [safeAssumptions, defaultUserAge, liveCorpusData, totalAnnualIncome, totalAnnualExpenses, lifeEvents]);
 
   // Schedule CSV Export Handler
   const handleExportScheduleCSV = () => {
@@ -1086,8 +1140,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       <div className="w-full py-2">
         
         {/* ─── Page Header ──────────────────────────────────────────────────────── */}
-        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+        <header className="mb-8 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="max-w-xl">
             <div className="flex items-center gap-2">
               <h1 className="text-3xl font-extrabold text-[#002d1f] tracking-tight">Retirement Intelligence</h1>
               <RetirementInfoTooltip
@@ -1102,43 +1156,45 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </p>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 w-full xl:w-auto shrink-0">
             <button 
               type="button"
               onClick={() => setShowKidsEduModal(true)}
-              className="flex items-center gap-2 px-4 py-2 border border-emerald-600/40 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 rounded-lg font-bold text-xs transition-colors cursor-pointer shadow-2xs"
+              className="w-full sm:w-[205px] h-10 px-3.5 flex items-center justify-center gap-2 border border-emerald-600/40 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 rounded-lg font-bold text-xs transition-all active:scale-[0.98] cursor-pointer shadow-2xs whitespace-nowrap"
               title="Child Higher Education Financial Forecast & Monthly SIP Calculator"
             >
-              <span className="material-symbols-outlined text-[18px] text-emerald-700">school</span>
-              Kids Education Forecast
+              <span className="material-symbols-outlined text-[18px] text-emerald-700 shrink-0">school</span>
+              <span>Kids Education Forecast</span>
             </button>
 
             <button 
               type="button"
               onClick={() => setActiveModal('schedule')}
-              className="flex items-center gap-2 px-4 py-2 border border-[#1b6b51]/40 bg-[#e1f0da]/60 text-[#002d1f] hover:bg-[#e1f0da] rounded-lg font-bold text-xs transition-colors cursor-pointer shadow-2xs"
+              className="w-full sm:w-[205px] h-10 px-3.5 flex items-center justify-center gap-2 border border-[#1b6b51]/40 bg-[#e1f0da]/60 text-[#002d1f] hover:bg-[#e1f0da] rounded-lg font-bold text-xs transition-all active:scale-[0.98] cursor-pointer shadow-2xs whitespace-nowrap"
               title="View Full Year-by-Year Cash Flow Projection Table"
             >
-              <span className="material-symbols-outlined text-[18px] text-[#1b6b51]">calendar_view_month</span>
-              Year-by-Year Schedule
+              <span className="material-symbols-outlined text-[18px] text-[#1b6b51] shrink-0">calendar_view_month</span>
+              <span>Year-by-Year Schedule</span>
             </button>
 
             <button 
               type="button"
               onClick={handleRecalculatePlan}
-              className="flex items-center gap-2 px-4 py-2 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-primary hover:bg-[#f1f4f0] transition-colors cursor-pointer"
+              className="w-full sm:w-[205px] h-10 px-3.5 flex items-center justify-center gap-2 border border-[#bec9c2] bg-white text-primary hover:bg-[#f1f4f0] rounded-lg font-bold text-xs transition-all active:scale-[0.98] cursor-pointer shadow-2xs whitespace-nowrap"
+              title="Recalculate Retirement Plan with latest portfolio returns"
             >
-              <span className="material-symbols-outlined text-[18px]">sync</span>
-              Recalculate Plan
+              <span className="material-symbols-outlined text-[18px] shrink-0">sync</span>
+              <span>Recalculate Plan</span>
             </button>
 
             <button 
               type="button"
               onClick={() => setActiveModal('assumptions')}
-              className="flex items-center gap-2 px-4 py-2 bg-[#1b6b51] text-white rounded-lg font-bold text-xs hover:bg-[#14533e] transition-all cursor-pointer border-none shadow-xs"
+              className="w-full sm:w-[205px] h-10 px-3.5 flex items-center justify-center gap-2 border border-transparent bg-[#1b6b51] text-white hover:bg-[#14533e] rounded-lg font-bold text-xs transition-all active:scale-[0.98] cursor-pointer shadow-xs whitespace-nowrap"
+              title="Configure retirement age, life expectancy, inflation and return assumptions"
             >
-              <span className="material-symbols-outlined text-[18px]">tune</span>
-              Retirement Plan Settings
+              <span className="material-symbols-outlined text-[18px] shrink-0">tune</span>
+              <span>Retirement Plan Settings</span>
             </button>
           </div>
         </header>
@@ -1336,9 +1392,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               <div className="flex items-center gap-1.5">
                 <h3 className="text-xs font-bold text-[#191c1a] uppercase tracking-wider">WEALTH JOURNEY (PROJECTED)</h3>
                 <RetirementInfoTooltip
-                  title="Multi-Bucket Wealth Journey Model"
-                  content="Exact year-by-year trajectory. Pre-retirement accumulates savings into asset buckets (Equity 12%, Debt 7%, Gold 8%, Real Estate 4%, Retirals 8%). Post-retirement subtracts inflated living expenses proportionally across all active buckets. Hover over any point on the journey to inspect age details."
-                  formula="Accumulation: Corpus × (1 + r) + Contribution - LifeEvents | Drawdown: Bucket[k] × (1 + r[k]) - NetExpense × (Bucket[k] / Total)"
+                  title="Year-by-Year Freedom Trajectory"
+                  content="Exact year-by-year wealth trajectory synchronized 1:1 with the Year-by-Year Cash Flow Schedule. Tracks liquid portfolio compounding and real estate appreciation separately. Hover over any point on the journey to inspect age details."
+                  formula="Total Net Worth = Closing Liquid Assets + Physical Real Estate | Closing Liquid = Opening Liquid + Return + Earnings - Living Expense - Life Events"
                   position="bottom-left"
                 />
               </div>
@@ -1349,6 +1405,28 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span className="text-[10px] font-bold text-[#002d1f] bg-[#e1f0da] px-2 py-0.5 rounded border border-[#1b6b51]/20">
                   Target Required: {calculations.requiredCorpus && calculations.requiredCorpus > 0 ? formatINR(calculations.requiredCorpus, true) : 'Add expense data to see your target corpus'}
                 </span>
+                <div className="inline-flex items-center bg-[#f1f4f0] p-0.5 rounded-md border border-[#bfc9c2]/40 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setScheduleREMode('appreciated')}
+                    title="Real Estate 4% p.a. appreciation"
+                    className={`px-2 py-0.5 rounded font-bold transition-all ${
+                      scheduleREMode === 'appreciated' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    RE 4%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleREMode('constant')}
+                    title="Real Estate constant cost"
+                    className={`px-2 py-0.5 rounded font-bold transition-all ${
+                      scheduleREMode === 'constant' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                    }`}
+                  >
+                    RE Const
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1482,9 +1560,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
 
                   {/* Popover Body */}
                   <div className="space-y-2 text-xs">
-                    {/* Projected Corpus */}
+                    {/* Projected Total Net Worth */}
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-400 text-[11px]">Projected Corpus:</span>
+                      <span className="text-slate-400 text-[11px]">Total Net Worth:</span>
                       <span className="font-extrabold text-emerald-400 text-xs">
                         {formatINR(hoveredWealthPoint.corpus, true)}
                       </span>
@@ -1494,6 +1572,24 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     <div className="text-[10px] text-slate-400/90 text-right -mt-1 font-mono">
                       {currencySymbol}{Number(hoveredWealthPoint.corpus || 0).toLocaleString(isUS ? 'en-US' : 'en-IN')}
                     </div>
+
+                    {/* Liquid Assets & Real Estate Breakdown */}
+                    {(hoveredWealthPoint.closingLiquid !== undefined || hoveredWealthPoint.realEstate !== undefined) && (
+                      <div className="pt-1.5 border-t border-slate-700/60 text-[11px] space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Liquid Portfolio:</span>
+                          <span className="font-bold text-emerald-300">
+                            {formatINR(hoveredWealthPoint.closingLiquid, true)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Real Estate ({scheduleREMode === 'appreciated' ? '4% Appr' : 'Cost'}):</span>
+                          <span className="font-bold text-amber-300">
+                            {formatINR(hoveredWealthPoint.realEstate, true)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Return Rate Applied */}
                     {hoveredWealthPoint.rateApplied > 0 && (
@@ -2840,97 +2936,122 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       )}
 
       {/* ─── MODAL: YEAR-BY-YEAR CASH FLOW & WEALTH SCHEDULE ─────────────────── */}
-      {activeModal === 'schedule' && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white rounded-2xl shadow-2xl border border-[#bfc9c2]/40 max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+      {activeModal === 'schedule' && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6"
+          style={{
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveModal(null);
+          }}
+        >
+          <div 
+            className="bg-white rounded-2xl shadow-2xl border border-[#bfc9c2]/40 max-w-6xl w-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            style={{ height: 'min(92vh, 880px)', maxHeight: '92vh' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             
             {/* Modal Header */}
-            <div className="p-5 sm:p-6 border-b border-[#bfc9c2]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#f8faf6]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[#1b6b51] text-2xl">calendar_view_month</span>
-                  <h3 className="text-xl font-extrabold text-[#002d1f] tracking-tight">
-                    Year-by-Year Retirement Cash Flow &amp; Wealth Schedule
-                  </h3>
-                </div>
-                <p className="text-xs text-[#404944] mt-1">
-                  Canonical simulation modeling opening liquid assets, annual earnings, inflation-adjusted living expenses, investment returns, life events, and physical real estate appreciation.
-                </p>
-              </div>
+            <div className="p-4 sm:p-5 border-b border-[#bfc9c2]/30 bg-[#f8faf6] shrink-0">
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+                
+                {/* Top Left: Close Button + Title */}
+                <div className="flex items-center gap-3">
+                  <button 
+                    type="button"
+                    onClick={() => setActiveModal(null)} 
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#404944] hover:text-[#002d1f] hover:bg-[#e1f0da] border border-[#bfc9c2]/50 bg-white transition-all cursor-pointer shadow-2xs shrink-0 active:scale-95"
+                    title="Close (Esc)"
+                    aria-label="Close modal"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">close</span>
+                  </button>
 
-              <div className="flex items-center gap-2.5 flex-wrap">
-                {/* Real Estate Mode Toggle */}
-                <div className="flex items-center bg-white border border-[#bfc9c2]/50 rounded-lg p-0.5 text-xs">
-                  <button 
-                    type="button"
-                    onClick={() => setScheduleREMode('appreciated')}
-                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
-                      scheduleREMode === 'appreciated' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
-                    }`}
-                  >
-                    4% RE Growth
-                  </button>
-                  <button 
-                    type="button"
-                    onClick={() => setScheduleREMode('constant')}
-                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
-                      scheduleREMode === 'constant' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
-                    }`}
-                  >
-                    Constant RE
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#e1f0da] flex items-center justify-center text-[#1b6b51] shrink-0">
+                      <span className="material-symbols-outlined text-[22px]">calendar_view_month</span>
+                    </div>
+                    <div>
+                      <h3 className="text-lg sm:text-xl font-extrabold text-[#002d1f] tracking-tight leading-tight">
+                        Year-by-Year Retirement Cash Flow &amp; Wealth Schedule
+                      </h3>
+                      <p className="text-[11px] text-[#404944] mt-0.5 hidden sm:block">
+                        Canonical simulation modeling opening liquid assets, annual earnings, inflation living costs, life events &amp; physical real estate.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Unit Selector */}
-                <div className="flex items-center bg-white border border-[#bfc9c2]/50 rounded-lg p-0.5 text-xs">
+                {/* Controls: All in ONE single line and properly aligned */}
+                <div className="flex items-center gap-2 flex-nowrap shrink-0 overflow-x-auto no-scrollbar">
+                  {/* Real Estate Mode Toggle */}
+                  <div className="flex items-center bg-white border border-[#bfc9c2]/60 rounded-lg p-0.5 text-xs shadow-2xs shrink-0">
+                    <button 
+                      type="button"
+                      onClick={() => setScheduleREMode('appreciated')}
+                      className={`px-3 py-1.5 rounded-md font-bold text-xs transition-colors cursor-pointer border-none whitespace-nowrap ${
+                        scheduleREMode === 'appreciated' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                      }`}
+                    >
+                      4% RE Growth
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setScheduleREMode('constant')}
+                      className={`px-3 py-1.5 rounded-md font-bold text-xs transition-colors cursor-pointer border-none whitespace-nowrap ${
+                        scheduleREMode === 'constant' ? 'bg-[#002d1f] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                      }`}
+                    >
+                      Constant RE
+                    </button>
+                  </div>
+
+                  {/* Unit Selector */}
+                  <div className="flex items-center bg-white border border-[#bfc9c2]/60 rounded-lg p-0.5 text-xs shadow-2xs shrink-0">
+                    <button 
+                      type="button"
+                      onClick={() => setScheduleUnit('cr')}
+                      className={`px-3 py-1.5 rounded-md font-bold text-xs transition-colors cursor-pointer border-none whitespace-nowrap ${
+                        scheduleUnit === 'cr' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                      }`}
+                    >
+                      {isUS ? '$ Millions' : '₹ Cr'}
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setScheduleUnit('lakh')}
+                      className={`px-3 py-1.5 rounded-md font-bold text-xs transition-colors cursor-pointer border-none whitespace-nowrap ${
+                        scheduleUnit === 'lakh' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                      }`}
+                    >
+                      {isUS ? '$ Thousands' : '₹ Lakh'}
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => setScheduleUnit('inr')}
+                      className={`px-3 py-1.5 rounded-md font-bold text-xs transition-colors cursor-pointer border-none whitespace-nowrap ${
+                        scheduleUnit === 'inr' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
+                      }`}
+                    >
+                      {isUS ? 'Exact $' : 'Exact ₹'}
+                    </button>
+                  </div>
+
+                  {/* CSV Export Button */}
                   <button 
                     type="button"
-                    onClick={() => setScheduleUnit('cr')}
-                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
-                      scheduleUnit === 'cr' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
-                    }`}
+                    onClick={handleExportScheduleCSV}
+                    className="h-8 px-3.5 bg-white border border-[#bfc9c2]/80 text-[#002d1f] hover:bg-[#e1f0da] rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0 whitespace-nowrap active:scale-[0.98] transition-all"
+                    title="Export Schedule to CSV"
                   >
-                    {isUS ? '$ Millions' : '₹ Cr'}
-                  </button>
-                  <button 
-                    type="button"
-                    onClick={() => setScheduleUnit('lakh')}
-                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
-                      scheduleUnit === 'lakh' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
-                    }`}
-                  >
-                    {isUS ? '$ Thousands' : '₹ Lakh'}
-                  </button>
-                  <button 
-                    type="button"
-                    onClick={() => setScheduleUnit('inr')}
-                    className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer border-none ${
-                      scheduleUnit === 'inr' ? 'bg-[#1b6b51] text-white shadow-2xs' : 'text-[#404944] hover:text-[#191c1a]'
-                    }`}
-                  >
-                    {isUS ? 'Exact $' : 'Exact ₹'}
+                    <span className="material-symbols-outlined text-[16px] text-[#1b6b51] shrink-0">download</span>
+                    <span>Export CSV</span>
                   </button>
                 </div>
 
-                {/* CSV Export Button */}
-                <button 
-                  type="button"
-                  onClick={handleExportScheduleCSV}
-                  className="px-3 py-1.5 bg-white border border-[#bfc9c2] text-[#002d1f] hover:bg-[#f1f4f0] rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                  title="Export Schedule to CSV"
-                >
-                  <span className="material-symbols-outlined text-[16px] text-[#1b6b51]">download</span>
-                  Export CSV
-                </button>
-
-                {/* Close Button */}
-                <button 
-                  type="button"
-                  onClick={() => setActiveModal(null)} 
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[#404944] hover:text-[#191c1a] hover:bg-[#ecefeb] text-lg font-bold cursor-pointer bg-transparent border-none p-0"
-                >
-                  ✕
-                </button>
               </div>
             </div>
 
@@ -3178,7 +3299,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-[#bfc9c2]/30 flex justify-between items-center bg-[#f8faf6]">
+            <div className="p-4 border-t border-[#bfc9c2]/30 flex justify-between items-center bg-[#f8faf6] shrink-0">
               <div className="text-xs text-[#404944] font-medium">
                 Showing {yearByYearSchedule.length} years of projection (Age {safeAssumptions.currentAge || defaultUserAge} → {safeAssumptions.targetAge || 95})
               </div>
@@ -3192,8 +3313,9 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </div>
 
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* Kids Education Financial Forecast Modal */}
       <KidsEducationForecastModal

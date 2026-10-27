@@ -143,7 +143,7 @@ export default function IosPwaInstallPrompt() {
           />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#004532' }}>MyCFO V10</span>
+              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#004532' }}>MyCFO V10.1</span>
               <span
                 style={{
                   fontSize: '0.62rem',

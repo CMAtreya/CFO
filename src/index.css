@@ -451,6 +451,85 @@ input, select, textarea {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   STRICT MODAL & DRAWER SCROLL LOCK / PREVENT INFINITE SCROLL
+   ═══════════════════════════════════════════════════════════════════════════ */
+body.modal-open,
+body.modal-open .app-main-content-scroll,
+.app-main-content-scroll.scroll-locked {
+  overflow: hidden !important;
+  overflow-y: hidden !important;
+  touch-action: none;
+}
 
+/* Strict overscroll containment on all drawer and modal layers */
+[class*="fixed inset-0"],
+[class*="fixed inset-y-0"],
+.drawer-container,
+.drawer-content {
+  overscroll-behavior: contain !important;
+  overscroll-behavior-y: contain !important;
+}
 
+/* Scrollable form sections inside drawers must contain their own scrolling */
+.custom-scrollbar,
+[class*="overflow-y-auto"] {
+  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+}
+
+/* Drawer footers (with Cancel & Save buttons) must never scroll or pass wheel events */
+.drawer-footer,
+[class*="border-t"][class*="shrink-0"] {
+  overscroll-behavior: none !important;
+  overscroll-behavior-y: none !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UNIFIED ASSET SIDEBAR DRAWER SYSTEM
+   Standardizes drawer width, header, labels, inputs, and footers across all assets
+   ═══════════════════════════════════════════════════════════════════════════ */
+.asset-drawer-panel {
+  width: 100% !important;
+  max-width: 512px !important; /* 32rem / max-w-lg unified width across all assets */
+  height: 100% !important;
+  max-height: 100vh !important;
+}
+
+.asset-drawer-title {
+  font-size: 1.25rem !important; /* 20px / text-xl */
+  font-weight: 700 !important;
+  line-height: 1.75rem !important;
+  color: #002d1f !important;
+  letter-spacing: -0.02em !important;
+  margin: 0 !important;
+}
+
+.asset-drawer-subtitle {
+  font-size: 0.75rem !important; /* 12px / text-xs */
+  line-height: 1rem !important;
+  color: #404944 !important;
+  margin: 0.25rem 0 0 0 !important;
+  font-weight: 400 !important;
+}
+
+.asset-drawer-label {
+  font-size: 0.75rem !important; /* 12px / text-xs */
+  font-weight: 700 !important;
+  color: #404944 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  display: block !important;
+  margin-bottom: 0.25rem !important;
+}
+
+.asset-drawer-input {
+  font-size: 0.75rem !important; /* 12px / text-xs */
+  font-weight: 600 !important;
+}
+
+.asset-drawer-btn {
+  font-size: 0.75rem !important; /* 12px / text-xs */
+  font-weight: 700 !important;
+}
 

@@ -43,20 +43,25 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
   const [previewModalImg, setPreviewModalImg] = useState(null);
   const [hoveredRiskSegment, setHoveredRiskSegment] = useState(null);
 
-  // Tax Report Generator State
+  // Tax Report Generator State (Backend preserved for future implementation)
   const [generatingTaxPdf, setGeneratingTaxPdf] = useState(false);
   const [selectedTaxFY, setSelectedTaxFY] = useState(getCurrentFinancialYear());
   const [selectedTaxOwner, setSelectedTaxOwner] = useState('ALL');
   const [taxViewMode, setTaxViewMode] = useState('STATUTORY'); // 'STATUTORY' (Realized FY Sales) vs 'PROJECTED' (Full Portfolio)
   const [taxPreview, setTaxPreview] = useState(null);
 
+  // Future implementation flag: CA-Grade Tax Computation Statement & Schedules preserved in backend, hidden from report page UI
+  const SHOW_TAX_COMPUTATION_SECTION = false;
+
   useEffect(() => {
     let isMounted = true;
-    aggregateAllTaxData(DB.get.bind(DB), selectedTaxFY, selectedTaxOwner).then(res => {
-      if (isMounted) setTaxPreview(res);
-    });
+    if (SHOW_TAX_COMPUTATION_SECTION) {
+      aggregateAllTaxData(DB.get.bind(DB), selectedTaxFY, selectedTaxOwner).then(res => {
+        if (isMounted) setTaxPreview(res);
+      });
+    }
     return () => { isMounted = false; };
-  }, [selectedTaxFY, selectedTaxOwner]);
+  }, [selectedTaxFY, selectedTaxOwner, SHOW_TAX_COMPUTATION_SECTION]);
 
   // 1. Load All Datasets (Always query live from DB)
   const loansList = useMemo(() => DB.get("loans") || [], []);
@@ -1066,8 +1071,9 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
 
         </div>
 
-        {/* Professional Tax Report Generator Hub */}
-        <div className="bg-gradient-to-br from-[#f8faf6] via-white to-[#f0fdf4] border border-[#004532]/25 rounded-2xl p-6 shadow-sm mb-8 relative overflow-hidden">
+        {/* Professional Tax Report Generator Hub (Hidden from UI, preserved in backend for future implementation) */}
+        {SHOW_TAX_COMPUTATION_SECTION && (
+          <div className="bg-gradient-to-br from-[#f8faf6] via-white to-[#f0fdf4] border border-[#004532]/25 rounded-2xl p-6 shadow-sm mb-8 relative overflow-hidden">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5 pb-5 border-b border-[#e1e3e0]">
             
             {/* Left Title & Description */}
@@ -1251,6 +1257,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
             </div>
           )}
         </div>
+        )}
 
         {/* Assets Section Breakdown (Liquid & Non-Liquid Assets side-by-side, dynamically synchronized with Report Version Snapshot) */}
         <div className="space-y-4 mb-8">

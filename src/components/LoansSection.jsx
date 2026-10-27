@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useContext, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
-import { SectionNavigationContext } from './SharedComponents';
+import { SectionNavigationContext, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import {
@@ -147,6 +148,8 @@ export default function LoansSection({ owners = [], showToast }) {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [targetLenderChoice, setTargetLenderChoice] = useState('custom');
   const [customSimRate, setCustomSimRate] = useState(8.35);
+
+  useModalScrollLock(showModal || !!confirmDeleteId || confirmClearAll || !!pendingImport || showCompareModal);
 
   // Interactive Hover & Scrollable Calendar Month Popup with Dynamic getBoundingClientRect Position
   const [activeCalendarPopup, setActiveCalendarPopup] = useState(null);
@@ -1950,34 +1953,43 @@ export default function LoansSection({ owners = [], showToast }) {
       </div>
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => setShowModal(false)} />
-          <div className="fixed inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl z-50 flex flex-col">
-            
-            {/* Header */}
-            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6]">
-              <div>
-                <h2 className="text-[#002d1f] font-bold text-base m-0">
-                  {editing ? 'Edit Loan Account' : 'Add Loan Account'}
-                </h2>
-                <p className="text-[11px] text-[#404944] m-0 mt-0.5">
-                  Record sanctioned principal, outstanding balance, interest rate, and EMI schedule.
-                </p>
+      {showModal && (() => {
+        const modalContent = (
+          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+            <div 
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain" 
+              onClick={() => setShowModal(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            <div 
+              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              
+              {/* Header */}
+              <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
+                <div>
+                  <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                    {editing ? 'Edit Loan Account' : 'Add Loan Account'}
+                  </h2>
+                  <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
+                    Record sanctioned principal, outstanding balance, interest rate, and EMI schedule.
+                  </p>
+                </div>
+                <button 
+                  type="button" 
+                  onClick={() => setShowModal(false)}
+                  className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowModal(false)}
-                className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
-              >
-                <span className="material-symbols-outlined text-lg">close</span>
-              </button>
-            </div>
 
-            {/* Form Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {/* Form Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-6 space-y-4">
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Loan Name *</label>
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Loan Name *</label>
                 <input
                   type="text"
                   placeholder="e.g. Primary Residence Home Loan"
@@ -1989,7 +2001,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Lender Name *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Lender Name *</label>
                   <input
                     type="text"
                     placeholder="e.g. HDFC Bank"
@@ -2000,7 +2012,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Loan Type</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Loan Type</label>
                   <select
                     value={form.loanType}
                     onChange={e => handleInputChange('loanType', e.target.value)}
@@ -2019,7 +2031,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Account Owner</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Account Owner</label>
                   <select
                     value={form.owner_id}
                     onChange={e => handleInputChange('owner_id', e.target.value)}
@@ -2032,7 +2044,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Status</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Status</label>
                   <select
                     value={form.status}
                     onChange={e => handleInputChange('status', e.target.value)}
@@ -2049,7 +2061,7 @@ export default function LoansSection({ owners = [], showToast }) {
               {/* Sanctioned Amount & Outstanding Amount (Sections 1, 2, 3) */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sanctioned Amount ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Sanctioned Amount ({currencySymbol}) *</label>
                   <input
                     type="text"
                     placeholder={isUS ? "e.g. 500,000" : "e.g. 60,00,000"}
@@ -2060,7 +2072,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Current Outstanding ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Current Outstanding ({currencySymbol}) *</label>
                   <input
                     type="text"
                     placeholder={isUS ? "e.g. 350,000" : "e.g. 42,50,000"}
@@ -2073,7 +2085,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Interest Rate (% p.a.)</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Interest Rate (% p.a.)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -2085,7 +2097,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Monthly EMI ({currencySymbol})</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Monthly EMI ({currencySymbol})</label>
                   <input
                     type="text"
                     placeholder={isUS ? "e.g. 4,200" : "e.g. 52,400"}
@@ -2098,7 +2110,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">EMI Due Day (1-31)</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">EMI Due Day (1-31)</label>
                   <input
                     type="number"
                     min="1"
@@ -2111,7 +2123,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
                   <input
                     type="date"
                     value={form.endDate}
@@ -2123,7 +2135,7 @@ export default function LoansSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Loan Start Date</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Loan Start Date</label>
                   <input
                     type="date"
                     value={form.startDate}
@@ -2133,7 +2145,7 @@ export default function LoansSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Collateral</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Collateral</label>
                   <input
                     type="text"
                     placeholder="e.g. Flat 4B Residential Property"
@@ -2145,7 +2157,7 @@ export default function LoansSection({ owners = [], showToast }) {
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Notes &amp; Tax Deductions</label>
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Notes &amp; Tax Deductions</label>
                 <input
                   type="text"
                   placeholder="e.g. Section 24(b) Tax Deduction Active"
@@ -2153,40 +2165,45 @@ export default function LoansSection({ owners = [], showToast }) {
                   onChange={e => handleInputChange('notes', e.target.value)}
                   className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                 />
+                </div>
+              </div>
+
+              {/* Action Buttons - Docked in Footer */}
+              <div 
+                className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex gap-3 overscroll-none"
+                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              >
+                {editing && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(editing.id)}
+                    className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
+                >
+                  Save Loan
+                </button>
               </div>
 
             </div>
-
-            {/* Footer Action Buttons */}
-            <div className="p-6 border-t border-[#bec9c2] bg-[#f8faf6] flex gap-3">
-              {editing && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteId(editing.id)}
-                  className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
-                >
-                  Delete
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
-              >
-                Save Loan
-              </button>
-            </div>
-
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

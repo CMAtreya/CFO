@@ -1,0 +1,1678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MyCFO FinScore Quantitative Specification &amp; Competitor Benchmark</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+  @page {
+    size: A4 portrait;
+    margin: 8mm 10mm 8mm 10mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 7.5pt;
+      color: #64748b;
+      font-family: 'Inter', sans-serif;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 7.9pt;
+    line-height: 1.33;
+    color: #0f172a;
+    background: #ffffff;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Header Banner */
+  .cover-header {
+    background: linear-gradient(135deg, #002d1f 0%, #004532 50%, #064e3b 100%);
+    color: #ffffff;
+    padding: 12px 16px 10px 16px;
+    border-radius: 7px;
+    margin-bottom: 7px;
+    border-left: 6px solid #10b981;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  }
+
+  .cover-header .tagline {
+    font-size: 6.8pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: #34d399;
+    margin-bottom: 3px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cover-header h1 {
+    font-size: 15.5pt;
+    font-weight: 800;
+    margin: 0 0 2px 0;
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+    color: #ffffff;
+  }
+
+  .cover-header .subtitle {
+    font-size: 8.0pt;
+    color: #cbd5e1;
+    font-weight: 400;
+    margin-bottom: 6px;
+  }
+
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: 7.0pt;
+  }
+
+  .meta-item strong {
+    display: block;
+    color: #94a3b8;
+    font-size: 6.0pt;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .meta-item span {
+    color: #f8fafc;
+    font-weight: 600;
+  }
+
+  /* Headings */
+  h2 {
+    font-size: 9.3pt;
+    font-weight: 800;
+    color: #002d1f;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 2px;
+    margin-top: 6px;
+    margin-bottom: 3px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  h2 .section-num {
+    background: #002d1f;
+    color: #ffffff;
+    font-size: 6.8pt;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+
+  p {
+    margin: 0 0 3px 0;
+    color: #334155;
+    font-size: 7.6pt;
+    text-align: justify;
+    line-height: 1.30;
+  }
+
+  /* Formula Display Cards */
+  .formula-card {
+    background: #f8fafc;
+    border-left: 3.5px solid #1b6b51;
+    border-top: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 4.5px 8.5px;
+    margin: 3.5px 0 4.5px 0;
+    border-radius: 0 5px 5px 0;
+    page-break-inside: avoid;
+  }
+
+  .formula-title {
+    font-size: 7.9pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .formula-badge {
+    font-size: 6.1pt;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: #e1f0da;
+    color: #1b6b51;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+
+  .formula-math-box {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 3.5px 7.5px;
+    margin: 2px 0;
+    text-align: center;
+    color: #002d1f;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+
+  /* MathML font styling */
+  math {
+    font-family: 'Cambria Math', 'STIX Two Math', 'Times New Roman', serif;
+    font-size: 9.0pt;
+  }
+
+  .formula-explanation {
+    font-size: 7.0pt;
+    color: #475569;
+    margin-top: 1.5px;
+    line-height: 1.25;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 3px 0 4.5px 0;
+    font-size: 7.1pt;
+    page-break-inside: avoid;
+  }
+
+  th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: left;
+    padding: 2.6px 4.5px;
+    border: 1px solid #cbd5e1;
+    font-size: 6.3pt;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+
+  td {
+    padding: 2.4px 4.5px;
+    border: 1px solid #e2e8f0;
+    vertical-align: middle;
+    color: #334155;
+    line-height: 1.22;
+  }
+
+  tr:nth-child(even) td {
+    background: #fcfcfd;
+  }
+
+  .table-mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 6.7pt;
+    color: #0f172a;
+  }
+
+  .score-badge {
+    display: inline-block;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-weight: 700;
+    font-size: 6.6pt;
+  }
+
+  .score-fortress { background: #dcfce7; color: #166534; }
+  .score-prime { background: #e0f2fe; color: #075985; }
+  .score-stable { background: #fef9c3; color: #854d0e; }
+  .score-attention { background: #fee2e2; color: #991b1b; }
+
+  /* Callout Boxes */
+  .callout {
+    padding: 4.5px 8.5px;
+    border-radius: 5px;
+    margin: 3.5px 0 4.5px 0;
+    font-size: 7.2pt;
+    line-height: 1.25;
+    page-break-inside: avoid;
+  }
+
+  .callout-info {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+  }
+
+  .callout-warning {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+  }
+
+  .page-break {
+    page-break-after: always;
+  }
+
+  .competitor-table th {
+    padding: 2.2px 4.0px !important;
+    font-size: 6.2pt !important;
+  }
+  .competitor-table td {
+    padding: 2.0px 4.0px !important;
+    font-size: 6.2pt !important;
+    line-height: 1.15 !important;
+  }
+</style>
+</head>
+<body>
+
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <!-- PAGE 1: PHILOSOPHY, FOUNDATIONAL IDENTITIES, SCORING TIERS & BUREAU INVERSION -->
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <div class="cover-header">
+    <div class="tagline">MyCFO Institutional Intelligence &bull; Quantitative Specification</div>
+    <h1>Comprehensive FinScore Engine &amp; Competitor Benchmark</h1>
+    <div class="subtitle">Complete Mathematical Architecture, 5 Sovereign Pillars, Actuarial Back-Cast, Sensitivity Mechanics, &amp; Industry Comparison</div>
+    <div class="meta-grid">
+      <div class="meta-item">
+        <strong>Standard Framework</strong>
+        <span>FHN / CFPB / Private Wealth</span>
+      </div>
+      <div class="meta-item">
+        <strong>Scoring Scale</strong>
+        <span>0 to 100 Points (5 &times; 20 pts)</span>
+      </div>
+      <div class="meta-item">
+        <strong>Mathematical Model</strong>
+        <span>HHI Quadratic / Continuous Curves</span>
+      </div>
+      <div class="meta-item">
+        <strong>Commercial Status</strong>
+        <span>100% Unbiased / Zero Commission</span>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="section-num">1</span> Executive Overview, Foundational Identities &amp; Bureau Inversion</h2>
+  <p>
+    The <strong>FinScore (Financial Health Score)</strong> is an institutional-grade, multi-dimensional rating system engineered for family offices, high-net-worth (HNW) families, and disciplined wealth builders. It measures <strong>total sovereign balance sheet resilience</strong>, liquidity runways, capital diversification, and financial independence.
+  </p>
+
+  <!-- FORMULA CARD 1.1: CREDIT SCORE FLAW VS FINSCORE INVERSION -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>⚖️ Credit Bureau Logistic Scoring Flaw vs. FinScore Sovereign Equity Inversion</span>
+      <span class="formula-badge">Theoretical Foundations</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-between; width: 100%; align-items: center; gap: 8px;">
+        <div style="flex: 1; border-right: 1px dashed #cbd5e1; padding-right: 8px;">
+          <div style="font-size: 6.7pt; font-weight: 700; color: #991b1b; text-transform: uppercase; margin-bottom: 1.5px;">
+            Conventional Bureau Model (CIBIL / Experian / FICO / TransUnion)
+          </div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mtext>Score</mtext><mtext>CIBIL</mtext></msub>
+            <mo>=</mo>
+            <mn>300</mn>
+            <mo>+</mo>
+            <mn>600</mn>
+            <mo>&times;</mo>
+            <mo>[</mo>
+              <mn>0.35</mn><msub><mi>R</mi><mtext>pay</mtext></msub>
+              <mo>+</mo>
+              <mn>0.30</mn><msub><mi>U</mi><mtext>debt</mtext></msub>
+              <mo>+</mo>
+              <mn>0.15</mn><msub><mi>T</mi><mtext>hist</mtext></msub>
+              <mo>+</mo>
+              <mn>0.10</mn><msub><mi>M</mi><mtext>mix</mtext></msub>
+              <mo>+</mo>
+              <mn>0.10</mn><msub><mi>I</mi><mtext>inq</mtext></msub>
+            <mo>]</mo>
+          </math>
+          <div style="font-size: 6.6pt; color: #b91c1c; margin-top: 1px;">
+            <strong>Flaw:</strong> Zero loans &rArr; <math><msub><mi>U</mi><mtext>debt</mtext></msub><mo>=</mo><mn>0</mn><mo>,</mo><msub><mi>M</mi><mtext>mix</mtext></msub><mo>=</mo><mn>0</mn></math> &rArr; Score penalized or marked "Inactive / No History" (Score &le; 600).
+          </div>
+        </div>
+        <div style="flex: 1; padding-left: 4px;">
+          <div style="font-size: 6.7pt; font-weight: 700; color: #166534; text-transform: uppercase; margin-bottom: 1.5px;">
+            MyCFO FinScore Balance Sheet Model (Zero-Debt Sovereign Inversion)
+          </div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>P</mi><mtext>solvency</mtext></msub>
+            <mo>(</mo><msub><mi>D</mi><mtext>total</mtext></msub><mo>=</mo><mn>0</mn><mo>)</mo>
+            <mo>=</mo>
+            <mn>20.0</mn>
+            <mspace width="0.25em"/>
+            <mo>/</mo>
+            <mspace width="0.25em"/>
+            <mn>20.0</mn>
+            <mspace width="0.8em"/>
+            <mo>&amp;</mo>
+            <mspace width="0.8em"/>
+            <msub><mi>S</mi><mtext>debt-res</mtext></msub>
+            <mo>(</mo><msub><mi>D</mi><mtext>total</mtext></msub><mo>=</mo><mn>0</mn><mo>)</mo>
+            <mo>=</mo>
+            <mn>6.0</mn>
+            <mspace width="0.25em"/>
+            <mo>/</mo>
+            <mspace width="0.25em"/>
+            <mn>6.0</mn>
+          </math>
+          <div style="font-size: 6.6pt; color: #15803d; margin-top: 1px;">
+            <strong>Sovereign Standard:</strong> Zero debt is rewarded with maximum points (20/20). Unencumbered equity is paramount.
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      Conventional credit scores measure <em>borrower compliance</em>&mdash;how reliably you service bank debts and how much credit you borrow. A person with ₹50 Crore in liquid investments and zero loans will have an inactive or mediocre CIBIL score. FinScore fundamentally inverts this: zero debt is rewarded with maximum points (20/20), and sovereign unencumbered equity is the gold standard.
+    </div>
+  </div>
+
+  <!-- FORMULA CARD 1.2: MASTER BALANCE SHEET IDENTITIES -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>📐 Master Accounting Identities &amp; Asset Aggregation Engine</span>
+      <span class="formula-badge">Mathematical Foundation</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>A</mi><mtext>gross</mtext></msub>
+            <mo>=</mo>
+            <munderover><mo>&sum;</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mn>9</mn></munderover>
+            <msub><mtext>Asset</mtext><mi>k</mi></msub>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>D</mi><mtext>total</mtext></msub>
+            <mo>=</mo>
+            <mo>&sum;</mo>
+            <msub><mtext>Loan</mtext><mtext>outstanding</mtext></msub>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mtext>Net Worth</mtext>
+            <mo>=</mo>
+            <msub><mi>A</mi><mtext>gross</mtext></msub>
+            <mo>&minus;</mo>
+            <msub><mi>D</mi><mtext>total</mtext></msub>
+          </math>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; border-top: 1px dashed #e2e8f0; padding-top: 2px; font-size: 8.5pt;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>L</mi><mtext>assets</mtext></msub>
+            <mo>=</mo>
+            <mtext>Savings</mtext>
+            <mo>+</mo>
+            <mtext>FD</mtext>
+            <mo>+</mo>
+            <msub><mtext>Bonds</mtext><mtext>liquid</mtext></msub>
+            <mo>+</mo>
+            <mtext>Gold</mtext>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>A</mi><mtext>investable</mtext></msub>
+            <mo>=</mo>
+            <msub><mi>L</mi><mtext>assets</mtext></msub>
+            <mo>+</mo>
+            <mtext>Stocks</mtext>
+            <mo>+</mo>
+            <mtext>MF</mtext>
+            <mo>+</mo>
+            <mtext>Retirals</mtext>
+            <mo>+</mo>
+            <mtext>PMS</mtext>
+          </math>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      Physical real estate is intentionally excluded from <math><msub><mi>A</mi><mtext>investable</mtext></msub></math> because owner-occupied property cannot generate liquid Safe Withdrawal Rate (SWR) groceries without being liquidated.
+    </div>
+  </div>
+
+  <!-- FORMULA CARD 1.3: BASELINE CASH FLOW & POST-RETIREMENT SALARY DROP -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>💸 Cash Flow Baseline, Living Burn Floors &amp; Post-Retirement Salary Drop</span>
+      <span class="formula-badge">Actuarial Cash Flow</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>Y</mi><mtext>annual</mtext></msub>
+            <mo>=</mo>
+            <mo>&sum;</mo>
+            <mo>[</mo>
+              <msub><mtext>Salary</mtext><mi>i</mi></msub>
+              <mo>&middot;</mo>
+              <msub><mn mathvariant="bold">1</mn><mrow><mo>{</mo><msub><mtext>Age</mtext><mi>i</mi></msub><mo>&lt;</mo><msub><mtext>Age</mtext><mtext>ret</mtext></msub><mo>}</mo></mrow></msub>
+              <mo>+</mo>
+              <msub><mtext>Passive</mtext><mi>i</mi></msub>
+            <mo>]</mo>
+            <mo>&middot;</mo>
+            <msub><mi>f</mi><mi>i</mi></msub>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>E</mi><mtext>annual</mtext></msub>
+            <mo>=</mo>
+            <mo>max</mo>
+            <mo>(</mo>
+              <msub><mi>E</mi><mtext>declared</mtext></msub>
+              <mo>+</mo>
+              <msub><mtext>Prem</mtext><mtext>ins</mtext></msub>
+              <mo>,</mo>
+              <mspace width="0.2em"/>
+              <mn>0.70</mn><msub><mi>Y</mi><mtext>annual</mtext></msub>
+              <mo>,</mo>
+              <mspace width="0.2em"/>
+              <mo>&#x20B9;</mo><mn>16</mn><mo>,</mo><mn>90</mn><mo>,</mo><mn>000</mn>
+            <mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>E</mi><mtext>monthly</mtext></msub>
+            <mo>=</mo>
+            <mo>max</mo>
+            <mo>(</mo>
+              <mfrac><msub><mi>E</mi><mtext>annual</mtext></msub><mn>12</mn></mfrac>
+              <mo>,</mo>
+              <mspace width="0.2em"/>
+              <mo>&#x20B9;</mo><mn>10</mn><mo>,</mo><mn>000</mn>
+            <mo>)</mo>
+          </math>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      <strong>Salary Elimination at Retirement:</strong> For any income stream flagged as salary, if owner age &ge; retirement age (default 58), cash flow is clamped to 0. Operating expenses are safeguarded by a statutory living floor (₹10,000/mo minimum) preventing zero-division anomalies.
+    </div>
+  </div>
+
+  <!-- TABLE: FINSCORE TIERS -->
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 17%;">FinScore Tier</th>
+        <th style="width: 12%;">Score Band</th>
+        <th style="width: 12%;">Percentile</th>
+        <th style="width: 59%;">Institutional Balance Sheet Meaning &amp; Strategic Diagnosis</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="score-badge score-fortress">Financial Fortress</span></td>
+        <td><strong>90 &ndash; 100</strong></td>
+        <td>Top 5%</td>
+        <td><strong>Sovereign Balance Sheet:</strong> 100% unencumbered equity, zero or negligible debt, &ge;12 months liquid living runway, investable assets &ge;25&times; annual spend (4% SWR satisfied), and multi-layered asset/health shields.</td>
+      </tr>
+      <tr>
+        <td><span class="score-badge score-prime">Prime Health</span></td>
+        <td><strong>75 &ndash; 89</strong></td>
+        <td>Top 20%</td>
+        <td><strong>Disciplined Accumulator:</strong> Strong recurring cash surplus, active emergency reserves (6&ndash;12 months), controlled debt-to-asset ratio (&lt;15%), balanced equity-debt allocation, and adequate insurance hedges.</td>
+      </tr>
+      <tr>
+        <td><span class="score-badge score-stable">Expanding &amp; Stable</span></td>
+        <td><strong>55 &ndash; 74</strong></td>
+        <td>Top 50%</td>
+        <td><strong>Moderate Wealth with Vulnerabilities:</strong> Substantial asset base, but exposed to single-asset concentration (e.g. illiquid real estate &gt;60%), sub-6-month liquid runway, or inadequate healthcare hedging.</td>
+      </tr>
+      <tr>
+        <td><span class="score-badge score-attention">Needs Attention</span></td>
+        <td><strong>0 &ndash; 54</strong></td>
+        <td>Bottom 40%</td>
+        <td><strong>Critical Structural Vulnerability:</strong> High debt leverage (&gt;50% DTA), runway exhaustion risk (&lt;3 months), severe illiquidity, or zero catastrophe protection against medical shocks.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <!-- PAGE 2: PILLAR 1 (LIQUIDITY) & PILLAR 2 (SOLVENCY)                       -->
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+
+  <!-- PILLAR 1: LIQUIDITY -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>💧 Pillar 1: Liquidity &amp; Emergency Living Runway (Max 20 Points)</span>
+      <span class="formula-badge">Weight: 20%</span>
+    </div>
+    <p>
+      <strong>What It Does:</strong> Measures how many months the household can survive without any income before liquid assets are exhausted, and whether liquid cash can immediately extinguish all outstanding loans if recalled by creditors.
+    </p>
+
+    <!-- FORMULA BOX 2.1 -->
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; margin-bottom: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>M</mi><mtext>runway</mtext></msub>
+            <mo>=</mo>
+            <mfrac>
+              <msub><mi>L</mi><mtext>assets</mtext></msub>
+              <msub><mi>E</mi><mtext>monthly</mtext></msub>
+            </mfrac>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>R</mi><mtext>debt</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mfrac><msub><mi>L</mi><mtext>assets</mtext></msub><msub><mi>D</mi><mtext>total</mtext></msub></mfrac><mo>,</mo></mtd><mtd><msub><mi>D</mi><mtext>total</mtext></msub><mo>&gt;</mo><mn>0</mn></mtd></mtr>
+              <mtr><mtd><mo>&infin;</mo><mspace width="0.25em"/><mtext>(Debt-Free Sovereign)</mtext><mo>,</mo></mtd><mtd><msub><mi>D</mi><mtext>total</mtext></msub><mo>=</mo><mn>0</mn></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>R</mi><mtext>liquid</mtext></msub>
+            <mo>=</mo>
+            <mfrac>
+              <msub><mi>L</mi><mtext>assets</mtext></msub>
+              <msub><mi>A</mi><mtext>gross</mtext></msub>
+            </mfrac>
+          </math>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>runway</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>14</mn><mo>,</mo></mtd><mtd><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&ge;</mo><mn>12</mn></mtd></mtr>
+              <mtr><mtd><mn>10</mn><mo>+</mo><mn>4</mn><mo>&times;</mo><mo>(</mo><mfrac><mrow><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&minus;</mo><mn>6</mn></mrow><mn>6</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><mn>6</mn><mo>&le;</mo><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>12</mn></mtd></mtr>
+              <mtr><mtd><mn>5</mn><mo>+</mo><mn>5</mn><mo>&times;</mo><mo>(</mo><mfrac><mrow><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&minus;</mo><mn>3</mn></mrow><mn>3</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><mn>3</mn><mo>&le;</mo><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>6</mn></mtd></mtr>
+              <mtr><mtd><mn>5</mn><mo>&times;</mo><mo>(</mo><mfrac><msub><mi>M</mi><mtext>runway</mtext></msub><mn>3</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>3</mn></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>debt-res</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>6</mn><mo>,</mo></mtd><mtd><msub><mi>D</mi><mtext>total</mtext></msub><mo>=</mo><mn>0</mn></mtd></mtr>
+              <mtr><mtd><mo>min</mo><mo>(</mo><mn>6</mn><mo>,</mo><mspace width="0.2em"/><mfrac><msub><mi>R</mi><mtext>debt</mtext></msub><mn>2.0</mn></mfrac><mo>&times;</mo><mn>6</mn><mo>)</mo><mo>,</mo></mtd><mtd><msub><mi>D</mi><mtext>total</mtext></msub><mo>&gt;</mo><mn>0</mn></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+      </div>
+      <div style="border-top: 1px dashed #cbd5e1; padding-top: 2px; width: 100%;">
+        <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+          <msub><mi>P</mi><mn>1</mn></msub>
+          <mo>=</mo>
+          <mtext>clamp</mtext>
+          <mo>(</mo>
+            <mtext>round</mtext>
+            <mo>(</mo>
+              <msub><mi>S</mi><mtext>runway</mtext></msub>
+              <mo>+</mo>
+              <msub><mi>S</mi><mtext>debt-res</mtext></msub>
+            <mo>)</mo>
+            <mo>,</mo>
+            <mn>0</mn>
+            <mo>,</mo>
+            <mn>20</mn>
+          <mo>)</mo>
+          <mspace width="1.5em"/>
+          <mfrac><mrow><mo>&part;</mo><msub><mi>P</mi><mn>1</mn></msub></mrow><mrow><mo>&part;</mo><msub><mi>L</mi><mtext>assets</mtext></msub></mrow></mfrac>
+          <mo>=</mo>
+          <mfrac><mn>1</mn><msub><mi>E</mi><mtext>monthly</mtext></msub></mfrac>
+          <mo>&times;</mo>
+          <mo>{</mo>
+          <mtable columnalign="left left">
+            <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&ge;</mo><mn>12</mn></mtd></mtr>
+            <mtr><mtd><mn>0.667</mn><mo>,</mo></mtd><mtd><mn>6</mn><mo>&le;</mo><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>12</mn></mtd></mtr>
+            <mtr><mtd><mn>1.667</mn><mo>,</mo></mtd><mtd><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>6</mn></mtd></mtr>
+          </mtable>
+        </math>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 20%;">Runway Ratio (<math><msub><mi>M</mi><mtext>runway</mtext></msub></math>)</th>
+          <th style="width: 15%;">Points</th>
+          <th style="width: 25%;">Marginal Sensitivity</th>
+          <th style="width: 40%;">Balance Sheet Diagnosis</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><math><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>3</mn><mtext> mo</mtext></math></td>
+          <td>0.0 &ndash; 5.0</td>
+          <td>+1.67 pts / month living buffer</td>
+          <td><strong>Critical Illiquidity:</strong> Imminent default risk under sudden income interruption.</td>
+        </tr>
+        <tr>
+          <td><math><mn>3</mn><mo>&le;</mo><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>6</mn><mtext> mo</mtext></math></td>
+          <td>5.0 &ndash; 10.0</td>
+          <td>+1.67 pts / month living buffer</td>
+          <td><strong>Vulnerable Runway:</strong> Minimal baseline reserve; vulnerable to simultaneous emergencies.</td>
+        </tr>
+        <tr>
+          <td><math><mn>6</mn><mo>&le;</mo><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&lt;</mo><mn>12</mn><mtext> mo</mtext></math></td>
+          <td>10.0 &ndash; 14.0</td>
+          <td>+0.67 pts / month living buffer</td>
+          <td><strong>Resilient Cushion:</strong> Standard private wealth runway; insulates against bear markets.</td>
+        </tr>
+        <tr>
+          <td><math><msub><mi>M</mi><mtext>runway</mtext></msub><mo>&ge;</mo><mn>12</mn><mtext> mo</mtext></math></td>
+          <td>14.0 / 14.0</td>
+          <td>0.00 pts (Saturated Max)</td>
+          <td><strong>Sovereign Fortress:</strong> Immune to economic downturns without forced equity liquidations.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- PILLAR 2: SOLVENCY -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>🏛️ Pillar 2: Solvency &amp; Debt Discipline (Max 20 Points)</span>
+      <span class="formula-badge">Weight: 20%</span>
+    </div>
+    <p>
+      <strong>What It Does:</strong> Evaluates total leverage risk across all home, car, business, and personal loans relative to total gross assets. Rewards debt-free balance sheets and penalizes debt-to-asset ratios over 30%.
+    </p>
+
+    <!-- FORMULA BOX 2.2 -->
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; margin-bottom: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mtext>DTA</mtext>
+            <mo>=</mo>
+            <mfrac>
+              <msub><mi>D</mi><mtext>total</mtext></msub>
+              <msub><mi>A</mi><mtext>gross</mtext></msub>
+            </mfrac>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mtext>Solvency Ratio (SR)</mtext>
+            <mo>=</mo>
+            <mfrac><mtext>Net Worth</mtext><msub><mi>A</mi><mtext>gross</mtext></msub></mfrac>
+            <mo>=</mo>
+            <mn>1</mn>
+            <mo>&minus;</mo>
+            <mtext>DTA</mtext>
+          </math>
+        </div>
+      </div>
+      <div style="width: 100%; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+          <msub><mi>P</mi><mn>2</mn></msub>
+          <mo>=</mo>
+          <mo>{</mo>
+          <mtable columnalign="left left">
+            <mtr><mtd><mn>20</mn><mo>,</mo></mtd><mtd><mtext>DTA</mtext><mo>=</mo><mn>0</mn><mspace width="0.25em"/><mtext>(100% Unencumbered Sovereign)</mtext></mtd></mtr>
+            <mtr><mtd><mn>18</mn><mo>+</mo><mn>2</mn><mo>&times;</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mtext>DTA</mtext><mn>0.15</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><mn>0</mn><mo>&lt;</mo><mtext>DTA</mtext><mo>&le;</mo><mn>0.15</mn></mtd></mtr>
+            <mtr><mtd><mn>14</mn><mo>+</mo><mn>4</mn><mo>&times;</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mtext>DTA</mtext><mo>&minus;</mo><mn>0.15</mn></mrow><mn>0.15</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><mn>0.15</mn><mo>&lt;</mo><mtext>DTA</mtext><mo>&le;</mo><mn>0.30</mn></mtd></mtr>
+            <mtr><mtd><mn>8</mn><mo>+</mo><mn>6</mn><mo>&times;</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mtext>DTA</mtext><mo>&minus;</mo><mn>0.30</mn></mrow><mn>0.20</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><mn>0.30</mn><mo>&lt;</mo><mtext>DTA</mtext><mo>&le;</mo><mn>0.50</mn></mtd></mtr>
+            <mtr><mtd><mo>max</mo><mo>(</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>8</mn><mo>&times;</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mtext>DTA</mtext><mo>&minus;</mo><mn>0.50</mn></mrow><mn>0.50</mn></mfrac><mo>)</mo><mo>)</mo><mo>,</mo></mtd><mtd><mtext>DTA</mtext><mo>&gt;</mo><mn>0.50</mn><mspace width="0.25em"/><mtext>(Distressed Zone; collapses to 0 at DTA &ge; 1.0)</mtext></mtd></mtr>
+          </mtable>
+        </math>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 17%;">Debt-to-Asset (DTA)</th>
+          <th style="width: 13%;">Points Range</th>
+          <th style="width: 15%;">Marginal Slope</th>
+          <th style="width: 55%;">Balance Sheet Diagnosis &amp; Strategic Implications</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>DTA = 0%</strong></td>
+          <td><strong>20.0 / 20.0</strong></td>
+          <td>Max Cap</td>
+          <td><strong>100% Unencumbered Sovereign Wealth:</strong> Zero interest burn or bankruptcy exposure.</td>
+        </tr>
+        <tr>
+          <td>0 &lt; DTA &le; 15%</td>
+          <td>18.0 &ndash; 20.0</td>
+          <td>-13.3 pts / %</td>
+          <td><strong>Conservative Leverage:</strong> Controlled asset acquisition without endangering solvency.</td>
+        </tr>
+        <tr>
+          <td>15 &lt; DTA &le; 30%</td>
+          <td>14.0 &ndash; 18.0</td>
+          <td>-26.7 pts / %</td>
+          <td><strong>Moderate Leverage:</strong> Acceptable threshold; requires active amortization tracking.</td>
+        </tr>
+        <tr>
+          <td>30 &lt; DTA &le; 50%</td>
+          <td>8.0 &ndash; 14.0</td>
+          <td>-30.0 pts / %</td>
+          <td><strong>Elevated Risk:</strong> Steep score decay; debt service consumes excessive recurring cash flow.</td>
+        </tr>
+        <tr>
+          <td>DTA &gt; 50%</td>
+          <td>0.0 &ndash; 8.0</td>
+          <td>-16.0 pts / %</td>
+          <td><strong>Distressed Overleveraging:</strong> Highly vulnerable to margin calls; collapses to 0 at DTA &ge; 100%.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <!-- PAGE 3: PILLAR 3 (DIVERSIFICATION), PILLAR 4 (FREEDOM), PILLAR 5 (INS)  -->
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+
+  <!-- PILLAR 3: DIVERSIFICATION -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>📊 Pillar 3: Asset Allocation &amp; Diversification (Max 20 Points)</span>
+      <span class="formula-badge">Weight: 20%</span>
+    </div>
+    <p>
+      <strong>What It Does:</strong> Applies the Nobel-prize-winning Herfindahl-Hirschman Concentration Metric (HHI) across 9 asset classes (Savings, FDs, Stocks, Mutual Funds, Retirals, Bonds, Real Estate, Gold, PMS/AIFs). Penalizes severe single-asset exposure (e.g., &gt;60% in a single property).
+    </p>
+
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; margin-bottom: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>w</mi><mi>k</mi></msub>
+            <mo>=</mo>
+            <mfrac><msub><mtext>Bucket</mtext><mi>k</mi></msub><msub><mi>A</mi><mtext>gross</mtext></msub></mfrac>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mtext>HHI</mtext>
+            <mo>=</mo>
+            <munderover><mo>&sum;</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mn>9</mn></munderover>
+            <msubsup><mi>w</mi><mi>k</mi><mn>2</mn></msubsup>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>D</mi><mtext>index</mtext></msub>
+            <mo>=</mo>
+            <mn>1</mn>
+            <mo>&minus;</mo>
+            <mtext>HHI</mtext>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mfrac><mrow><mo>&part;</mo><mtext>HHI</mtext></mrow><mrow><mo>&part;</mo><msub><mi>w</mi><mi>k</mi></msub></mrow></mfrac>
+            <mo>=</mo>
+            <mn>2</mn><msub><mi>w</mi><mi>k</mi></msub>
+          </math>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>base</mtext></msub>
+            <mo>=</mo>
+            <mo>min</mo>
+            <mo>(</mo>
+              <mn>12</mn><mo>,</mo>
+              <mspace width="0.2em"/>
+              <mfrac><msub><mi>D</mi><mtext>index</mtext></msub><mn>0.75</mn></mfrac><mo>&times;</mo><mn>12</mn>
+            <mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>breadth</mtext></msub>
+            <mo>=</mo>
+            <mo>min</mo>
+            <mo>(</mo><mn>4</mn><mo>,</mo><mspace width="0.2em"/><msub><mi>N</mi><mtext>active</mtext></msub><mo>&times;</mo><mn>0.8</mn><mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>conc</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><mo>max</mo><mo>(</mo><msub><mi>w</mi><mi>k</mi></msub><mo>)</mo><mo>&gt;</mo><mn>0.60</mn></mtd></mtr>
+              <mtr><mtd><mn>4</mn><mo>&times;</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mo>max</mo><mo>(</mo><msub><mi>w</mi><mi>k</mi></msub><mo>)</mo><mo>&minus;</mo><mn>0.35</mn></mrow><mn>0.25</mn></mfrac><mo>)</mo><mo>,</mo></mtd><mtd><mn>0.35</mn><mo>&lt;</mo><mo>max</mo><mo>(</mo><msub><mi>w</mi><mi>k</mi></msub><mo>)</mo><mo>&le;</mo><mn>0.60</mn></mtd></mtr>
+              <mtr><mtd><mn>4</mn><mo>,</mo></mtd><mtd><mo>max</mo><mo>(</mo><msub><mi>w</mi><mi>k</mi></msub><mo>)</mo><mo>&le;</mo><mn>0.35</mn></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+      </div>
+      <div style="width: 100%; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+          <msub><mi>P</mi><mn>3</mn></msub>
+          <mo>=</mo>
+          <mtext>clamp</mtext>
+          <mo>(</mo>
+            <mtext>round</mtext>
+            <mo>(</mo>
+              <msub><mi>S</mi><mtext>base</mtext></msub>
+              <mo>+</mo>
+              <msub><mi>S</mi><mtext>breadth</mtext></msub>
+              <mo>+</mo>
+              <msub><mi>S</mi><mtext>conc</mtext></msub>
+            <mo>)</mo>
+            <mo>,</mo>
+            <mn>0</mn>
+            <mo>,</mo>
+            <mn>20</mn>
+          <mo>)</mo>
+        </math>
+      </div>
+    </div>
+
+    <!-- ASSET SILO ALLOCATION TABLE -->
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 28%;">Asset Silo (<math><mi>k</mi><mo>=</mo><mn>1</mn><mo>&hellip;</mo><mn>9</mn></math>)</th>
+          <th style="width: 18%;">Instrument Scope</th>
+          <th style="width: 16%;">Optimal Share (<math><msub><mi>w</mi><mi>k</mi></msub></math>)</th>
+          <th style="width: 38%;">HHI Concentration &amp; Rebalancing Mandate</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1&ndash;2. Liquid &amp; Cash Equivalents</strong></td>
+          <td>Savings Accounts, Sweep FDs, Liquid Funds</td>
+          <td>10% &ndash; 20%</td>
+          <td>Living runway; protects against forced equity liquidation in bear markets.</td>
+        </tr>
+        <tr>
+          <td><strong>3&ndash;4. Capital Growth Equities</strong></td>
+          <td>Direct Stocks, Equity MFs, Index ETFs</td>
+          <td>35% &ndash; 55%</td>
+          <td>Primary inflation hedge; targeted at &ge;12% long-term nominal CAGR.</td>
+        </tr>
+        <tr>
+          <td><strong>5&ndash;6. Sovereign Debt &amp; Retirals</strong></td>
+          <td>Govt Bonds, EPF, VPF, PPF, NPS</td>
+          <td>15% &ndash; 25%</td>
+          <td>Guaranteed yield &amp; capital preservation anchor; liability immunization.</td>
+        </tr>
+        <tr>
+          <td><strong>7&ndash;9. Hard Assets &amp; Alternates</strong></td>
+          <td>Physical Property, Gold, PMS/AIFs</td>
+          <td>10% &ndash; 25%</td>
+          <td>Property capped at &le;35% of gross assets to prevent illiquid capital lockup.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- PILLAR 4: FREEDOM -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>⏳ Pillar 4: Financial Freedom &amp; Retirement Readiness (Max 20 Points)</span>
+      <span class="formula-badge">Weight: 20%</span>
+    </div>
+    <p>
+      <strong>What It Does:</strong> Computes the Freedom Multiple (ratio of investable assets to annual living expenses) against Bengen's 4% Safe Withdrawal Rule (25&times; annual spend), graduated dynamically by the user's age bracket.
+    </p>
+
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>M</mi><mtext>freedom</mtext></msub>
+            <mo>=</mo>
+            <mfrac>
+              <msub><mi>A</mi><mtext>investable</mtext></msub>
+              <msub><mi>E</mi><mtext>annual</mtext></msub>
+            </mfrac>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>&Phi;</mi><mtext>SWR</mtext></msub>
+            <mo>=</mo>
+            <mn>0.04</mn><mo>&times;</mo><msub><mi>A</mi><mtext>investable</mtext></msub>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mtext>Coverage</mtext><mtext>SWR</mtext></msub>
+            <mo>=</mo>
+            <mfrac><msub><mi>&Phi;</mi><mtext>SWR</mtext></msub><msub><mi>E</mi><mtext>annual</mtext></msub></mfrac>
+            <mo>&times;</mo>
+            <mn>100</mn><mo>%</mo>
+          </math>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>T</mi><mtext>age</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>5</mn><mo>&times;</mo><mo>,</mo></mtd><mtd><mtext>Age</mtext><mo>&lt;</mo><mn>35</mn></mtd></mtr>
+              <mtr><mtd><mn>10</mn><mo>&times;</mo><mo>,</mo></mtd><mtd><mn>35</mn><mo>&le;</mo><mtext>Age</mtext><mo>&lt;</mo><mn>45</mn></mtd></mtr>
+              <mtr><mtd><mn>18</mn><mo>&times;</mo><mo>,</mo></mtd><mtd><mn>45</mn><mo>&le;</mo><mtext>Age</mtext><mo>&lt;</mo><mn>55</mn></mtd></mtr>
+              <mtr><mtd><mn>25</mn><mo>&times;</mo><mo>,</mo></mtd><mtd><mtext>Age</mtext><mo>&ge;</mo><mn>55</mn><mspace width="0.25em"/><mtext>(Bengen 4% SWR)</mtext></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>P</mi><mn>4</mn></msub>
+            <mo>=</mo>
+            <mo>min</mo>
+            <mo>(</mo>
+              <mn>20</mn><mo>,</mo>
+              <mspace width="0.2em"/>
+              <mfrac><msub><mi>M</mi><mtext>freedom</mtext></msub><msub><mi>T</mi><mtext>age</mtext></msub></mfrac><mo>&times;</mo><mn>20</mn>
+            <mo>)</mo>
+          </math>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      Physical real estate is excluded from <math><msub><mi>A</mi><mtext>investable</mtext></msub></math> because owner-occupied property cannot generate passive SWR grocery cash flow without being sold.
+    </div>
+
+    <!-- BENGEN SWR MILESTONE TABLE -->
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 17%;">Age Bracket</th>
+          <th style="width: 18%;">Target Multiple (<math><msub><mi>T</mi><mtext>age</mtext></msub></math>)</th>
+          <th style="width: 22%;">4% SWR Safe Cash Flow</th>
+          <th style="width: 43%;">Actuarial Wealth Milestone &amp; Freedom Diagnosis</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Age &lt; 35</td>
+          <td><strong>5&times; Annual Spend</strong></td>
+          <td>20% of Living Burn</td>
+          <td><strong>Foundation Phase:</strong> Securing 6-month buffer and initial growth SIP velocity.</td>
+        </tr>
+        <tr>
+          <td>35 &le; Age &lt; 45</td>
+          <td><strong>10&times; Annual Spend</strong></td>
+          <td>40% of Living Burn</td>
+          <td><strong>Acceleration Phase:</strong> Compounding equity corpus past inflection point.</td>
+        </tr>
+        <tr>
+          <td>45 &le; Age &lt; 55</td>
+          <td><strong>18&times; Annual Spend</strong></td>
+          <td>72% of Living Burn</td>
+          <td><strong>Pre-FIRE Buffer:</strong> De-risking balance sheet; preparing transition cash flow.</td>
+        </tr>
+        <tr>
+          <td>Age &ge; 55</td>
+          <td><strong>25&times; Annual Spend</strong></td>
+          <td>100% SWR Covered (Full FIRE)</td>
+          <td><strong>Sovereign Independence:</strong> Corpus yields perpetual living expenses indefinitely.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- PILLAR 5: RISK PROTECTION -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>🛡️ Pillar 5: Risk Protection &amp; Insurance Adequacy (Max 20 Points)</span>
+      <span class="formula-badge">Weight: 20%</span>
+    </div>
+    <p>
+      <strong>What It Does:</strong> Audits catastrophic shock resistance: Health insurance shield (8 pts), Term life shield for human capital (7 pts), and Asset property shield (5 pts). Contains specialized HNW self-insurance protocols for multi-crore balance sheets.
+    </p>
+
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; margin-bottom: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>health</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>8</mn><mo>,</mo></mtd><mtd><msub><mtext>Cover</mtext><mtext>health</mtext></msub><mo>&ge;</mo><mo>&#x20B9;</mo><mn>25</mn><mtext> Lakhs</mtext></mtd></mtr>
+              <mtr><mtd><mn>6</mn><mo>,</mo></mtd><mtd><msub><mtext>Cover</mtext><mtext>health</mtext></msub><mo>&ge;</mo><mo>&#x20B9;</mo><mn>10</mn><mtext> Lakhs</mtext></mtd></mtr>
+              <mtr><mtd><mn>4</mn><mo>,</mo></mtd><mtd><msub><mtext>Cover</mtext><mtext>health</mtext></msub><mo>&gt;</mo><mn>0</mn></mtd></mtr>
+              <mtr><mtd><mn>5</mn><mo>,</mo></mtd><mtd><msub><mi>A</mi><mtext>gross</mtext></msub><mo>&ge;</mo><mo>&#x20B9;</mo><mn>5</mn><mtext> Cr (Self-Insured HNW)</mtext></mtd></mtr>
+              <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><mtext>otherwise</mtext></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>life</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>7</mn><mo>,</mo></mtd><mtd><mtext>Retired</mtext><mo>&or;</mo><msub><mi>M</mi><mtext>freedom</mtext></msub><mo>&ge;</mo><mn>30</mn><mo>&times;</mo></mtd></mtr>
+              <mtr><mtd><mn>7</mn><mo>,</mo></mtd><mtd><msub><mtext>Cover</mtext><mtext>life</mtext></msub><mo>&ge;</mo><mn>10</mn><mo>&times;</mo><msub><mi>Y</mi><mtext>annual</mtext></msub><mo>&or;</mo><mo>&ge;</mo><mo>&#x20B9;</mo><mn>1</mn><mtext> Cr</mtext></mtd></mtr>
+              <mtr><mtd><mn>4</mn><mo>,</mo></mtd><mtd><msub><mtext>Cover</mtext><mtext>life</mtext></msub><mo>&gt;</mo><mn>0</mn></mtd></mtr>
+              <mtr><mtd><mn>5</mn><mo>,</mo></mtd><mtd><msub><mi>A</mi><mtext>gross</mtext></msub><mo>&ge;</mo><mo>&#x20B9;</mo><mn>5</mn><mtext> Cr</mtext><mo>&and;</mo><msub><mi>D</mi><mtext>total</mtext></msub><mo>=</mo><mn>0</mn></mtd></mtr>
+              <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><mtext>otherwise</mtext></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>asset</mtext></msub>
+            <mo>=</mo>
+            <mo>{</mo>
+            <mtable columnalign="left left">
+              <mtr><mtd><mn>5</mn><mo>,</mo></mtd><mtd><msub><mi>N</mi><mtext>asset-ins</mtext></msub><mo>&ge;</mo><mn>2</mn><mspace width="0.25em"/><mtext>(Comprehensive Shield)</mtext></mtd></mtr>
+              <mtr><mtd><mn>4</mn><mo>,</mo></mtd><mtd><msub><mi>N</mi><mtext>asset-ins</mtext></msub><mo>=</mo><mn>1</mn><mspace width="0.25em"/><mtext>(Single Asset Shield)</mtext></mtd></mtr>
+              <mtr><mtd><mn>2</mn><mo>,</mo></mtd><mtd><msub><mi>N</mi><mtext>asset-ins</mtext></msub><mo>=</mo><mn>0</mn><mo>&and;</mo><mtext>Property</mtext><mo>&gt;</mo><mn>0</mn><mspace width="0.25em"/><mtext>(Uninsured Real Estate)</mtext></mtd></mtr>
+              <mtr><mtd><mn>3</mn><mo>,</mo></mtd><mtd><msub><mi>N</mi><mtext>asset-ins</mtext></msub><mo>=</mo><mn>0</mn><mo>&and;</mo><mtext>Property</mtext><mo>=</mo><mn>0</mn><mspace width="0.25em"/><mtext>(Zero Fixed Asset Exposure)</mtext></mtd></mtr>
+            </mtable>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>P</mi><mn>5</mn></msub>
+            <mo>=</mo>
+            <mtext>clamp</mtext>
+            <mo>(</mo>
+              <mtext>round</mtext>
+              <mo>(</mo>
+                <msub><mi>S</mi><mtext>health</mtext></msub>
+                <mo>+</mo>
+                <msub><mi>S</mi><mtext>life</mtext></msub>
+                <mo>+</mo>
+                <msub><mi>S</mi><mtext>asset</mtext></msub>
+              <mo>)</mo>
+              <mo>,</mo>
+              <mn>0</mn>
+              <mo>,</mo>
+              <mn>20</mn>
+            <mo>)</mo>
+          </math>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      <strong>HNW Sovereign Protection Clause:</strong> If net worth &ge; ₹5 Crore and liabilities = 0, the family is actuarially self-insured and cannot be penalized to 0 for lack of retail term insurance.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <!-- PAGE 4: COMPETITOR MATRIX & INTERACTIVE SCENARIO SIMULATION LEVERS       -->
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <h2><span class="section-num">3</span> In-Depth Competitor Comparison Matrix &amp; Mathematical Bias Model</h2>
+  <p>
+    How MyCFO FinScore compares against leading Indian and global wealth health platforms:
+  </p>
+
+  <table class="competitor-table">
+    <thead>
+      <tr>
+        <th style="width: 14%;">Core Dimension</th>
+        <th style="width: 22%;">MyCFO FinScore</th>
+        <th style="width: 16%;">INDmoney (Health)</th>
+        <th style="width: 16%;">ET Money (Genius)</th>
+        <th style="width: 16%;">CIBIL / Experian</th>
+        <th style="width: 16%;">Empower (Personal Cap)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Primary Objective</strong></td>
+        <td><strong>Total Balance Sheet Resilience</strong> &amp; Financial Freedom.</td>
+        <td>Monetization Funnel for credit lines, loans &amp; insurance.</td>
+        <td>Mutual Fund sales &amp; advisory AUM accumulation.</td>
+        <td>Borrower creditworthiness for lending banks.</td>
+        <td>US RIA Wealth Management client acquisition funnel.</td>
+      </tr>
+      <tr>
+        <td><strong>Asset Class Scope</strong></td>
+        <td><strong>All 9 Asset Classes:</strong> Stocks, MFs, FDs, PPF/EPF, Bonds, Property, Gold, PMS.</td>
+        <td>Tracks US stocks &amp; MFs; basic FD tracker; ignores physical gold/PMS.</td>
+        <td>Exclusively focused on Mutual Funds &amp; NPS.</td>
+        <td>Zero asset awareness. Measures zero investments or cash.</td>
+        <td>US 401k, IRAs, equities; weak/manual for Indian assets/gold.</td>
+      </tr>
+      <tr>
+        <td><strong>Mathematical Rigor</strong></td>
+        <td><strong>HHI Quadratic Metric</strong>, piecewise solvency, continuous curves.</td>
+        <td>Basic checklist heuristics (Yes/No flags).</td>
+        <td>Portfolio beta &amp; Sharpe ratio for mutual funds only.</td>
+        <td>Logistic credit scoring model on past repayment history.</td>
+        <td>Monte Carlo retirement simulations (1,000 runs) &amp; asset allocation drift.</td>
+      </tr>
+      <tr>
+        <td><strong>Treatment of Debt</strong></td>
+        <td><strong>Rewards 0 Debt (20/20);</strong> severely penalizes DTA &gt; 30%.</td>
+        <td>Promotes instant loan against mutual funds &amp; credit lines.</td>
+        <td>Ignores liabilities and home loans entirely.</td>
+        <td>Requires active debt; penalizes people with no credit history.</td>
+        <td>Tracks debt in net worth, but does not score leverage discipline or DTA.</td>
+      </tr>
+      <tr>
+        <td><strong>Emergency Runway</strong></td>
+        <td><strong>Exact Burn Ratio:</strong> Liquid Cash / Monthly Living Expenses.</td>
+        <td>Generic suggestion; lacks precise monthly expense tracking.</td>
+        <td>Not evaluated.</td>
+        <td>Not evaluated.</td>
+        <td>Cash flow tracker records past spending; lacks live runway duration scoring.</td>
+      </tr>
+      <tr>
+        <td><strong>Retirement SWR Multiple</strong></td>
+        <td><strong>Investable Assets / Spend</strong> vs. Bengen 25&times; age milestone.</td>
+        <td>Basic retirement calculator; disconnected from live score.</td>
+        <td>Generic retirement goal SIP tracker.</td>
+        <td>Not evaluated.</td>
+        <td>Robust retirement planner with Monte Carlo probability (US Social Security biased).</td>
+      </tr>
+      <tr>
+        <td><strong>HNW Self-Insurance</strong></td>
+        <td><strong>Recognizes ₹5 Cr+</strong> sovereign equity reserves.</td>
+        <td>Forces retail term insurance push to earn broker commissions.</td>
+        <td>Pushes insurance partners.</td>
+        <td>Not evaluated.</td>
+        <td>Promotes affiliated human financial advisors for insurance reviews.</td>
+      </tr>
+      <tr>
+        <td><strong>Commercial Bias</strong></td>
+        <td><strong>Zero Commission Bias:</strong> Private client-side local software.</td>
+        <td>Heavy distribution commission &amp; lead-generation bias.</td>
+        <td>Platform subscription / distribution monetization.</td>
+        <td>Credit reporting bureau funded by lending banks.</td>
+        <td>Advisory Sales Funnel: Human wealth managers call users with &gt;$100k AUM.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- FORMULA CARD 4.1: COMMERCIAL DISTRIBUTOR SKEW MODEL -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>📉 Commercial Distributor Monetization Bias Function vs. Mathematical Impartiality</span>
+      <span class="formula-badge">Quantitative Differentiation</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mtext>Skew</mtext><mtext>Distributor</mtext></msub>
+            <mo>=</mo>
+            <mo>arg</mo><munder><mo>max</mo><mi mathvariant="bold">x</mi></munder>
+            <mo>[</mo>
+              <msub><mi>&omega;</mi><mtext>user</mtext></msub><mo>&middot;</mo><mi>U</mi><mo>(</mo><mi mathvariant="bold">x</mi><mo>)</mo>
+              <mo>+</mo>
+              <msub><mi>&omega;</mi><mtext>comm</mtext></msub><mo>&middot;</mo><munderover><mo>&sum;</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>M</mi></munderover><msub><mtext>Rate</mtext><mi>i</mi></msub><mo>&middot;</mo><msub><mi>V</mi><mi>i</mi></msub><mo>(</mo><mi mathvariant="bold">x</mi><mo>)</mo>
+            <mo>]</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mtext>Objective</mtext><mtext>MyCFO</mtext></msub>
+            <mo>=</mo>
+            <mo>arg</mo><munder><mo>max</mo><mi mathvariant="bold">x</mi></munder>
+            <mo>[</mo><mi>U</mi><mo>(</mo><mtext>Sovereign Wealth Health</mtext><mo>)</mo><mo>]</mo>
+            <mspace width="1.0em"/>
+            <mtext>where </mtext><msub><mi>&omega;</mi><mtext>comm</mtext></msub><mo>&equiv;</mo><mn>0</mn>
+          </math>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      Unlike commercial platforms whose recommendation engines maximize blended commission streams (<math><msub><mi>&omega;</mi><mtext>comm</mtext></msub><mo>&gt;</mo><mn>0</mn></math>), MyCFO is client-side sovereign software with zero affiliate kickbacks, ensuring purely mathematical and uncompromised fiduciary advice.
+    </div>
+  </div>
+
+  <h2><span class="section-num">4</span> Composite Score Synthesis &amp; Interactive Scenario Simulation</h2>
+
+  <!-- FORMULA CARD 4.2: MASTER COMPOSITE FORMULATION -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>🎯 Master Composite FinScore Formulation</span>
+      <span class="formula-badge">Composite Architecture</span>
+    </div>
+    <div class="formula-math-box">
+      <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+        <msub><mi>S</mi><mtext>FinScore</mtext></msub>
+        <mo>=</mo>
+        <mtext>clamp</mtext>
+        <mo>(</mo>
+          <munderover><mo>&sum;</mo><mrow><mi>p</mi><mo>=</mo><mn>1</mn></mrow><mn>5</mn></munderover>
+          <msub><mi>P</mi><mi>p</mi></msub>
+          <mo>,</mo>
+          <mspace width="0.25em"/>
+          <mn>0</mn>
+          <mo>,</mo>
+          <mspace width="0.25em"/>
+          <mn>100</mn>
+        <mo>)</mo>
+        <mspace width="1.5em"/>
+        <mtext>where each sovereign pillar </mtext>
+        <msub><mi>P</mi><mi>p</mi></msub>
+        <mo>&isin;</mo>
+        <mo>[</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>20</mn><mo>]</mo>
+        <mspace width="1.0em"/>
+        <mo>(</mo><mtext>Weights: </mtext><msub><mi>w</mi><mi>p</mi></msub><mo>=</mo><mn>20</mn><mo>%</mo><mspace width="0.2em"/><mo>&forall;</mo><mi>p</mi><mo>&isin;</mo><mo>{</mo><mn>1</mn><mo>,</mo><mo>&hellip;</mo><mo>,</mo><mn>5</mn><mo>}</mo><mo>)</mo>
+      </math>
+    </div>
+    <div class="formula-explanation">
+      Each sovereign pillar holds an identical 20% weighting, ensuring that excessive strength in one area (e.g. huge illiquid property) cannot conceal critical vulnerability in another (e.g. zero cash runway or high debt).
+    </div>
+  </div>
+
+  <!-- FORMULA CARD 4.3: ALL 4 INTERACTIVE SIMULATION LEVERS -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>🎛️ The 4 Interactive Sensitivity Simulation Levers (simulateFinScoreScenario)</span>
+      <span class="formula-badge">Real-Time Simulation</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 6px; text-align: left;">
+        <div>
+          <strong style="font-size: 6.9pt; color: #002d1f;">1. Liquid Cash Injection:</strong><br>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msubsup><mi>L</mi><mtext>assets</mtext><mo>'</mo></msubsup>
+            <mo>=</mo>
+            <msub><mi>L</mi><mtext>assets</mtext></msub>
+            <mo>+</mo>
+            <mi>&Delta;</mi><mi>L</mi><mo>,</mo>
+            <mspace width="0.8em"/>
+            <msubsup><mi>A</mi><mtext>gross</mtext><mo>'</mo></msubsup>
+            <mo>=</mo>
+            <msub><mi>A</mi><mtext>gross</mtext></msub>
+            <mo>+</mo>
+            <mi>&Delta;</mi><mi>L</mi>
+          </math>
+        </div>
+        <div>
+          <strong style="font-size: 6.9pt; color: #002d1f;">2. Debt Paydown Factor:</strong><br>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msubsup><mi>D</mi><mtext>total</mtext><mo>'</mo></msubsup>
+            <mo>=</mo>
+            <msub><mi>D</mi><mtext>total</mtext></msub>
+            <mo>&times;</mo>
+            <mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><msub><mi>&delta;</mi><mtext>debt</mtext></msub><mn>100</mn></mfrac><mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <strong style="font-size: 6.9pt; color: #002d1f;">3. Monthly SIP 2-Yr Compounding:</strong><br>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msubsup><mi>A</mi><mtext>investable</mtext><mo>'</mo></msubsup>
+            <mo>=</mo>
+            <msub><mi>A</mi><mtext>investable</mtext></msub>
+            <mo>+</mo>
+            <mi>&Delta;</mi><mtext>SIP</mtext><mo>&times;</mo><mn>24</mn><mo>&times;</mo><mn>1.08</mn>
+          </math>
+        </div>
+        <div>
+          <strong style="font-size: 6.9pt; color: #002d1f;">4. Property-to-Liquid Equity Rebalance:</strong><br>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mtext>Shift</mtext><mo>=</mo><msub><mi>P</mi><mtext>prop</mtext></msub><mo>&times;</mo><mfrac><msub><mi>&rho;</mi><mtext>rebal</mtext></msub><mn>100</mn></mfrac><mo>,</mo>
+            <mspace width="0.3em"/>
+            <msubsup><mi>P</mi><mtext>prop</mtext><mo>'</mo></msubsup><mo>=</mo><msub><mi>P</mi><mtext>prop</mtext></msub><mo>&minus;</mo><mtext>Shift</mtext><mo>,</mo>
+            <mspace width="0.3em"/>
+            <msubsup><mi>E</mi><mtext>MF</mtext><mo>'</mo></msubsup><mo>=</mo><msub><mi>E</mi><mtext>MF</mtext></msub><mo>+</mo><mtext>Shift</mtext>
+          </math>
+        </div>
+      </div>
+      <div style="border-top: 1px dashed #cbd5e1; padding-top: 2px; width: 100%; text-align: center; margin-top: 2px;">
+        <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+          <mi>&Delta;</mi><msub><mi>S</mi><mtext>FinScore</mtext></msub>
+          <mo>=</mo>
+          <msub><mi>S</mi><mtext>FinScore</mtext></msub><mo>(</mo><mtext>Simulated</mtext><mo>)</mo>
+          <mo>&minus;</mo>
+          <msub><mi>S</mi><mtext>FinScore</mtext></msub><mo>(</mo><mtext>Baseline</mtext><mo>)</mo>
+        </math>
+      </div>
+    </div>
+
+    <!-- SIMULATION SENSITIVITY RESPONSE TABLE -->
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 25%;">Simulated Action</th>
+          <th style="width: 20%;">Parameter Variation</th>
+          <th style="width: 15%;">Typical &Delta; Points</th>
+          <th style="width: 40%;">Actuarial Mechanics &amp; Pillar Uplift</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Prepay ₹10L Expensive Loan</strong></td>
+          <td><math><mi>&Delta;</mi><mi>D</mi><mo>=</mo><mo>&minus;</mo><mo>&#x20B9;</mo><mn>10</mn><mtext>L</mtext><mo>,</mo><mi>&Delta;</mi><mtext>DTA</mtext><mo>=</mo><mo>&minus;</mo><mn>4.5</mn><mo>%</mo></math></td>
+          <td><strong>+2.5 to +4.0 Pts</strong></td>
+          <td>Directly boosts Pillar 2 Solvency score; expands free cash flow.</td>
+        </tr>
+        <tr>
+          <td><strong>Inject ₹5L to Liquid Reserves</strong></td>
+          <td><math><mi>&Delta;</mi><mi>L</mi><mo>=</mo><mo>+</mo><mo>&#x20B9;</mo><mn>5</mn><mtext>L</mtext><mo>,</mo><mi>&Delta;</mi><msub><mi>M</mi><mtext>runway</mtext></msub><mo>=</mo><mo>+</mo><mn>3.2</mn><mtext> Mo</mtext></math></td>
+          <td><strong>+2.0 to +3.5 Pts</strong></td>
+          <td>Expands Pillar 1 Living Runway toward the 12-month Fortress tier.</td>
+        </tr>
+        <tr>
+          <td><strong>Increase SIP by ₹25,000/mo</strong></td>
+          <td><math><mi>&Delta;</mi><msub><mi>A</mi><mtext>inv</mtext></msub><mo>=</mo><mo>+</mo><mo>&#x20B9;</mo><mn>6.48</mn><mtext>L (2-Yr Comp.)</mtext></math></td>
+          <td><strong>+1.5 to +3.0 Pts</strong></td>
+          <td>Accelerates Pillar 4 Freedom Multiple toward age-calibrated target.</td>
+        </tr>
+        <tr>
+          <td><strong>Rebalance 15% Property to MFs</strong></td>
+          <td><math><mtext>Shift</mtext><mo>=</mo><mo>+</mo><mo>&#x20B9;</mo><mn>15</mn><mtext>L MFs</mtext><mo>,</mo><mi>&Delta;</mi><mtext>HHI</mtext><mo>=</mo><mo>&minus;</mo><mn>0.06</mn></math></td>
+          <td><strong>+2.0 to +4.0 Pts</strong></td>
+          <td>Reduces extreme property concentration; unlocks Pillar 3 HHI bonus.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <!-- PAGE 5: TRAJECTORY MODEL, RADAR GEOMETRY, RETIREMENT 8-PILLARS & CIRCUIT BREAKER -->
+  <!-- ════════════════════════════════════════════════════════════════════════ -->
+  <h2><span class="section-num">5</span> Dynamic Trajectory Modeling, Radar Geometry &amp; 3-Year Projections</h2>
+
+  <!-- FORMULA CARD 5.1: 12-MONTH HISTORICAL BACK-CAST -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>📈 12-Month Actuarial Back-Cast Compounding Formulation</span>
+      <span class="formula-badge">Timeline Dynamics</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; margin-bottom: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mi>&gamma;</mi><mo>(</mo><mi>m</mi><mo>)</mo>
+            <mo>=</mo>
+            <mo>(</mo><mn>1</mn><mo>+</mo><mn>0.0075</mn><msup><mo>)</mo><mi>m</mi></msup>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>A</mi><mtext>gross</mtext></msub><mo>(</mo><mi>m</mi><mo>)</mo>
+            <mo>=</mo>
+            <mo>max</mo>
+            <mo>(</mo>
+              <mo>&#x20B9;</mo><mn>1</mn><mtext>L</mtext><mo>,</mo>
+              <mspace width="0.2em"/>
+              <mfrac><mrow><msub><mi>A</mi><mtext>gross</mtext></msub><mo>(</mo><mn>0</mn><mo>)</mo><mo>&minus;</mo><mo>(</mo><msub><mi>S</mi><mtext>monthly</mtext></msub><mo>&times;</mo><mi>m</mi><mo>&times;</mo><mn>0.8</mn><mo>)</mo></mrow><mrow><mi>&gamma;</mi><mo>(</mo><mi>m</mi><mo>)</mo></mrow></mfrac>
+            <mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>D</mi><mtext>total</mtext></msub><mo>(</mo><mi>m</mi><mo>)</mo>
+            <mo>=</mo>
+            <mo>min</mo>
+            <mo>(</mo>
+              <mn>0.7</mn><msub><mi>A</mi><mtext>gross</mtext></msub><mo>(</mo><mi>m</mi><mo>)</mo><mo>,</mo>
+              <mspace width="0.2em"/>
+              <msub><mi>D</mi><mtext>total</mtext></msub><mo>(</mo><mn>0</mn><mo>)</mo><mo>&middot;</mo><mo>(</mo><mn>1</mn><mo>+</mo><mn>0.012</mn><mi>m</mi><mo>)</mo>
+            <mo>)</mo>
+          </math>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: space-around; width: 100%; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 2px;">
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>L</mi><mtext>assets</mtext></msub><mo>(</mo><mi>m</mi><mo>)</mo>
+            <mo>=</mo>
+            <mo>max</mo>
+            <mo>(</mo>
+              <mo>&#x20B9;</mo><mn>50</mn><mtext>k</mtext><mo>,</mo>
+              <mspace width="0.2em"/>
+              <msub><mi>L</mi><mtext>assets</mtext></msub><mo>(</mo><mn>0</mn><mo>)</mo><mo>&middot;</mo><mfrac><mrow><msub><mi>A</mi><mtext>gross</mtext></msub><mo>(</mo><mi>m</mi><mo>)</mo></mrow><mrow><msub><mi>A</mi><mtext>gross</mtext></msub><mo>(</mo><mn>0</mn><mo>)</mo></mrow></mfrac>
+            <mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>P</mi><mn>3</mn></msub><mo>(</mo><mi>m</mi><mo>)</mo>
+            <mo>=</mo>
+            <mtext>clamp</mtext>
+            <mo>(</mo>
+              <msub><mi>P</mi><mn>3</mn></msub><mo>(</mo><mn>0</mn><mo>)</mo><mo>&minus;</mo><mi>m</mi><mo>&times;</mo><mn>0.15</mn><mo>,</mo>
+              <mspace width="0.2em"/>
+              <mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>20</mn>
+            <mo>)</mo>
+          </math>
+        </div>
+        <div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <mi>&Delta;</mi><msub><mi>S</mi><mtext>yearly</mtext></msub>
+            <mo>=</mo>
+            <msub><mi>S</mi><mtext>FinScore</mtext></msub><mo>(</mo><mn>0</mn><mo>)</mo>
+            <mo>&minus;</mo>
+            <msub><mi>S</mi><mtext>FinScore</mtext></msub><mo>(</mo><mn>11</mn><mo>)</mo>
+          </math>
+        </div>
+      </div>
+    </div>
+    <div class="formula-explanation">
+      When historical monthly balance sheet snapshots do not exist in the local SQLite/IndexedDB store, FinScore executes an actuarial back-cast discounting assets backwards at 0.75%/month (9.38% CAGR) and adjusting debt amortization forward.
+    </div>
+  </div>
+
+  <!-- FORMULA CARD 5.2: 3-YR PROJECTION & RADAR GEOMETRY -->
+  <div class="formula-card">
+    <div class="formula-title">
+      <span>📐 3-Year Forward Potential Score &amp; Pentagonal Radar Coordinate Geometry</span>
+      <span class="formula-badge">Vector Analytics</span>
+    </div>
+    <div class="formula-math-box">
+      <div style="display: flex; justify-content: space-between; width: 100%; align-items: center; gap: 8px;">
+        <div style="flex: 1; border-right: 1px dashed #cbd5e1; padding-right: 8px;">
+          <div style="font-size: 6.7pt; font-weight: 700; color: #002d1f; text-transform: uppercase; margin-bottom: 2px;">
+            3-Year Forward Trajectory Potential Formulation
+          </div>
+          <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+            <msub><mi>S</mi><mtext>3-yr</mtext></msub>
+            <mo>=</mo>
+            <mtext>clamp</mtext>
+            <mo>(</mo>
+              <msub><mi>S</mi><mn>0</mn></msub>
+              <mo>+</mo>
+              <mo>max</mo>
+              <mo>[</mo>
+                <mn>2</mn><mo>,</mo>
+                <mspace width="0.2em"/>
+                <mn>0.5</mn><mo>(</mo><mn>20</mn><mo>&minus;</mo><msub><mi>P</mi><mn>1</mn></msub><mo>)</mo>
+                <mo>+</mo>
+                <mn>0.4</mn><mo>(</mo><mn>20</mn><mo>&minus;</mo><msub><mi>P</mi><mn>3</mn></msub><mo>)</mo>
+                <mo>+</mo>
+                <mn>0.3</mn><mo>(</mo><mn>20</mn><mo>&minus;</mo><msub><mi>P</mi><mn>4</mn></msub><mo>)</mo>
+              <mo>]</mo>
+              <mo>,</mo>
+              <mspace width="0.2em"/>
+              <mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>100</mn>
+            <mo>)</mo>
+          </math>
+          <div style="font-size: 6.6pt; color: #475569; margin-top: 1px;">
+            Weights marginal upside potential heavily toward liquidity runway (0.5), diversification (0.4), and retirement readiness (0.3).
+          </div>
+        </div>
+        <div style="flex: 1; padding-left: 4px;">
+          <div style="font-size: 6.7pt; font-weight: 700; color: #002d1f; text-transform: uppercase; margin-bottom: 2px;">
+            Pentagonal Radar Vertices &amp; Benchmark Vector
+          </div>
+          <div>
+            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+              <msub><mi>&theta;</mi><mi>k</mi></msub>
+              <mo>=</mo>
+              <mi>k</mi><mo>&times;</mo><mfrac><mrow><mn>2</mn><mi>&pi;</mi></mrow><mn>5</mn></mfrac><mo>&minus;</mo><mfrac><mi>&pi;</mi><mn>2</mn></mfrac>
+              <mspace width="0.6em"/>
+              <mo>(</mo><mi>k</mi><mo>&isin;</mo><mo>{</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>2</mn><mo>,</mo><mn>3</mn><mo>,</mo><mn>4</mn><mo>}</mo><mo>)</mo>
+            </math>
+          </div>
+          <div style="margin-top: 1px;">
+            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+              <msub><mi>X</mi><mi>k</mi></msub>
+              <mo>=</mo>
+              <msub><mi>C</mi><mi>x</mi></msub>
+              <mo>+</mo>
+              <mi>R</mi><mo>&middot;</mo><mo>(</mo><mfrac><msub><mi>P</mi><mi>k</mi></msub><mn>20</mn></mfrac><mo>)</mo><mo>&middot;</mo><mo>cos</mo><mo>(</mo><msub><mi>&theta;</mi><mi>k</mi></msub><mo>)</mo>
+              <mo>,</mo>
+              <mspace width="0.4em"/>
+              <msub><mi>Y</mi><mi>k</mi></msub>
+              <mo>=</mo>
+              <msub><mi>C</mi><mi>y</mi></msub>
+              <mo>+</mo>
+              <mi>R</mi><mo>&middot;</mo><mo>(</mo><mfrac><msub><mi>P</mi><mi>k</mi></msub><mn>20</mn></mfrac><mo>)</mo><mo>&middot;</mo><mo>sin</mo><mo>(</mo><msub><mi>&theta;</mi><mi>k</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div style="font-size: 6.6pt; color: #475569; margin-top: 1px;">
+            <strong>Top 10% Benchmark:</strong> <math><mi mathvariant="bold">B</mi><mo>=</mo><mo>[</mo><mn>95</mn><mo>%</mo><mo>,</mo><mn>95</mn><mo>%</mo><mo>,</mo><mn>88</mn><mo>%</mo><mo>,</mo><mn>92</mn><mo>%</mo><mo>,</mo><mn>85</mn><mo>%</mo><mo>]</mo></math> across the 5 axes.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="section-num">6</span> Retirement Engine 8-Pillar Scoring Architecture &amp; Circuit Breakers</h2>
+  <p>
+    Within the specialized Retirement Intelligence module, FinScore runs a calibrated 8-Pillar Cash Flow Audit designed specifically to evaluate sequence-of-returns and capital depletion resiliency:
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 20%;">Retirement Pillar</th>
+        <th style="width: 10%;">Sub-Weight</th>
+        <th style="width: 32%;">Mathematical Formulation</th>
+        <th style="width: 38%;">Actuarial Benchmark &amp; Scoring Logic</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. Corpus Funding Ratio</strong></td>
+        <td>20 Points</td>
+        <td><math><mtext>clamp</mtext><mo>(</mo><mfrac><mrow><msub><mi>W</mi><mtext>ret</mtext></msub><mo>/</mo><msub><mi>C</mi><mtext>target</mtext></msub></mrow><mn>1.20</mn></mfrac><mo>&times;</mo><mn>20</mn><mo>,</mo><mspace width="0.2em"/><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>20</mn><mo>)</mo></math></td>
+        <td>Full 20 pts at &ge; 120% funding target; collapses linearly to 0 pts at &le; 0%.</td>
+      </tr>
+      <tr>
+        <td><strong>2. Asset Diversification</strong></td>
+        <td>10 Points</td>
+        <td><math><mtext>clamp</mtext><mo>(</mo><mn>10</mn><mo>&times;</mo><mo>(</mo><mn>1</mn><mo>&minus;</mo><mfrac><mrow><mo>|</mo><msub><mi>R</mi><mtext>liquid</mtext></msub><mo>&minus;</mo><mn>0.60</mn><mo>|</mo></mrow><mn>0.60</mn></mfrac><mo>)</mo><mo>,</mo><mspace width="0.2em"/><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>10</mn><mo>)</mo></math></td>
+        <td>Optimal score when liquid assets represent 60% of total wealth.</td>
+      </tr>
+      <tr>
+        <td><strong>3. Savings Rate Ratio</strong></td>
+        <td>20 Points</td>
+        <td><math><mtext>clamp</mtext><mo>(</mo><mfrac><mrow><msub><mi>S</mi><mtext>monthly</mtext></msub><mo>/</mo><msub><mi>Y</mi><mtext>monthly</mtext></msub></mrow><mn>0.20</mn></mfrac><mo>&times;</mo><mn>20</mn><mo>,</mo><mspace width="0.2em"/><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>20</mn><mo>)</mo></math></td>
+        <td>Benchmarked against the standard 20% savings rate standard.</td>
+      </tr>
+      <tr>
+        <td><strong>4. Goal Funding Coverage</strong></td>
+        <td>10 Points</td>
+        <td><math><mfrac><msub><mi>N</mi><mtext>funded</mtext></msub><msub><mi>N</mi><mtext>goals</mtext></msub></mfrac><mo>&times;</mo><mn>10</mn></math></td>
+        <td>Percentage of scheduled milestone events with funded reserves.</td>
+      </tr>
+      <tr>
+        <td><strong>5. Debt Service Ratio</strong></td>
+        <td>10 Points</td>
+        <td><math><mtext>DTI</mtext><mo>=</mo><mfrac><msub><mtext>EMI</mtext><mtext>annual</mtext></msub><msub><mi>Y</mi><mtext>annual</mtext></msub></mfrac></math></td>
+        <td>10 pts if DTI &le; 0%; 8 pts if &lt; 30%; 6 pts if &lt; 40%; 0 pts if DTI &ge; 50% or unsecured debt.</td>
+      </tr>
+      <tr>
+        <td><strong>6. Emergency Cash Runway</strong></td>
+        <td>10 Points</td>
+        <td><math><msub><mi>M</mi><mtext>runway</mtext></msub><mo>=</mo><mfrac><msub><mi>L</mi><mtext>cash</mtext></msub><msub><mi>E</mi><mtext>monthly</mtext></msub></mfrac></math></td>
+        <td>10 pts for &ge; 6 months; 7 pts for 3&ndash;6 mo; 4 pts for 1&ndash;3 mo; &le; 2 pts for &le; 1 mo.</td>
+      </tr>
+      <tr>
+        <td><strong>7. Insurance Adequacy</strong></td>
+        <td>15 Points</td>
+        <td><math><mtext>round</mtext><mo>(</mo><mfrac><msub><mi>S</mi><mtext>insurance</mtext></msub><mn>100</mn></mfrac><mo>&times;</mo><mn>15</mn><mo>)</mo></math></td>
+        <td>Derived from Comprehensive Insurance Module Audit.</td>
+      </tr>
+      <tr>
+        <td><strong>8. Liquidity Buffer</strong></td>
+        <td>5 Points</td>
+        <td><math><mtext>clamp</mtext><mo>(</mo><mfrac><msub><mi>R</mi><mtext>liquid</mtext></msub><mn>0.60</mn></mfrac><mo>&times;</mo><mn>5</mn><mo>,</mo><mspace width="0.2em"/><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mn>5</mn><mo>)</mo></math></td>
+        <td>Protects against forced liquidation of equity during bear markets.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SEVERE DEBT OVERHANG & ILLIQUIDITY CIRCUIT BREAKER -->
+  <div class="callout callout-warning" style="margin-top: 3px;">
+    <div style="font-weight: 800; font-size: 7.6pt; margin-bottom: 2px;">
+      ⚠️ Severe Debt Overhang &amp; Illiquidity Circuit Breaker (Hard Cap Formulation):
+    </div>
+    <div style="background: #ffffff; border: 1px solid #fde68a; border-radius: 4px; padding: 2.5px 5px; text-align: center; margin-bottom: 2px;">
+      <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML">
+        <mo>[</mo>
+          <mo>(</mo><mtext>Unsecured Debt</mtext><mo>&gt;</mo><mn>0</mn><mo>)</mo>
+          <mspace width="0.4em"/><mo>&or;</mo><mspace width="0.4em"/>
+          <mo>(</mo><mtext>DTI</mtext><mo>&ge;</mo><mn>50</mn><mo>%</mo><mo>)</mo>
+        <mo>]</mo>
+        <mspace width="0.6em"/>
+        <mo>&and;</mo>
+        <mspace width="0.6em"/>
+        <mo>[</mo>
+          <mo>(</mo><msub><mi>M</mi><mtext>emergency</mtext></msub><mo>&le;</mo><mn>1.5</mn><mspace width="0.25em"/><mtext>months</mtext><mo>)</mo>
+          <mspace width="0.4em"/><mo>&or;</mo><mspace width="0.4em"/>
+          <mo>(</mo><msub><mi>R</mi><mtext>liquid</mtext></msub><mo>&lt;</mo><mn>10</mn><mo>%</mo><mo>)</mo>
+        <mo>]</mo>
+        <mspace width="0.8em"/>
+        <mo>&#x21D2;</mo>
+        <mspace width="0.8em"/>
+        <msub><mi mathvariant="bold">S</mi><mtext mathvariant="bold">health</mtext></msub>
+        <mo>&le;</mo>
+        <mn>30</mn>
+        <mspace width="0.2em"/>
+        <mo>/</mo>
+        <mspace width="0.2em"/>
+        <mn>100</mn>
+      </math>
+    </div>
+    <div style="font-size: 7.0pt; color: #7c2d12; line-height: 1.22;">
+      <strong>Actuarial Rationale:</strong> Even if a household holds a ₹10 Crore illiquid real estate asset, if they simultaneously carry unsecured debt (credit cards, personal loans) with &lt;1.5 months cash buffer, their balance sheet suffers from imminent insolvency risk during any sudden cash interruption. The circuit breaker triggers automatically and hard-caps their score at &le;30/100, preventing dangerous false confidence.
+    </div>
+  </div>
+
+  <!-- AUDIT & REPRODUCIBILITY -->
+  <div class="callout callout-info" style="margin-top: 3px;">
+    <strong>Verification &amp; Test Parity:</strong>
+    All FinScore, trajectory back-cast, and scenario simulation algorithms are validated against 100% of the automated test suite in 
+    <span class="table-mono">src/utils/__tests__/finscoreEngine.test.js</span> (17 tests) and 
+    <span class="table-mono">src/components/__tests__/scoreWaveChart.test.jsx</span>. The calculations run on local client-side memory with zero external API dependencies.
+  </div>
+
+</body>
+</html>

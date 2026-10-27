@@ -4,7 +4,7 @@ import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
 import { formatIndianCurrency } from '../utils/numberFormat';
 import { getCurrencySymbol, getRegionLocale } from '../utils/localeConfig';
 import { DB } from '../utils/db';
-import { ownerName, ConfirmDialog, IndianNumberInput } from './SharedComponents';
+import { ownerName, ConfirmDialog, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { POPULAR_ASSET_TEMPLATES, customAssetsApi } from '../utils/customAssetsApi';
 import { getFamilyAvatar as getOwnerAvatar } from '../utils/avatarHelper';
 
@@ -108,6 +108,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
   const [selectedOwner, setSelectedOwner] = useState(null); // null means "All Family Members"
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [hoveredRiskSegment, setHoveredRiskSegment] = useState(null);
+  const [selectedRiskSegment, setSelectedRiskSegment] = useState('low');
   const [activeTab, setActiveTab] = useState('savings');
   const [snapshotStatus, setSnapshotStatus] = useState(null);
   const [showSnapshotModal, setShowSnapshotModal] = useState(false);
@@ -121,6 +122,9 @@ export default function AssetWorkspace({ onNavigateToSection }) {
   const [newAssetForm, setNewAssetForm] = useState(DEFAULT_NEW_ASSET_FORM);
   const [showAddLineItemModal, setShowAddLineItemModal] = useState(false);
   const [newLineItemForm, setNewLineItemForm] = useState({ name: '', qty: '', buyPrice: '', currentValue: '' });
+
+  useModalScrollLock(showAddAssetModal || showAddLineItemModal || !!selectedCustomAsset || showSnapshotModal || !!assetToDelete);
+
 
   const handleCardClick = (tabId) => {
     setActiveTab(tabId);
@@ -2000,30 +2004,39 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
               </div>
 
-              {/* Allocation by Risk Card with Interactive Hover Details */}
+              {/* Allocation by Risk Card with Interactive Hover & Pin Details */}
               <div className="bg-white border border-[#e1e3e0] rounded-xl p-6 premium-shadow relative">
                 <div className="flex items-center justify-between mb-4">
                   <div>
                     <h3 className="font-bold text-[#191c1a] text-sm">Allocation by Risk</h3>
-                    <p className="text-[10px] text-[#404944] font-medium mt-0.5">Hover over any segment to inspect constituent asset details</p>
+                    <p className="text-[10px] text-[#404944] font-medium mt-0.5">Click to pin or hover over any segment to inspect constituent assets</p>
                   </div>
                   <span className="material-symbols-outlined text-[#404944] text-[18px] cursor-pointer" title="Standard Risk Classification across Savings, FDs, Stocks, MFs, Retirals, Bonds, Commodities, PMS & Property">info</span>
                 </div>
                 
                 {/* Visual Segment Bar */}
-                <div className="flex h-3.5 w-full rounded-full overflow-hidden mb-4 bg-[#edeeeb] p-0.5 gap-0.5 border border-[#e1e3e0]">
+                <div 
+                  className="flex h-3.5 w-full rounded-full overflow-hidden mb-3 bg-[#edeeeb] p-0.5 gap-0.5 border border-[#e1e3e0]"
+                  onMouseLeave={() => setHoveredRiskSegment(null)}
+                >
                   {riskAllocation.map((segment) => {
-                    const isHovered = hoveredRiskSegment === segment.id;
+                    const isTotalZero = (riskAllocation[0].val + riskAllocation[1].val + riskAllocation[2].val) === 0;
+                    const segmentWidth = isTotalZero ? 33.33 : segment.pct;
+                    if (!isTotalZero && segmentWidth <= 0) return null;
+                    const isCurrent = (hoveredRiskSegment || selectedRiskSegment) === segment.id;
+
                     return (
-                      <div 
+                      <button 
                         key={segment.id}
+                        type="button"
+                        onClick={() => setSelectedRiskSegment(segment.id)}
                         onMouseEnter={() => setHoveredRiskSegment(segment.id)}
-                        onMouseLeave={() => setHoveredRiskSegment(null)}
-                        className={`h-full transition-all duration-300 cursor-pointer rounded-sm ${
-                          isHovered ? 'brightness-125 scale-y-125 shadow-md' : 'opacity-90 hover:opacity-100'
+                        title={`${segment.label} (${segment.pct}%)`}
+                        className={`h-full border-none p-0 cursor-pointer rounded-xs transition-opacity duration-150 ${
+                          isCurrent ? 'opacity-100 ring-1 ring-inset ring-white' : 'opacity-75 hover:opacity-100'
                         }`} 
                         style={{ 
-                          width: `${Math.max(4, segment.pct)}%`, 
+                          width: `${segmentWidth}%`, 
                           backgroundColor: segment.color 
                         }}
                       />
@@ -2031,68 +2044,116 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   })}
                 </div>
 
-                {/* Risk Legend Pills */}
-                <div className="grid grid-cols-3 gap-2 text-xs mb-4">
+                {/* Risk Legend Interactive Buttons */}
+                <div 
+                  className="grid grid-cols-3 gap-2 mb-4"
+                  onMouseLeave={() => setHoveredRiskSegment(null)}
+                >
                   {riskAllocation.map((segment) => {
-                    const isHovered = hoveredRiskSegment === segment.id;
+                    const isCurrent = (hoveredRiskSegment || selectedRiskSegment) === segment.id;
                     return (
-                      <div 
+                      <button 
                         key={segment.id} 
+                        type="button"
+                        onClick={() => {
+                          setSelectedRiskSegment(segment.id);
+                          setHoveredRiskSegment(segment.id);
+                        }}
                         onMouseEnter={() => setHoveredRiskSegment(segment.id)}
-                        onMouseLeave={() => setHoveredRiskSegment(null)}
-                        className={`flex items-center justify-between gap-1.5 p-2 rounded-lg cursor-pointer transition-all min-w-0 ${
-                          isHovered ? 'bg-[#f1f4f0] font-bold ring-1 ring-[#002d1f]' : 'bg-[#f8faf6]/80 hover:bg-[#f1f4f0]'
+                        className={`flex flex-col items-start p-2.5 rounded-xl border text-left cursor-pointer transition-colors duration-150 relative min-w-0 ${
+                          isCurrent 
+                            ? 'bg-[#002d1f]/8 border-[#002d1f] shadow-xs' 
+                            : 'bg-[#f8faf6] border-[#e1e3e0] hover:bg-[#f2f4f1] hover:border-[#bec9c2]'
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-center justify-between w-full mb-1 pointer-events-none">
                           <span 
                             className="w-2.5 h-2.5 rounded-full shrink-0" 
                             style={{ backgroundColor: segment.color }}
                           />
-                          <span className="truncate text-[11px] font-semibold text-[#191c1a]">
-                            {segment.label}
+                          <span className={`tabular-nums font-numeric-data text-[11px] font-bold ${
+                            isCurrent ? 'text-[#002d1f]' : 'text-[#404944]'
+                          }`}>
+                            {segment.pct}%
                           </span>
                         </div>
-                        <span className="text-[#404944] font-bold tabular-nums font-numeric-data text-[11px] shrink-0">
-                          {segment.pct}%
+                        <span className={`text-[11px] truncate w-full pointer-events-none font-bold ${
+                          isCurrent ? 'text-[#002d1f]' : 'text-[#191c1a]'
+                        }`}>
+                          {segment.label}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
 
-                {/* Hover Detail Breakdown Panel */}
-                {hoveredRiskSegment ? (
-                  <div className="bg-[#002d1f] text-white p-3.5 rounded-xl shadow-xl text-xs space-y-2 border border-[#b3efd4]/30 animate-fadeIn">
-                    {(() => {
-                      const seg = riskAllocation.find(s => s.id === hoveredRiskSegment);
-                      if (!seg) return null;
-                      return (
-                        <>
-                          <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-1.5 gap-2">
-                            <div className="min-w-0">
-                              <span className="font-extrabold text-[#b3efd4] uppercase text-[11px] truncate block">{seg.label} ({seg.pct}%)</span>
-                              <p className="text-[9px] text-gray-300 font-medium m-0 truncate">{seg.subtitle}</p>
-                            </div>
-                            <span className="font-black text-[#b3efd4] text-xs font-numeric-data tabular-nums shrink-0 text-right min-w-[90px]">{formatIndianCurrency(seg.val)}</span>
+                {/* Stable Detail Breakdown Panel (Never Jitters or Collapses) */}
+                {(() => {
+                  const activeSegId = hoveredRiskSegment || selectedRiskSegment || 'low';
+                  const seg = riskAllocation.find(s => s.id === activeSegId) || riskAllocation[0];
+                  if (!seg) return null;
+
+                  return (
+                    <div 
+                      className="bg-[#002d1f] text-white p-4 rounded-xl shadow-lg border border-[#b3efd4]/30"
+                      onMouseEnter={() => setHoveredRiskSegment(activeSegId)}
+                      onMouseLeave={() => setHoveredRiskSegment(null)}
+                    >
+                      <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-2 mb-2.5 gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
+                            <span className="font-extrabold text-[#b3efd4] uppercase text-[11px] tracking-wide truncate">
+                              {seg.label} ({seg.pct}%)
+                            </span>
                           </div>
-                          <div className="space-y-1.5 pt-1">
-                            {seg.assets.map(asset => (
-                              <div key={asset.name} className="flex justify-between items-center gap-2 text-[10px]">
-                                <span className="text-gray-300 font-medium truncate">{asset.name}</span>
-                                <span className="font-bold text-white font-numeric-data tabular-nums shrink-0 text-right min-w-[90px]">{formatIndianCurrency(asset.val)}</span>
+                          <p className="text-[10px] text-gray-300 font-medium m-0 truncate mt-0.5">
+                            {seg.subtitle}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-black text-[#b3efd4] text-xs font-numeric-data tabular-nums block">
+                            {formatIndianCurrency(seg.val)}
+                          </span>
+                          <span className="text-[9px] text-gray-400 font-medium">
+                            {seg.pct}% of portfolio
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 pt-0.5">
+                        {seg.assets.map(asset => {
+                          const assetPct = seg.val > 0 ? Math.round((asset.val / seg.val) * 100) : 0;
+                          return (
+                            <div key={asset.name} className="flex justify-between items-center gap-2 text-[11px]">
+                              <span className="text-gray-200 font-medium truncate flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-white/40 shrink-0" />
+                                {asset.name}
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {seg.val > 0 && (
+                                  <span className="text-[9px] text-[#b3efd4]/70 font-numeric-data tabular-nums">
+                                    {assetPct}%
+                                  </span>
+                                )}
+                                <span className="font-bold text-white font-numeric-data tabular-nums text-right min-w-[70px]">
+                                  {formatIndianCurrency(asset.val)}
+                                </span>
                               </div>
-                            ))}
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                ) : (
-                  <div className="bg-[#f8faf6] p-2.5 rounded-lg border border-dashed border-[#bec9c2] text-[10px] text-[#404944] text-center italic">
-                    💡 Hover over any risk pill above to reveal itemized asset valuations.
-                  </div>
-                )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-3 pt-2 border-t border-[#b3efd4]/15 flex items-center justify-between text-[9px] text-gray-400">
+                        <span>💡 Click any category to pin view</span>
+                        <span className="text-[#b3efd4]/90 font-semibold capitalize">
+                          {seg.id === selectedRiskSegment ? 'Pinned' : 'Previewing'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               </div>
 
@@ -2115,8 +2176,15 @@ export default function AssetWorkspace({ onNavigateToSection }) {
 
       {/* Snapshot Format Modal Dialog */}
       {showSnapshotModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2]">
+        <div 
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overscroll-contain"
+          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        >
+          <div 
+            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2] overscroll-contain"
+            onWheel={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-between items-center mb-4 pb-2 border-b border-[#e1e3e0]">
               <div className="flex items-center gap-2 text-[#002d1f]">
                 <span className="material-symbols-outlined text-xl">photo_camera</span>
@@ -2172,8 +2240,15 @@ export default function AssetWorkspace({ onNavigateToSection }) {
           1. CREATE / EDIT CUSTOM ASSET CLASS MODAL
       ────────────────────────────────────────────────────────────────────────────── */}
       {showAddAssetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto">
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn overscroll-contain"
+          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        >
+          <div 
+            className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto overscroll-contain custom-scrollbar"
+            onWheel={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-2xl text-[#004532]">
@@ -2403,7 +2478,11 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </div>
 
               {/* Footer Actions */}
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1e3e0]">
+              <div 
+                className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1e3e0] overscroll-none"
+                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              >
                 <button
                   type="button"
                   onClick={() => { setShowAddAssetModal(false); setEditingCustomAsset(null); }}
@@ -2428,8 +2507,15 @@ export default function AssetWorkspace({ onNavigateToSection }) {
           2. CUSTOM ASSET INSPECTOR & HOLDINGS DRAWER
       ────────────────────────────────────────────────────────────────────────────── */}
       {selectedCustomAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto">
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn overscroll-contain"
+          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        >
+          <div 
+            className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto overscroll-contain custom-scrollbar"
+            onWheel={(e) => e.stopPropagation()}
+          >
             {/* Header */}
             <div className="flex justify-between items-center pb-4 border-b border-[#e1e3e0]">
               <div className="flex items-center gap-3">
@@ -2596,8 +2682,15 @@ export default function AssetWorkspace({ onNavigateToSection }) {
           3. ADD LINE ITEM MODAL
       ────────────────────────────────────────────────────────────────────────────── */}
       {showAddLineItemModal && selectedCustomAsset && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-[#bec9c2]">
+        <div 
+          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn overscroll-contain"
+          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        >
+          <div 
+            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-[#bec9c2] overscroll-contain"
+            onWheel={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
               <h4 className="text-sm font-extrabold text-[#002d1f] m-0 flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[18px] text-[#004532]">add_circle</span>
@@ -2659,7 +2752,11 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div 
+                className="flex items-center justify-end gap-2 pt-2 overscroll-none"
+                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              >
                 <button
                   type="button"
                   onClick={() => setShowAddLineItemModal(false)}

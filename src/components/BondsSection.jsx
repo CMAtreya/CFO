@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
+import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
@@ -51,6 +52,8 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [errors, setErrors] = useState([]);
+
+  useModalScrollLock(showDrawer || !!confirmDeleteId || confirmClearAll || !!pendingImport);
   
   const [form, setForm] = useState({
     owner_id: "",
@@ -1550,47 +1553,53 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
       </div>
 
       {/* Drawer Form Modal */}
-      <div className={`fixed inset-0 z-[100] flex justify-end transition-opacity duration-300 ${showDrawer ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-        {/* Overlay */}
-        <div 
-          className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-          onClick={() => setShowDrawer(false)}
-        />
-        
-        {/* Drawer content */}
-        <div className={`relative w-full max-w-md bg-white shadow-2xl h-full flex flex-col transition-transform duration-300 ease-in-out overflow-y-auto z-10 border-l border-[#bec9c2] ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}>
+      {(() => {
+        const modalContent = (
+          <div className={`fixed inset-0 z-[100] flex justify-end overscroll-contain transition-opacity duration-300 ${showDrawer ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+            {/* Overlay */}
+            <div 
+              className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+              onClick={() => setShowDrawer(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
             
-            {/* Header */}
-            <div className="p-6 border-b border-[#e1e3e0] flex items-center justify-between bg-[#f1f4f0] sticky top-0 z-10">
-              <div>
-                <h2 className="text-xl font-bold text-[#002d1f] m-0">
-                  {editing ? "Edit Bond Asset" : "Add New Bond Asset"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="p-2 hover:bg-[#e6e9e5] rounded-full transition-all active:scale-95 border-none bg-transparent cursor-pointer flex items-center text-[#404944]"
-                onClick={() => setShowDrawer(false)}
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-
-            {/* Form */}
-            <div className="p-6 flex-grow">
-              {errors.length > 0 && (
-                <div className="mb-6 p-4 bg-[#ffdad6] border border-[#ba1a1a]/20 rounded-lg text-xs font-semibold text-[#ba1a1a] space-y-1">
-                  {errors.map((err, idx) => (
-                    <div key={idx}>• {err}</div>
-                  ))}
+            {/* Drawer content */}
+            <div className={`asset-drawer-panel relative w-full max-w-lg bg-white shadow-2xl h-full max-h-screen flex flex-col overflow-hidden overscroll-contain transition-transform duration-300 ease-in-out z-10 border-l border-[#bec9c2] ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}>
+                
+                {/* Header */}
+                <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
+                  <div>
+                    <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                      {editing ? "Edit Bond Asset" : "Add New Bond Asset"}
+                    </h2>
+                    <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
+                      Record fixed income bonds, sovereign debt & coupon schedules
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="p-2 hover:bg-[#e6e9e5] rounded-full transition-all active:scale-95 border-none bg-transparent cursor-pointer flex items-center text-[#404944]"
+                    onClick={() => setShowDrawer(false)}
+                  >
+                    <span className="material-symbols-outlined">close</span>
+                  </button>
                 </div>
-              )}
 
-              <form onSubmit={handleFormSubmit} className="flex flex-col gap-6 text-xs font-semibold">
+                {/* Form */}
+                <form onSubmit={handleFormSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden overscroll-contain">
+                  <div className="p-6 flex-1 min-h-0 overflow-y-auto flex flex-col gap-6 text-xs font-semibold overscroll-contain">
+                    {errors.length > 0 && (
+                      <div className="mb-2 p-4 bg-[#ffdad6] border border-[#ba1a1a]/20 rounded-lg text-xs font-semibold text-[#ba1a1a] space-y-1">
+                        {errors.map((err, idx) => (
+                          <div key={idx}>• {err}</div>
+                        ))}
+                      </div>
+                    )}
                 
                 {/* Bond Name & Issuer */}
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Bond Name *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Bond Name *</label>
                   <input
                     type="text"
                     value={form.securityName}
@@ -1602,7 +1611,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Issuer *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Issuer *</label>
                   <input
                     type="text"
                     value={form.issuer}
@@ -1616,7 +1625,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                 {/* Face Value & Coupon & Yield */}
                 <div className="grid grid-cols-3 gap-4">
                   <div className="flex flex-col gap-1.5 col-span-1">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Face Value ({currencySymbol}) *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Face Value ({currencySymbol}) *</label>
                     <IndianNumberInput
                       value={form.valueAtCost}
                       onChange={val => setForm({ ...form, valueAtCost: val, valueAtMarket: form.valueAtMarket || val })}
@@ -1627,7 +1636,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                   </div>
 
                   <div className="flex flex-col gap-1.5 col-span-1">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Coupon (%)</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Coupon (%)</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1639,7 +1648,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                   </div>
 
                   <div className="flex flex-col gap-1.5 col-span-1">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Yield (%) *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Yield (%) *</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1655,7 +1664,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                 {/* Market Value & Maturity Date */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Current Market Value ({currencySymbol})</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Current Market Value ({currencySymbol})</label>
                     <IndianNumberInput
                       value={form.valueAtMarket}
                       onChange={val => setForm({ ...form, valueAtMarket: val })}
@@ -1665,7 +1674,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Maturity Date</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
                     <input
                       type="date"
                       value={form.maturityDate}
@@ -1678,7 +1687,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                 {/* Owner & Category */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Owner *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Owner *</label>
                     <select
                       value={form.owner_id}
                       onChange={e => setForm({ ...form, owner_id: e.target.value })}
@@ -1693,7 +1702,7 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider">Category</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Category</label>
                     <select
                       value={form.bondType}
                       onChange={e => setForm({ ...form, bondType: e.target.value })}
@@ -1711,37 +1720,45 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
                   * Denotes a required field for correct portfolio metrics. Leave maturity date empty for Perpetual bonds.
                 </div>
 
-                {/* Actions */}
-                <div className="flex items-center gap-3 pt-6 border-t border-[#e1e3e0] mt-4">
-                  {editing && (
+                  </div>
+
+                  {/* Actions - Docked in Footer */}
+                  <div 
+                    className="p-4 border-t border-[#e1e3e0] bg-white shrink-0 flex items-center gap-3 overscroll-none"
+                    onWheel={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                  >
+                    {editing && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(editing.id)}
+                        className="px-4 py-2 bg-white border border-[#ba1a1a] text-[#ba1a1a] hover:bg-[#ba1a1a]/5 font-bold rounded-lg transition-all text-xs cursor-pointer mr-auto border-solid"
+                      >
+                        Delete Bond
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(editing.id)}
-                      className="px-4 py-2 bg-white border border-[#ba1a1a] text-[#ba1a1a] hover:bg-[#ba1a1a]/5 font-bold rounded-lg transition-all text-xs cursor-pointer mr-auto border-solid"
+                      onClick={() => setShowDrawer(false)}
+                      className="px-5 py-2 bg-white border border-[#bec9c2] text-[#191c1a] hover:bg-[#f1f4f0] font-bold rounded-lg transition-all text-xs cursor-pointer border-solid ml-auto"
                     >
-                      Delete Bond
+                      Cancel
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowDrawer(false)}
-                    className="px-5 py-2 bg-white border border-[#bec9c2] text-[#191c1a] hover:bg-[#f1f4f0] font-bold rounded-lg transition-all text-xs cursor-pointer border-solid"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-6 py-2 bg-[#004532] text-white hover:bg-[#065f46] font-bold rounded-lg transition-all text-xs cursor-pointer border-none shadow bg-primary hover:bg-[#003627]"
-                  >
-                    {editing ? "Save Changes" : "Save Asset"}
-                  </button>
-                </div>
+                    <button
+                      type="submit"
+                      className="px-6 py-2 bg-[#004532] text-white hover:bg-[#065f46] font-bold rounded-lg transition-all text-xs cursor-pointer border-none shadow bg-primary hover:bg-[#003627]"
+                    >
+                      {editing ? "Save Changes" : "Save Asset"}
+                    </button>
+                  </div>
 
-              </form>
+                </form>
+
             </div>
-
-        </div>
-      </div>
+          </div>
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearAll && (

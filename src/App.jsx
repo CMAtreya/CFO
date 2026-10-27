@@ -299,6 +299,69 @@ export default function App() {
     };
   }, []);
 
+  // Universal modal/drawer scroll lock safeguard across all asset sections
+  useEffect(() => {
+    const scrollContainer = document.querySelector('.app-main-content-scroll');
+    if (!scrollContainer) return;
+
+    let rafId = null;
+    const checkModalState = () => {
+      // Find all active modal or drawer overlays in body or the app
+      const modalElements = Array.from(document.querySelectorAll(
+        'body > div[class*="fixed"], body > div[class*="z-"], .app-main-content-scroll [class*="fixed inset-0"]'
+      ));
+
+      const isAnyModalVisible = modalElements.some(el => {
+        if (el.classList.contains('invisible') || el.classList.contains('opacity-0') || el.classList.contains('pointer-events-none')) {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) {
+          return false;
+        }
+        const rect = el.getBoundingClientRect();
+        return rect.width >= window.innerWidth * 0.7 && rect.height >= window.innerHeight * 0.7;
+      });
+
+      if (isAnyModalVisible || document.body.classList.contains('modal-open')) {
+        document.body.classList.add('modal-open');
+        scrollContainer.classList.add('scroll-locked');
+        scrollContainer.style.overflowY = 'hidden';
+      } else {
+        document.body.classList.remove('modal-open');
+        scrollContainer.classList.remove('scroll-locked');
+        scrollContainer.style.overflowY = 'auto';
+      }
+    };
+
+    const debouncedCheck = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(checkModalState);
+    };
+
+    const observer = new MutationObserver(debouncedCheck);
+    observer.observe(document.body, { 
+      childList: true, 
+      subtree: true, 
+      attributes: true, 
+      attributeFilter: ['class', 'style'] 
+    });
+
+    window.addEventListener('resize', debouncedCheck);
+    debouncedCheck();
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+      window.removeEventListener('resize', debouncedCheck);
+      document.body.classList.remove('modal-open');
+      if (scrollContainer) {
+        scrollContainer.classList.remove('scroll-locked');
+        scrollContainer.style.overflowY = 'auto';
+      }
+    };
+  }, [active, topTab]);
+
   const handleAuthenticated = async (username, targetSection = null, isNewSignup = false) => {
     const finalUsername = username || 'CFO Executive';
     setCurrentUser(finalUsername);

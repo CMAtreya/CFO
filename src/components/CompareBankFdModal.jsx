@@ -4,6 +4,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { 
   fetchLiveBankFdRates, 
   calculateFdPayout, 
@@ -22,6 +24,9 @@ export default function CompareBankFdModal({
 }) {
   const currencySymbol = getCurrencySymbol();
 
+  // Background page scroll lock when comparison modal is displayed
+  useModalScrollLock(isOpen);
+
   // Live Sync State
   const [bankRates, setBankRates] = useState(MASTER_BANK_FD_REGISTRY);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -38,6 +43,7 @@ export default function CompareBankFdModal({
 
   // Side-by-Side Comparison Pinned Banks (IDs, max 3)
   const [pinnedBankIds, setPinnedBankIds] = useState(['sbi', 'hdfc', 'suryoday']);
+  const [isPinboardCollapsed, setIsPinboardCollapsed] = useState(false);
 
   // Initial Data Load
   const loadRates = useCallback(async (forceRefresh = false) => {
@@ -95,6 +101,7 @@ export default function CompareBankFdModal({
 
   // Toggle Pinned Bank for Side-by-Side Comparison
   const togglePinBank = (bankId) => {
+    setIsPinboardCollapsed(false);
     setPinnedBankIds(prev => {
       if (prev.includes(bankId)) {
         return prev.filter(id => id !== bankId);
@@ -254,19 +261,54 @@ export default function CompareBankFdModal({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      {/* Translucent Backdrop */}
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain animate-fadeIn"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {/* Consistent Full-Screen Backdrop with Flawless Glassmorphism Blur */}
       <div 
-        className="fixed inset-0 bg-[#001f15]/75 backdrop-blur-md transition-opacity"
+        className="fixed inset-0 transition-opacity duration-300"
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: '100vw',
+          height: '100vh',
+          backgroundColor: 'rgba(0, 31, 21, 0.72)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
+        }}
         onClick={onClose}
+        aria-hidden="true"
       />
 
       {/* Main Glassmorphic Modal Dialog Container */}
-      <div className="relative w-full max-w-6xl max-h-[92vh] bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 overflow-hidden flex flex-col z-10 animate-fadeIn">
+      <div 
+        className="relative w-full max-w-6xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 overflow-hidden flex flex-col z-10 my-auto animate-fadeIn"
+        style={{
+          maxHeight: '92vh',
+          height: 'min(92vh, 880px)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* ─── 1. MODAL HEADER BAR ─── */}
-        <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shrink-0">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-[#004532] text-[#b3efd4] flex items-center justify-center shadow-sm shrink-0">
               <span className="material-symbols-outlined text-2xl">balance</span>
@@ -319,8 +361,11 @@ export default function CompareBankFdModal({
           </div>
         </div>
 
-        {/* ─── 2. EXECUTIVE HIGHLIGHT CARDS STRIP ─── */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:px-6 bg-[#f8faf6] border-b border-[#bec9c2]/30 text-xs">
+        {/* ─── SCROLLABLE MODAL BODY ─── */}
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar overscroll-contain flex flex-col">
+
+          {/* ─── 2. EXECUTIVE HIGHLIGHT CARDS STRIP ─── */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:px-6 bg-[#f8faf6] border-b border-[#bec9c2]/30 text-xs shrink-0">
           <div className="bg-white p-3 rounded-xl border border-[#004532]/15 shadow-2xs flex flex-col justify-between">
             <span className="text-[10px] font-bold text-[#5F6B7A] uppercase tracking-wider">Top D-SIB Safety Yield</span>
             <div className="flex items-baseline gap-1 mt-1">
@@ -360,9 +405,9 @@ export default function CompareBankFdModal({
 
         {/* ─── 3. SIDE-BY-SIDE PINBOARD (When 2 or 3 Banks Checked) ─── */}
         {pinnedBanksData.length >= 2 && (
-          <div className="p-4 sm:px-6 bg-[#f0fdf4] border-b border-[#10b981]/30">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
+          <div className="p-4 sm:px-6 bg-[#f0fdf4] border-b border-[#10b981]/30 shrink-0">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2 py-0.5 rounded-lg bg-[#004532] text-white text-[10px] font-black uppercase tracking-wider">
                   Pinned Side-by-Side Comparison ({pinnedBanksData.length} Banks)
                 </span>
@@ -370,16 +415,28 @@ export default function CompareBankFdModal({
                   Simulating returns on {currencySymbol}{simDepositAmount.toLocaleString('en-IN')}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setPinnedBankIds([])}
-                className="text-[11px] font-bold text-[#004532] hover:underline cursor-pointer bg-transparent border-none p-0"
-              >
-                Clear Pinboard ✕
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsPinboardCollapsed(prev => !prev)}
+                  className="text-[11px] font-bold text-[#004532] hover:underline cursor-pointer bg-transparent border-none p-0 flex items-center gap-1"
+                  title={isPinboardCollapsed ? 'Expand side-by-side comparison' : 'Minimize to view table'}
+                >
+                  <span>{isPinboardCollapsed ? 'Expand ▾' : 'Minimize ▴'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPinnedBankIds([])}
+                  className="text-[11px] font-bold text-[#5F6B7A] hover:text-[#ba1a1a] cursor-pointer bg-transparent border-none p-0"
+                  title="Clear all pinned banks"
+                >
+                  Clear Pinboard ✕
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {!isPinboardCollapsed && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 animate-fadeIn">
               {pinnedBanksData.map((pb) => (
                 <div key={pb.id} className="bg-white rounded-xl p-3.5 border border-[#10b981]/40 shadow-xs flex flex-col justify-between">
                   <div>
@@ -439,11 +496,12 @@ export default function CompareBankFdModal({
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
         {/* ─── 4. INTERACTIVE FILTER & SEARCH TOOLBAR ─── */}
-        <div className="p-4 sm:px-6 bg-white border-b border-[#bec9c2]/30 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+        <div className="p-4 sm:px-6 bg-white border-b border-[#bec9c2]/30 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 shrink-0">
           
           {/* Category Filter Buttons */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
@@ -531,7 +589,7 @@ export default function CompareBankFdModal({
         </div>
 
         {/* Search Bar & Sync Status Header */}
-        <div className="px-4 sm:px-6 py-2.5 bg-[#fafbfa] border-b border-[#bec9c2]/20 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs">
+        <div className="px-4 sm:px-6 py-2.5 bg-[#fafbfa] border-b border-[#bec9c2]/20 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs shrink-0">
           <div className="relative w-full sm:w-80">
             <span className="material-symbols-outlined absolute left-2.5 top-2 text-[#5F6B7A] text-[18px]">
               search
@@ -554,9 +612,9 @@ export default function CompareBankFdModal({
           </div>
         </div>
 
-        {/* ─── 5. MAIN COMPARATIVE TABLE VIEW ─── */}
-        <div className="flex-1 overflow-y-auto p-4 sm:px-6">
-          <div className="border border-[#bec9c2]/40 rounded-2xl overflow-x-auto shadow-2xs bg-white">
+          {/* ─── 5. MAIN COMPARATIVE TABLE VIEW ─── */}
+          <div className="p-4 sm:px-6 py-4 flex-1">
+            <div className="border border-[#bec9c2]/40 rounded-2xl overflow-x-auto shadow-2xs bg-white">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#f0fdf4] text-[#004532] font-black border-b border-[#10b981]/30">
@@ -742,9 +800,10 @@ export default function CompareBankFdModal({
             </table>
           </div>
         </div>
+      </div>
 
         {/* ─── 6. MODAL FOOTER BAR ─── */}
-        <div className="p-4 sm:px-6 bg-[#f8faf6] border-t border-[#bec9c2]/30 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-[#5F6B7A]">
+        <div className="p-3.5 sm:px-6 bg-[#f8faf6] border-t border-[#bec9c2]/30 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-[#5F6B7A] shrink-0">
           <div className="flex items-center gap-2 text-[11px]">
             <span>💡 <strong>Private Wealth Insight:</strong> Split deposits over ₹5,00,000 across multiple scheduled banks to ensure 100% DICGC sovereign insurance protection.</span>
           </div>
@@ -762,4 +821,8 @@ export default function CompareBankFdModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

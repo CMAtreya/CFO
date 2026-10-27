@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useContext, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
 import { formatINR } from '../utils/financeEngines';
-import { SectionNavigationContext } from './SharedComponents';
+import { SectionNavigationContext, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
@@ -87,6 +88,9 @@ export default function InsuranceSection({ owners = [], showToast }) {
   const [editing, setEditing] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  useModalScrollLock(showModal || !!confirmDeleteId || confirmClearAll || !!pendingImport);
+
 
   // Filters & Controls
   const [search, setSearch] = useState('');
@@ -1410,34 +1414,43 @@ export default function InsuranceSection({ owners = [], showToast }) {
       </div>
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => setShowModal(false)} />
-          <div className="fixed inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl z-50 flex flex-col">
-            
-            {/* Header */}
-            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6]">
-              <div>
-                <h2 className="text-[#002d1f] font-bold text-base m-0">
-                  {editing ? 'Edit Insurance Policy' : 'Add Insurance Policy'}
-                </h2>
-                <p className="text-[11px] text-[#404944] m-0 mt-0.5">
-                  Record sum assured, premium schedule, insurer details, and maturity benefits.
-                </p>
+      {showModal && (() => {
+        const modalContent = (
+          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+            <div 
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain" 
+              onClick={() => setShowModal(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            <div 
+              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              
+              {/* Header */}
+              <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
+                <div>
+                  <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                    {editing ? 'Edit Insurance Policy' : 'Add Insurance Policy'}
+                  </h2>
+                  <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
+                    Record sum assured, premium schedule, insurer details, and maturity benefits.
+                  </p>
+                </div>
+                <button 
+                  type="button" 
+                  onClick={() => setShowModal(false)}
+                  className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowModal(false)}
-                className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
-              >
-                <span className="material-symbols-outlined text-lg">close</span>
-              </button>
-            </div>
 
-            {/* Form Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {/* Form Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-6 space-y-4">
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Policy Name *</label>
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Policy Name *</label>
                 <input
                   type="text"
                   placeholder="e.g. Pure Term Plan — 1 Cr"
@@ -1449,7 +1462,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Insurer Name *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Insurer Name *</label>
                   <input
                     type="text"
                     placeholder="e.g. LIC of India"
@@ -1460,7 +1473,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Policy Type</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Policy Type</label>
                   <select
                     value={form.type}
                     onChange={e => handleInputChange('type', e.target.value)}
@@ -1475,7 +1488,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Policy Owner / Insured</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Policy Owner / Insured</label>
                   <select
                     value={form.owner_id}
                     onChange={e => handleInputChange('owner_id', e.target.value)}
@@ -1488,7 +1501,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Premium Frequency</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Premium Frequency</label>
                   <select
                     value={form.premiumFreq}
                     onChange={e => handleInputChange('premiumFreq', e.target.value)}
@@ -1505,7 +1518,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Sum Assured ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Sum Assured ({currencySymbol}) *</label>
                   <input
                     type="text"
                     placeholder={isUS ? "e.g. 1,000,000" : "e.g. 1,00,00,000"}
@@ -1516,7 +1529,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Premium Amount ({currencySymbol}) *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Premium Amount ({currencySymbol}) *</label>
                   <input
                     type="text"
                     placeholder={isUS ? "e.g. 1,800" : "e.g. 18,000"}
@@ -1529,7 +1542,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Start Date</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Start Date</label>
                   <input
                     type="date"
                     value={form.startDate}
@@ -1539,7 +1552,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Date</label>
                   <input
                     type="text"
                     placeholder="e.g. 2040-01-01 or Renewable"
@@ -1552,7 +1565,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Maturity Value ({currencySymbol})</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Value ({currencySymbol})</label>
                   <input
                     type="text"
                     placeholder={isUS ? "e.g. 320,000" : "e.g. 32,00,000"}
@@ -1563,7 +1576,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Nominee</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Nominee</label>
                   <input
                     type="text"
                     placeholder="e.g. Sarah M"
@@ -1575,7 +1588,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Policy Status</label>
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Policy Status</label>
                 <select
                   value={form.status}
                   onChange={e => handleInputChange('status', e.target.value)}
@@ -1590,7 +1603,7 @@ export default function InsuranceSection({ owners = [], showToast }) {
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#404944] uppercase tracking-wider block">Notes</label>
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Notes</label>
                 <input
                   type="text"
                   placeholder="e.g. Pure term protection cover"
@@ -1598,40 +1611,45 @@ export default function InsuranceSection({ owners = [], showToast }) {
                   onChange={e => handleInputChange('notes', e.target.value)}
                   className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold outline-none text-[#191c1a]"
                 />
+                </div>
+              </div>
+
+              {/* Action Buttons - Docked in Footer */}
+              <div 
+                className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex gap-3 overscroll-none"
+                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              >
+                {editing && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(editing.id)}
+                    className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
+                >
+                  Save Policy
+                </button>
               </div>
 
             </div>
-
-            {/* Footer Action Buttons */}
-            <div className="p-6 border-t border-[#bec9c2] bg-[#f8faf6] flex gap-3">
-              {editing && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteId(editing.id)}
-                  className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
-                >
-                  Delete
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm"
-              >
-                Save Policy
-              </button>
-            </div>
-
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

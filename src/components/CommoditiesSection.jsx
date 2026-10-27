@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, SectionNavigationContext, IndianNumberInput } from './SharedComponents';
+import { ConfirmDialog, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { 
   fetchLiveCommodityPrices, 
   fetchGoodReturnsCityRates,
@@ -72,6 +73,8 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [errors, setErrors] = useState([]);
   const [search, setSearch] = useState("");
+
+  useModalScrollLock(showDrawer || !!confirmDeleteId || confirmClearAll || !!pendingImport);
 
   // Location & Currency State (Dynamic for India & US)
   const [userLocation, setUserLocation] = useState(() => {
@@ -2040,31 +2043,40 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
       </div>
 
       {/* Add / Edit Drawer */}
-      <div 
-        className={`fixed inset-0 z-50 transition-opacity duration-300 ${showDrawer ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
-      >
-        <div 
-          className="absolute inset-0 bg-black/40" 
-          onClick={() => setShowDrawer(false)}
-        />
-        
-        <div 
-          className={`absolute right-0 top-0 bottom-0 w-full max-w-md bg-white shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}
-        >
-          <div className="p-6 border-b border-[#bec9c2] flex justify-between items-center bg-[#f8faf6]">
-            <h2 className="font-headline-md text-headline-md text-primary text-xl font-bold tracking-tight">
-              {editing ? "Edit Commodity" : "Add New Commodity"}
-            </h2>
-            <button 
-              className="material-symbols-outlined text-on-surface-variant hover:text-primary cursor-pointer border-none bg-transparent" 
+      {(() => {
+        const modalContent = (
+          <div 
+            className={`fixed inset-0 z-50 overscroll-contain transition-opacity duration-300 ${showDrawer ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+          >
+            <div 
+              className="absolute inset-0 bg-black/40" 
               onClick={() => setShowDrawer(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            
+            <div 
+              className={`asset-drawer-panel fixed inset-y-0 right-0 w-full max-w-lg max-h-screen h-full bg-white shadow-2xl flex flex-col overflow-hidden overscroll-contain transform transition-transform duration-300 ease-in-out ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}
             >
-              close
-            </button>
-          </div>
+              <div className="p-6 border-b border-[#bec9c2] flex justify-between items-center bg-[#f8faf6] shrink-0">
+                <div>
+                  <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                    {editing ? "Edit Commodity" : "Add New Commodity"}
+                  </h2>
+                  <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
+                    Manage precious metals, bullion & physical commodity holdings
+                  </p>
+                </div>
+                <button 
+                  className="material-symbols-outlined text-on-surface-variant hover:text-primary cursor-pointer border-none bg-transparent" 
+                  onClick={() => setShowDrawer(false)}
+                >
+                  close
+                </button>
+              </div>
 
-          <form onSubmit={handleFormSubmit} className="flex-grow flex flex-col justify-between overflow-hidden">
-            <div className="flex-grow overflow-y-auto p-6 space-y-5">
+              <form onSubmit={handleFormSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden overscroll-contain">
+                <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5 overscroll-contain">
               
               {errors.length > 0 && (
                 <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-xs font-bold text-red-600">
@@ -2077,7 +2089,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
 
               {/* Asset Name */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Asset Name</label>
+                <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Asset Name</label>
                 <input 
                   type="text"
                   required
@@ -2091,7 +2103,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
               {/* Category & Commodity Type */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Category</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Category</label>
                   <select 
                     value={form.category}
                     onChange={(e) => setForm({ ...form, category: e.target.value })}
@@ -2110,7 +2122,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Commodity Type</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Commodity Type</label>
                   <select 
                     value={form.commodityType}
                     onChange={(e) => setForm({ ...form, commodityType: e.target.value })}
@@ -2126,7 +2138,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
               {/* Primary Owner & Joint Owner */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Primary Owner</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Primary Owner</label>
                   <select 
                     value={form.owner_id}
                     onChange={(e) => setForm({ ...form, owner_id: e.target.value })}
@@ -2139,7 +2151,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Joint Owner (Optional)</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Joint Owner (Optional)</label>
                   <select 
                     value={form.joint_owner_id}
                     onChange={(e) => setForm({ ...form, joint_owner_id: e.target.value })}
@@ -2156,7 +2168,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
               {/* Weight in Grams & Purchase Rate */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">
                     {["WTI Crude", "Brent"].includes(form.commodityType) ? "Quantity (Barrels)" : "Weight (Grams)"}
                   </label>
                   <input 
@@ -2174,7 +2186,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">
                     {["WTI Crude", "Brent"].includes(form.commodityType) ? `Purchase Rate / Barrel (${userLocation.currencySymbol})` : `Purchase Rate / Gram (${userLocation.currencySymbol})`}
                   </label>
                   <IndianNumberInput 
@@ -2190,7 +2202,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
               {/* Purchase Date & Storage Location */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Purchase Date</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Purchase Date</label>
                   <input 
                     type="date"
                     value={form.purchaseDate}
@@ -2200,7 +2212,7 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Storage Location</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Storage Location</label>
                   <input 
                     type="text"
                     value={form.storageLocation}
@@ -2234,36 +2246,44 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
                 </div>
               )}
 
-            </div>
+              </div>
 
-            <div className="p-6 border-t border-[#bec9c2] bg-[#f8faf6] flex gap-3">
-              {editing && (
+              {/* Action Buttons - Docked in Footer */}
+              <div 
+                className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex gap-3 overscroll-none"
+                onWheel={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+              >
+                {editing && (
+                  <button 
+                    type="button"
+                    onClick={() => setConfirmDeleteId(editing.id)}
+                    className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                )}
                 <button 
                   type="button"
-                  onClick={() => setConfirmDeleteId(editing.id)}
-                  className="flex-1 py-3 px-4 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 active:scale-95 transition-all border-none cursor-pointer"
+                  onClick={() => setShowDrawer(false)}
+                  className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
                 >
-                  Delete
+                  Cancel
                 </button>
-              )}
-              <button 
-                type="button"
-                onClick={() => setShowDrawer(false)}
-                className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit"
-                className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer"
-              >
-                Save Asset
-              </button>
-            </div>
+                <button 
+                  type="submit"
+                  className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer"
+                >
+                  Save Asset
+                </button>
+              </div>
 
-          </form>
+            </form>
+          </div>
         </div>
-      </div>
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (

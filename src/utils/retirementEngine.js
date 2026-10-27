@@ -1712,9 +1712,12 @@ export function generateYearByYearSchedule({
     const realEstateConstant = initialRE;
     const realEstateAppreciated = initialRE * Math.pow(1 + reRate, yearIndex);
 
-    // 7. Total Net Worth
-    const totalNetWorthConstant = closingLiquid + realEstateConstant;
-    const totalNetWorthAppreciated = closingLiquid + realEstateAppreciated;
+    // 7. Total Net Worth (Integer-perfect column reconciliation)
+    const roundedClosingLiquid = Math.round(closingLiquid);
+    const roundedREConstant = Math.round(realEstateConstant);
+    const roundedREAppreciated = Math.round(realEstateAppreciated);
+    const roundedTotalNetWorthConstant = roundedClosingLiquid + roundedREConstant;
+    const roundedTotalNetWorthAppreciated = roundedClosingLiquid + roundedREAppreciated;
 
     schedule.push({
       year,
@@ -1726,11 +1729,11 @@ export function generateYearByYearSchedule({
       livingExpense: Math.round(livingExpense),
       investmentReturn: Math.round(investmentReturn),
       lifeEventsCost: Math.round(lifeEventsCost),
-      closingLiquid: Math.round(closingLiquid),
-      realEstateConstant: Math.round(realEstateConstant),
-      realEstateAppreciated: Math.round(realEstateAppreciated),
-      totalNetWorthConstant: Math.round(totalNetWorthConstant),
-      totalNetWorthAppreciated: Math.round(totalNetWorthAppreciated),
+      closingLiquid: roundedClosingLiquid,
+      realEstateConstant: roundedREConstant,
+      realEstateAppreciated: roundedREAppreciated,
+      totalNetWorthConstant: roundedTotalNetWorthConstant,
+      totalNetWorthAppreciated: roundedTotalNetWorthAppreciated,
       rateApplied,
       matchingEvents
     });

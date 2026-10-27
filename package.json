@@ -1,11 +1,11 @@
 {
   "name": "mycfo",
-  "version": "10.0.0",
+  "version": "10.1.0",
   "description": "MyCFO — Personal Financial Office",
   "author": "MyCFO",
   "main": "electron/main.js",
   "scripts": {
-    "dev": "concurrently \"cross-env VITE_PORT=5173 vite --port 5173\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
+    "dev": "concurrently \"cross-env VITE_PORT=5174 vite --port 5174\" \"wait-on http://localhost:5174 && cross-env VITE_PORT=5174 NODE_ENV=development electron .\"",
     "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=4096\" vite build",
     "test": "vitest",
     "electron:build": "npm run build && electron-builder --win",
@@ -64,11 +64,11 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
-      "artifactName": "MyCFO Setup.${ext}",
+      "artifactName": "MyCFO V10.1 Setup.${ext}",
       "runAfterFinish": true
     },
     "portable": {
-      "artifactName": "MyCFO.${ext}",
+      "artifactName": "MyCFO V10.1 Portable.${ext}",
       "requestExecutionLevel": "user"
     },
     "win": {
@@ -87,7 +87,7 @@
           ]
         }
       ],
-      "artifactName": "MyCFO V10.${ext}"
+      "artifactName": "MyCFO V10.1.${ext}"
     },
     "mac": {
       "target": "dmg"

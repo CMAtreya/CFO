@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { today, genId, daysUntil, fmtDaysUntil, parseCSVLine } from '../utils/formatters';
-import { ConfirmDialog, ownerName, SectionNavigationContext } from './SharedComponents';
+import { ConfirmDialog, ownerName, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import * as XLSX from 'xlsx';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
@@ -100,10 +101,14 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
   const [deleteId, setDeleteId] = useState(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
+  const [formErrors, setFormErrors] = useState([]);
   const [selectedStrategyTab, setSelectedStrategyTab] = useState('dicgc_yield');
+
   const [showCompareAllBanksModal, setShowCompareAllBanksModal] = useState(false);
   const [compareDepositAmount, setCompareDepositAmount] = useState(100000);
   const [compareInitialBankId, setCompareInitialBankId] = useState(null);
+
+  useModalScrollLock(drawerOpen || !!deleteId || confirmClearAll || !!pendingImport || showCompareAllBanksModal);
 
   const openCompareModal = (depositAmount = 100000, bankId = null) => {
     setCompareDepositAmount(depositAmount || 100000);
@@ -434,11 +439,42 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
   }, [activeFds]);
 
   // Actions & CRUD handlers
+  // Actions & CRUD handlers
   const openAddDrawer = () => {
     setSelectedFD(null);
-    setForm(INITIAL_FORM);
+    const initialOwnerId = owners?.[0]?.id || 'owner_1';
+    setForm({
+      ...INITIAL_FORM,
+      investedDate: today(),
+      owner_id: initialOwnerId
+    });
     setFormErrors([]);
     setDrawerOpen(true);
+  };
+
+  const handleApplyTenure = (months) => {
+    const baseDate = form.investedDate ? new Date(form.investedDate) : new Date();
+    const targetMonth = baseDate.getMonth() + months;
+    const matDate = new Date(baseDate.getFullYear(), targetMonth, baseDate.getDate());
+    if (matDate.getMonth() !== ((targetMonth % 12) + 12) % 12) {
+      matDate.setDate(0);
+    }
+    const matDateStr = matDate.toISOString().split('T')[0];
+
+    const p = Number(String(form.principal || '').replace(/,/g, ''));
+    const r = Number(form.rate || 0);
+    let newMaturity = form.maturityAmt;
+    if (p > 0 && r > 0) {
+      const timeYears = months / 12;
+      newMaturity = String(Math.round(p * Math.pow(1 + r / 400, 4 * timeYears)));
+    }
+
+    setForm(prev => ({
+      ...prev,
+      tenureMonths: months,
+      maturityDate: matDateStr,
+      maturityAmt: newMaturity
+    }));
   };
 
   const handleSelectBankFromCompare = (bankPreset) => {
@@ -466,14 +502,15 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
     setForm({
       ...INITIAL_FORM,
       bankName: bankPreset.bankName || bankPreset.shortName || '',
+      fdNo: `FD-${Date.now().toString().slice(-6)}`,
       rate: effectiveRate,
-      principal: principalAmt,
-      maturityAmt: payout.maturityAmt,
+      principal: String(principalAmt),
+      maturityAmt: String(payout.maturityAmt),
       startDate: todayStr,
       investedDate: todayStr,
       maturityDate: matDateStr,
       tenureMonths: months,
-      owner_id: owners?.[0]?.id || '',
+      owner_id: owners?.[0]?.id || 'owner_1',
       category: bankPreset.category?.includes('Small Finance') ? 'Small Finance Bank' : bankPreset.category?.includes('Corporate') ? 'Corporate FD' : 'Bank FD'
     });
     setFormErrors([]);
@@ -485,57 +522,93 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
 
   const openEditDrawer = (fd) => {
     setSelectedFD(fd);
-    setForm(fd);
+    setForm({
+      ...fd,
+      principal: String(fd.principal || ''),
+      maturityAmt: String(fd.maturityAmt || ''),
+      rate: String(fd.rate || '')
+    });
     setFormErrors([]);
     setDrawerOpen(true);
   };
 
   const handleFormSubmit = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     setFormErrors([]);
 
-    const rawPrincipal = form.principal ? String(form.principal).replace(/,/g, '') : '';
-    const rawMaturityAmt = form.maturityAmt ? String(form.maturityAmt).replace(/,/g, '') : '';
-    const formToValidate = {
-      ...form,
-      principal: rawPrincipal,
-      maturityAmt: rawMaturityAmt
-    };
+    const rawPrincipal = form.principal ? String(form.principal).replace(/,/g, '').trim() : '';
+    let rawMaturityAmt = form.maturityAmt ? String(form.maturityAmt).replace(/,/g, '').trim() : '';
+    const rawRate = form.rate !== undefined && form.rate !== null ? String(form.rate).replace(/,/g, '').trim() : '';
+    const bankName = (form.bankName || '').trim();
+    const ownerId = form.owner_id || owners?.[0]?.id || 'owner_1';
+    let fdNo = (form.fdNo || '').trim();
 
-    const requiredFields = ["bankName", "fdNo", "owner_id", "principal", "maturityAmt", "rate", "investedDate", "maturityDate"];
-    const missing = requiredFields.filter(f => !formToValidate[f]);
-    if (missing.length > 0) {
-      setFormErrors(["Please fill in all required fields"]);
-      showToast("Missing required fields", "error");
+    // Auto-generate reference FD number if not provided
+    if (!fdNo) {
+      fdNo = `FD-${Date.now().toString().slice(-6)}`;
+    }
+
+    const errors = [];
+    if (!bankName) errors.push("Please enter the Bank / Issuer name");
+    if (!rawPrincipal || Number(rawPrincipal) <= 0 || isNaN(Number(rawPrincipal))) {
+      errors.push("Please enter a valid positive principal amount");
+    }
+    if (!rawRate || Number(rawRate) <= 0 || isNaN(Number(rawRate))) {
+      errors.push("Please enter a valid interest rate");
+    }
+    if (!form.investedDate) {
+      errors.push("Please enter an invested date");
+    }
+    if (!form.maturityDate) {
+      errors.push("Please enter a maturity date");
+    }
+
+    if (errors.length > 0) {
+      setFormErrors(errors);
+      if (showToast) showToast(errors[0], "error");
       return;
     }
 
-    if (Number(rawPrincipal) <= 0 || Number(rawMaturityAmt) <= 0 || Number(form.rate) <= 0) {
-      setFormErrors(["Amounts and interest rates must be positive numbers"]);
-      showToast("Invalid numeric values", "error");
+    const d1 = new Date(form.investedDate);
+    const d2 = new Date(form.maturityDate);
+    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) {
+      setFormErrors(["Please enter valid dates"]);
+      if (showToast) showToast("Invalid dates entered", "error");
       return;
     }
 
-    if (new Date(form.maturityDate) <= new Date(form.investedDate)) {
+    if (d2 <= d1) {
       setFormErrors(["Maturity date must be after the investment date"]);
-      showToast("Invalid date range", "error");
+      if (showToast) showToast("Maturity date must be after investment date", "error");
       return;
+    }
+
+    // Auto-calculate maturity amount if left blank or <= 0
+    if (!rawMaturityAmt || Number(rawMaturityAmt) <= 0 || isNaN(Number(rawMaturityAmt))) {
+      const diffMs = d2.getTime() - d1.getTime();
+      const t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
+      const r = Number(rawRate);
+      const p = Number(rawPrincipal);
+      rawMaturityAmt = String(Math.round(p * Math.pow(1 + r / 400, 4 * Math.max(t, 0.05))));
     }
 
     // Check duplicate receipt numbers
     const currentList = DB.get("fd") || [];
-    const duplicate = currentList.some(item => item.fdNo === form.fdNo && item.id !== (selectedFD?.id || ""));
+    const duplicate = currentList.some(item => item.fdNo && item.fdNo.toLowerCase() === fdNo.toLowerCase() && item.id !== (selectedFD?.id || ""));
     if (duplicate) {
       setFormErrors(["A Fixed Deposit with this receipt number already exists"]);
-      showToast("Duplicate FD Receipt", "error");
+      if (showToast) showToast("Duplicate FD Receipt", "error");
       return;
     }
 
     const formToSave = {
       ...form,
+      bankName,
+      fdNo,
+      owner_id: ownerId,
       principal: Number(rawPrincipal),
       maturityAmt: Number(rawMaturityAmt),
-      rate: Number(form.rate)
+      rate: Number(rawRate)
     };
 
     let updatedList;
@@ -548,7 +621,8 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
     await DB.set("fd", updatedList);
     setFds(updatedList);
     setDrawerOpen(false);
-    showToast(selectedFD ? "Fixed Deposit updated successfully" : "Fixed Deposit added successfully", "success");
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mycfo:assets-updated'));
+    if (showToast) showToast(selectedFD ? "Fixed Deposit updated successfully" : "Fixed Deposit added successfully", "success");
   };
 
   const handleDeleteConfirm = async (id) => {
@@ -984,6 +1058,7 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
             </button>
 
             <button 
+              id="btn-add-fixed-deposit"
               type="button"
               className="inline-flex items-center gap-2 px-4 py-2 bg-[#002d1f] text-white rounded-xl font-bold text-xs transition-all hover:bg-[#004532] shadow-xs hover:shadow active:scale-95 cursor-pointer border-none whitespace-nowrap shrink-0"
               onClick={openAddDrawer}
@@ -1181,7 +1256,7 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
               </p>
               <button
                 type="button"
-                onClick={() => { setEditingFd(null); setShowAddModal(true); }}
+                onClick={openAddDrawer}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#004532] text-white hover:bg-[#003828] transition-colors shadow-sm cursor-pointer"
               >
                 <span className="material-symbols-outlined text-sm">add</span>
@@ -1359,7 +1434,7 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
               </p>
               <button
                 type="button"
-                onClick={() => { setEditingFd(null); setShowAddModal(true); }}
+                onClick={openAddDrawer}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#004532] text-white hover:bg-[#003828] transition-colors shadow-sm cursor-pointer"
               >
                 <span className="material-symbols-outlined text-sm">add</span>
@@ -1770,6 +1845,8 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
                 <p className="text-sm text-[#3f4944] mb-4">You haven't added any fixed deposits to your workspace yet.</p>
                 <div className="flex items-center gap-3 flex-wrap justify-center">
                   <button 
+                    id="btn-add-fd-empty-portfolio"
+                    type="button"
                     onClick={openAddDrawer} 
                     className="px-4 py-2 bg-[#004532] text-white rounded-lg font-bold hover:bg-[#065f46] transition-all shadow-sm border-none text-xs cursor-pointer flex items-center gap-1.5"
                   >
@@ -2075,24 +2152,27 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
       </div>
 
       {/* Drawer Form Modal */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-[100] flex justify-end">
-          {/* Overlay */}
-          <div 
-            className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300"
-            onClick={() => setDrawerOpen(false)}
-          />
-          
-          {/* Drawer content */}
-          <div className="relative w-full max-w-xl bg-white shadow-2xl h-full flex flex-col transform transition-transform duration-300 ease-in-out overflow-y-auto z-10 border-l border-[#bec9c2]">
+      {drawerOpen && (() => {
+        const modalContent = (
+          <div className="fixed inset-0 z-[100] flex justify-end overscroll-contain">
+            {/* Overlay */}
+            <div 
+              className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300"
+              onClick={() => setDrawerOpen(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            
+            {/* Drawer content */}
+            <div className="asset-drawer-panel relative w-full max-w-lg bg-white shadow-2xl h-full max-h-screen flex flex-col transform transition-transform duration-300 ease-in-out z-10 border-l border-[#bec9c2] overflow-hidden overscroll-contain">
             
             {/* Header */}
-            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f1f4f0] sticky top-0 z-10">
+            <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
               <div>
-                <h2 className="text-xl font-bold text-[#004532] m-0">
+                <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
                   {selectedFD ? "Edit Fixed Deposit" : "Add Fixed Deposit"}
                 </h2>
-                <p className="text-xs text-[#3f4944] m-0 mt-1">
+                <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
                   {selectedFD ? "Update term deposit records" : "Record a new fixed-term certificate"}
                 </p>
               </div>
@@ -2106,50 +2186,51 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
             </div>
 
             {/* Form */}
-            <div className="p-6 flex-grow">
-              {formErrors.length > 0 && (
-                <div className="mb-6 p-4 bg-[#ffdad6] border border-[#ba1a1a]/20 rounded-lg text-xs font-semibold text-[#ba1a1a] space-y-1">
-                  {formErrors.map((err, idx) => (
-                    <div key={idx}>• {err}</div>
-                  ))}
-                </div>
-              )}
-
-              <form onSubmit={handleFormSubmit} className="flex flex-col gap-6">
+            <form onSubmit={handleFormSubmit} noValidate className="flex flex-col flex-grow overflow-hidden overscroll-contain">
+              <div className="p-6 flex-grow overflow-y-auto space-y-5 overscroll-contain">
+                {formErrors.length > 0 && (
+                  <div className="p-4 bg-[#ffdad6] border border-[#ba1a1a]/20 rounded-lg text-xs font-semibold text-[#ba1a1a] space-y-1">
+                    {formErrors.map((err, idx) => (
+                      <div key={idx}>• {err}</div>
+                    ))}
+                  </div>
+                )}
                 
                 {/* Bank Name */}
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Bank Name *</label>
+                  <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Bank Name *</label>
                   <input
                     type="text"
                     value={form.bankName}
                     onChange={e => setForm({ ...form, bankName: e.target.value })}
-                    placeholder="e.g. ICICI Bank, Yes Bank"
-                    required
+                    placeholder="e.g. ICICI Bank, HDFC Bank, SBI"
+                    className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                   />
                 </div>
 
                 {/* Category & Receipt Number */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Category *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Category *</label>
                     <select
                       value={form.category}
                       onChange={e => setForm({ ...form, category: e.target.value })}
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     >
                       <option value="Bank FD">Bank FD</option>
                       <option value="NBFC FD">NBFC FD</option>
                       <option value="Corporate FD">Corporate FD</option>
+                      <option value="Small Finance Bank">Small Finance Bank</option>
                     </select>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Receipt/FD Number *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Receipt / FD Number</label>
                     <input
                       type="text"
                       value={form.fdNo}
                       onChange={e => setForm({ ...form, fdNo: e.target.value })}
-                      placeholder="e.g. FD-90123"
-                      required
+                      placeholder="e.g. FD-90123 (Auto-generated if empty)"
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                 </div>
@@ -2157,25 +2238,29 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
                 {/* Holder & Nominee */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Holder / Owner *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Holder / Owner *</label>
                     <select
-                      value={form.owner_id}
+                      value={form.owner_id || (owners?.[0]?.id || '')}
                       onChange={e => setForm({ ...form, owner_id: e.target.value })}
-                      required
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     >
-                      <option value="">Select Owner</option>
-                      {owners.map(o => (
-                        <option key={o.id} value={o.id}>{o.name}</option>
-                      ))}
+                      {owners.length === 0 ? (
+                        <option value="owner_1">Primary Account Holder</option>
+                      ) : (
+                        owners.map(o => (
+                          <option key={o.id} value={o.id}>{o.name}</option>
+                        ))
+                      )}
                     </select>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Nominee Name</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Nominee Name</label>
                     <input
                       type="text"
                       value={form.nominee}
                       onChange={e => setForm({ ...form, nominee: e.target.value })}
-                      placeholder="e.g. Sarah Adler"
+                      placeholder="e.g. Spouse / Family Member"
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                 </div>
@@ -2183,23 +2268,60 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
                 {/* Principal & Maturity Value */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Principal Amount ({currencySymbol}) *</label>
-                    <input
-                      type="text"
-                      value={formatIndianNumberString(form.principal)}
-                      onChange={e => setForm({ ...form, principal: formatIndianNumberString(e.target.value) })}
-                      placeholder="0"
-                      required
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Principal Amount ({currencySymbol}) *</label>
+                    <IndianNumberInput
+                      placeholder="e.g. 1,00,000"
+                      value={form.principal}
+                      onChange={val => {
+                        setForm(prev => {
+                          const updated = { ...prev, principal: val };
+                          const p = Number(val || 0);
+                          const r = Number(updated.rate || 0);
+                          if (p > 0 && r > 0 && updated.investedDate && updated.maturityDate) {
+                            const d1 = new Date(updated.investedDate);
+                            const d2 = new Date(updated.maturityDate);
+                            const diffMs = d2.getTime() - d1.getTime();
+                            if (diffMs > 0) {
+                              const t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
+                              updated.maturityAmt = String(Math.round(p * Math.pow(1 + r / 400, 4 * t)));
+                            }
+                          }
+                          return updated;
+                        });
+                      }}
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Maturity Amount ({currencySymbol}) *</label>
-                    <input
-                      type="text"
-                      value={formatIndianNumberString(form.maturityAmt)}
-                      onChange={e => setForm({ ...form, maturityAmt: formatIndianNumberString(e.target.value) })}
-                      placeholder="0"
-                      required
+                    <div className="flex items-center justify-between">
+                      <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Amount ({currencySymbol})</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = Number(String(form.principal || '').replace(/,/g, ''));
+                          const r = Number(form.rate || 0);
+                          if (p > 0 && r > 0 && form.investedDate && form.maturityDate) {
+                            const d1 = new Date(form.investedDate);
+                            const d2 = new Date(form.maturityDate);
+                            const diffMs = d2.getTime() - d1.getTime();
+                            if (diffMs > 0) {
+                              const t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
+                              const calculated = Math.round(p * Math.pow(1 + r / 400, 4 * t));
+                              setForm(prev => ({ ...prev, maturityAmt: String(calculated) }));
+                            }
+                          }
+                        }}
+                        className="text-[10px] font-bold text-[#004532] hover:underline bg-transparent border-none p-0 cursor-pointer"
+                        title="Auto-calculate compound maturity based on principal, rate and dates"
+                      >
+                        Auto-calculate
+                      </button>
+                    </div>
+                    <IndianNumberInput
+                      placeholder="Auto-calculated if blank"
+                      value={form.maturityAmt}
+                      onChange={val => setForm(prev => ({ ...prev, maturityAmt: val }))}
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                 </div>
@@ -2207,87 +2329,173 @@ export default function FDSection({ owners: dbOwners, showToast, onNavigateToSec
                 {/* Interest Rate & Reinvestment */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Interest Rate (% p.a.) *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Interest Rate (% p.a.) *</label>
                     <input
                       type="number"
                       step="0.01"
-                      value={form.rate}
-                      onChange={e => setForm({ ...form, rate: e.target.value })}
-                      placeholder="e.g. 7.5"
                       min="0.01"
-                      required
+                      value={form.rate}
+                      onChange={e => {
+                        const newRate = e.target.value;
+                        setForm(prev => {
+                          const updated = { ...prev, rate: newRate };
+                          const p = Number(String(updated.principal || '').replace(/,/g, ''));
+                          const r = Number(newRate || 0);
+                          if (p > 0 && r > 0 && updated.investedDate && updated.maturityDate) {
+                            const d1 = new Date(updated.investedDate);
+                            const d2 = new Date(updated.maturityDate);
+                            const diffMs = d2.getTime() - d1.getTime();
+                            if (diffMs > 0) {
+                              const t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
+                              updated.maturityAmt = String(Math.round(p * Math.pow(1 + r / 400, 4 * t)));
+                            }
+                          }
+                          return updated;
+                        });
+                      }}
+                      placeholder="e.g. 7.5"
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Maturity Instruction</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Instruction</label>
                     <select
                       value={form.cumulative}
                       onChange={e => setForm({ ...form, cumulative: Number(e.target.value) })}
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     >
-                      <option value="1">Cumulative (Accrue Interest)</option>
-                      <option value="0">Non-Cumulative (Payout Interest)</option>
+                      <option value="1">Cumulative (Compounded on Maturity)</option>
+                      <option value="0">Non-Cumulative (Regular Interest Payout)</option>
                     </select>
+                  </div>
+                </div>
+
+                {/* Quick Tenure Selection */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Quick Tenure Selection</label>
+                    <span className="text-[10px] text-[#404944]">Click to auto-set maturity date</span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {[
+                      { label: '6 Months', months: 6 },
+                      { label: '1 Year', months: 12 },
+                      { label: '2 Years', months: 24 },
+                      { label: '3 Years', months: 36 },
+                      { label: '5 Years', months: 60 }
+                    ].map(t => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        onClick={() => handleApplyTenure(t.months)}
+                        className="px-3 py-1.5 text-xs font-bold rounded-lg border border-[#bec9c2] hover:border-[#004532] hover:bg-[#004532]/10 text-[#004532] transition-colors cursor-pointer bg-white active:scale-95 shadow-2xs"
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 {/* Dates */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Invested Date *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Invested Date *</label>
                     <input
                       type="date"
                       value={form.investedDate}
                       onChange={e => setForm({ ...form, investedDate: e.target.value })}
-                      required
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-bold text-[#3f4944] uppercase tracking-wider">Maturity Date *</label>
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">Maturity Date *</label>
                     <input
                       type="date"
                       value={form.maturityDate}
-                      onChange={e => setForm({ ...form, maturityDate: e.target.value })}
-                      required
+                      onChange={e => {
+                        const newMatDate = e.target.value;
+                        setForm(prev => {
+                          const updated = { ...prev, maturityDate: newMatDate };
+                          const p = Number(String(updated.principal || '').replace(/,/g, ''));
+                          const r = Number(updated.rate || 0);
+                          if (p > 0 && r > 0 && updated.investedDate && newMatDate) {
+                            const d1 = new Date(updated.investedDate);
+                            const d2 = new Date(newMatDate);
+                            const diffMs = d2.getTime() - d1.getTime();
+                            if (diffMs > 0) {
+                              const t = diffMs / (1000 * 60 * 60 * 24 * 365.25);
+                              updated.maturityAmt = String(Math.round(p * Math.pow(1 + r / 400, 4 * t)));
+                            }
+                          }
+                          return updated;
+                        });
+                      }}
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#002d1f]/20 outline-none text-[#191c1a] transition-all"
                     />
                   </div>
                 </div>
 
-                <div className="text-[10px] text-[#3f4944] italic mt-2">
-                  * Denotes a required field for correct portfolio metrics.
-                </div>
+                {/* Live Maturity Summary Badge */}
+                {Number(String(form.principal || '').replace(/,/g, '')) > 0 && Number(form.rate || 0) > 0 && (
+                  <div className="p-3 bg-[#e8f5ee] border border-[#004532]/20 rounded-xl text-xs flex items-center justify-between text-[#004532]">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <span className="material-symbols-outlined text-[16px]">trending_up</span>
+                      <span>Estimated Return:</span>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-numeric-data font-black text-sm">
+                        {formatIndianCurrency(Number(String(form.maturityAmt || form.principal || '0').replace(/,/g, '')), true, 0)}
+                      </div>
+                      <div className="text-[10px] text-[#004532]/70 font-semibold">
+                        + {formatIndianCurrency(Math.max(0, Number(String(form.maturityAmt || '0').replace(/,/g, '')) - Number(String(form.principal || '0').replace(/,/g, ''))), true, 0)} gain
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-                {/* Actions */}
-                <div className="flex items-center gap-3 pt-6 border-t border-[#bec9c2] mt-4">
-                  {selectedFD && (
-                    <button
-                      type="button"
-                      onClick={() => setDeleteId(selectedFD.id)}
-                      className="px-4 py-2 bg-white border border-[#ba1a1a] text-[#ba1a1a] hover:bg-[#ba1a1a]/5 font-bold rounded-lg transition-all text-xs cursor-pointer mr-auto"
-                    >
-                      Delete FD
-                    </button>
-                  )}
+                <div className="text-[10px] text-[#3f4944] italic">
+                  * Denotes a required field. If maturity amount is left blank, it will automatically compound quarterly.
+                </div>
+              </div>
+
+              {/* Fixed Sticky Footer Actions */}
+              <div 
+                className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex items-center gap-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] sticky bottom-0 z-20 overscroll-none"
+                onWheel={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+              >
+                {selectedFD && (
                   <button
                     type="button"
-                    onClick={() => setDrawerOpen(false)}
-                    className="px-5 py-2 bg-white border border-[#bec9c2] text-[#181c1a] hover:bg-[#f1f4f0] font-bold rounded-lg transition-all text-xs cursor-pointer"
+                    onClick={() => setDeleteId(selectedFD.id)}
+                    className="px-4 py-2 bg-white border border-[#ba1a1a] text-[#ba1a1a] hover:bg-[#ba1a1a]/5 font-bold rounded-lg transition-all text-xs cursor-pointer mr-auto"
                   >
-                    Cancel
+                    Delete FD
                   </button>
-                  <button
-                    type="submit"
-                    className="px-6 py-2 bg-[#004532] text-white hover:bg-[#065f46] font-bold rounded-lg transition-all text-xs cursor-pointer border-none shadow"
-                  >
-                    {selectedFD ? "Save Changes" : "Save Fixed Deposit"}
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="px-5 py-2.5 bg-white border border-[#bec9c2] text-[#181c1a] hover:bg-[#f1f4f0] font-bold rounded-lg transition-all text-xs cursor-pointer ml-auto"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  id="btn-save-fixed-deposit"
+                  className="px-6 py-2.5 bg-[#004532] text-white hover:bg-[#065f46] active:scale-95 font-bold rounded-lg transition-all text-xs cursor-pointer border-none shadow-md flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                  <span>{selectedFD ? "Save Changes" : "Add Fixed Deposit"}</span>
+                </button>
+              </div>
 
-              </form>
-            </div>
-
+            </form>
           </div>
         </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearAll && (

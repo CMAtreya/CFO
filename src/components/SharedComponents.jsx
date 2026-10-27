@@ -11,6 +11,7 @@ import { formatCurrencyLocalized } from '../utils/localeConfig';
 import { parseCAMSTextDirect, categorizeScheme, convertCasDateToISO, generateCandidatePasswords } from '../utils/casparser';
 
 import { sanitizeNumericInput, formatIndianNumber } from '../utils/numberFormat';
+export { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 // ─── Icon ──────────────────────────────────────────────────────────────────────
 export const Icon = ({ name, size = 16 }) => (

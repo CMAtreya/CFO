@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { customAssetsApi } from '../utils/customAssetsApi';
-import { ownerName, SectionNavigationContext, ConfirmDialog, IndianNumberInput } from './SharedComponents';
+import { ownerName, SectionNavigationContext, ConfirmDialog, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { formatCurrencyLocalized, getCurrencySymbol } from '../utils/localeConfig';
 
 const formatIndianCurrency = (value, showSymbol = true, decimals = 0) => {
@@ -23,6 +24,9 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
   const [editingHolding, setEditingHolding] = useState(null);
   const [confirmDeleteHoldingId, setConfirmDeleteHoldingId] = useState(null);
   const [confirmDeleteType, setConfirmDeleteType] = useState(false);
+
+  useModalScrollLock(showAddModal || confirmDeleteType || !!confirmDeleteHoldingId);
+
   const [search, setSearch] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('ALL');
 
@@ -546,140 +550,153 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
         </div>
       </div>
 
-      {/* 6. Dynamic Add / Edit Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-2xl text-[#004532]">
-                  {editingHolding ? 'edit_note' : 'add_circle'}
-                </span>
+      {/* 6. Dynamic Add / Edit Drawer */}
+      {showAddModal && (() => {
+        const modalContent = (
+          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+            <div 
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain"
+              onClick={() => setShowAddModal(false)}
+              onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            />
+            <div 
+              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="p-6 border-b border-[#bec9c2] flex justify-between items-center bg-[#f8faf6] shrink-0">
                 <div>
-                  <h3 className="text-lg font-extrabold text-[#002d1f] m-0">
-                    {editingHolding ? `Edit ${assetClassName} Holding` : `Add New ${assetClassName} Holding`}
-                  </h3>
-                  <p className="text-xs text-[#404944] m-0">
+                  <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
+                    {editingHolding ? `Edit ${assetClassName} Holding` : `Add ${assetClassName} Holding`}
+                  </h2>
+                  <p className="asset-drawer-subtitle text-xs text-[#404944] m-0 mt-1">
                     Enter the details for this {assetClassName} entry.
                   </p>
                 </div>
-              </div>
-              <button 
-                type="button" 
-                onClick={() => setShowAddModal(false)} 
-                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveHolding} className="space-y-4 pt-4 text-xs">
-              
-              {/* Primary Owner Dropdown */}
-              <div>
-                <label className="block font-bold text-[#404944] mb-1">
-                  Primary Owner <span className="text-rose-600">*</span>
-                </label>
-                <select
-                  required
-                  value={formOwner}
-                  onChange={(e) => setFormOwner(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                <button 
+                  type="button" 
+                  onClick={() => setShowAddModal(false)} 
+                  className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
                 >
-                  <option value="all">All Family Members (Shared)</option>
-                  {owners.map(o => (
-                    <option key={o.id} value={o.id}>{o.name} ({o.relationship || 'Member'})</option>
-                  ))}
-                </select>
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
               </div>
 
-              {/* Dynamic Field Inputs from Field Schema */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {fieldSchema.map(f => {
-                  if (f.key === 'owner') return null; // handled explicitly above
-                  const isTextArea = f.key === 'notes' || f.type === 'textarea';
-                  const isCurrency = f.type === 'currency';
-                  const isPercentage = f.type === 'percentage';
-                  const isDate = f.type === 'date';
-                  const isNumber = f.type === 'number';
+              <form onSubmit={handleSaveHolding} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-6 space-y-4 text-xs">
+                  {/* Primary Owner Dropdown */}
+                  <div className="space-y-1">
+                    <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">
+                      Primary Owner <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      required
+                      value={formOwner}
+                      onChange={(e) => setFormOwner(e.target.value)}
+                      className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                    >
+                      <option value="all">All Family Members (Shared)</option>
+                      {owners.map(o => (
+                        <option key={o.id} value={o.id}>{o.name} ({o.relationship || 'Member'})</option>
+                      ))}
+                    </select>
+                  </div>
 
-                  return (
-                    <div key={f.key} className={isTextArea ? 'sm:col-span-2' : ''}>
-                      <label className="block font-bold text-[#404944] mb-1">
-                        {f.label} {f.required && <span className="text-rose-600">*</span>}
-                      </label>
+                  {/* Dynamic Field Inputs from Field Schema */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {fieldSchema.map(f => {
+                      if (f.key === 'owner') return null; // handled explicitly above
+                      const isTextArea = f.key === 'notes' || f.type === 'textarea';
+                      const isCurrency = f.type === 'currency';
+                      const isPercentage = f.type === 'percentage';
+                      const isDate = f.type === 'date';
+                      const isNumber = f.type === 'number';
 
-                      {isTextArea ? (
-                        <textarea
-                          rows="2"
-                          required={f.required}
-                          value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
-                          onChange={(e) => setFormValues(prev => ({ ...prev, [f.key]: e.target.value }))}
-                          placeholder={`Enter ${f.label.toLowerCase()}...`}
-                          className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-medium text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none resize-none"
-                        />
-                      ) : isDate ? (
-                        <input
-                          type="date"
-                          required={f.required}
-                          value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
-                          onChange={(e) => setFormValues(prev => ({ ...prev, [f.key]: e.target.value }))}
-                          className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
-                        />
-                      ) : isCurrency ? (
-                        <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-[#004532]">{currencySymbol}</span>
-                          <IndianNumberInput
-                            required={f.required}
-                            value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
-                            onChange={(val) => setFormValues(prev => ({ ...prev, [f.key]: val }))}
-                            placeholder={`e.g. ${f.label}`}
-                            className="w-full pl-8 pr-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
-                          />
-                        </div>
-                      ) : (
-                        <div className="relative">
-                          <input
-                            type={isNumber || isPercentage ? 'number' : 'text'}
-                            step={isPercentage ? '0.01' : undefined}
-                            min={isNumber || isPercentage ? '0' : undefined}
-                            required={f.required}
-                            value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
-                            onChange={(e) => setFormValues(prev => ({ ...prev, [f.key]: e.target.value }))}
-                            placeholder={`e.g. ${f.label}`}
-                            className="w-full px-3 py-2 bg-[#f8faf6] border border-[#bec9c2] rounded-xl font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
-                          />
-                          {isPercentage && (
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-[#1b6b51]">%</span>
+                      return (
+                        <div key={f.key} className={isTextArea ? 'sm:col-span-2' : ''}>
+                          <label className="asset-drawer-label text-xs font-bold text-[#404944] uppercase tracking-wider block">
+                            {f.label} {f.required && <span className="text-rose-600">*</span>}
+                          </label>
+
+                          {isTextArea ? (
+                            <textarea
+                              rows="2"
+                              required={f.required}
+                              value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
+                              onChange={(e) => setFormValues(prev => ({ ...prev, [f.key]: e.target.value }))}
+                              placeholder={`Enter ${f.label.toLowerCase()}...`}
+                              className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none resize-none"
+                            />
+                          ) : isDate ? (
+                            <input
+                              type="date"
+                              required={f.required}
+                              value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
+                              onChange={(e) => setFormValues(prev => ({ ...prev, [f.key]: e.target.value }))}
+                              className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                            />
+                          ) : isCurrency ? (
+                            <div className="relative">
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-[#004532] text-xs">{currencySymbol}</span>
+                              <IndianNumberInput
+                                required={f.required}
+                                value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
+                                onChange={(val) => setFormValues(prev => ({ ...prev, [f.key]: val }))}
+                                placeholder={`e.g. ${f.label}`}
+                                className="w-full pl-8 pr-3 p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                              />
+                            </div>
+                          ) : (
+                            <div className="relative">
+                              <input
+                                type={isNumber || isPercentage ? 'number' : 'text'}
+                                step={isPercentage ? '0.01' : undefined}
+                                min={isNumber || isPercentage ? '0' : undefined}
+                                required={f.required}
+                                value={formValues[f.key] !== undefined ? formValues[f.key] : ''}
+                                onChange={(e) => setFormValues(prev => ({ ...prev, [f.key]: e.target.value }))}
+                                placeholder={`e.g. ${f.label}`}
+                                className="w-full p-2.5 bg-[#f8faf6] border border-[#bec9c2] rounded-lg text-xs font-semibold text-[#191c1a] focus:bg-white focus:border-[#002d1f] outline-none"
+                              />
+                              {isPercentage && (
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-[#1b6b51] text-xs">%</span>
+                              )}
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                </div>
 
-              {/* Form Actions */}
-              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[#e1e3e0]">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 border border-[#bec9c2] bg-white text-[#404944] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all"
+                {/* Form Actions - Docked in Footer */}
+                <div 
+                  className="p-4 border-t border-[#bec9c2] bg-white shrink-0 flex gap-3 overscroll-none"
+                  onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                  onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer border-none active:scale-95 flex items-center gap-1.5"
-                >
-                  <span className="material-symbols-outlined text-[17px]">check_circle</span>
-                  <span>{editingHolding ? 'Update Holding' : 'Save Holding'}</span>
-                </button>
-              </div>
-            </form>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="flex-1 py-3 px-4 border border-[#bec9c2] bg-white rounded-lg font-bold text-xs text-[#404944] hover:bg-[#f1f4f0] active:scale-95 transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-3 px-4 bg-[#002d1f] text-white rounded-lg font-bold text-xs hover:bg-[#002116] active:scale-95 transition-all border-none cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-base">check_circle</span>
+                    <span>{editingHolding ? 'Update Holding' : 'Save Holding'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' && document.body ? createPortal(modalContent, document.body) : modalContent;
+      })()}
 
       {/* Delete Holding Confirmation Dialog */}
       {confirmDeleteHoldingId && (
