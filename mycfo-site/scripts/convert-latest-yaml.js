@@ -69,8 +69,8 @@ function parseLatestYaml() {
     sha512Base64,
     sha512Hex: sha512Hex || 'f5bf9be4f27625de4a27584ecfe12b0739f600f6087d3a044d03e54734620f4c0dd5d24b693245453046777080a47395',
     sizeBytes,
-    installerUrl: `https://github.com/CMAtreya/CFO/releases/latest/download/${filename}`,
-    portableUrl: `https://github.com/CMAtreya/CFO/releases/latest/download/MyCFO-Portable.exe`,
+    installerUrl: `https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/${filename}`,
+    portableUrl: `https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-Portable.exe`,
     publishedAt,
     notes: [
       'Local-first private database per user account',
