@@ -286,7 +286,7 @@ export const SectionOverlay: React.FC = () => {
                     fontWeight: 700,
                   }}
                 >
-                  V10.0 ACTIVE
+                  V10.1 ACTIVE
                 </span>
               </div>
 
@@ -1037,7 +1037,7 @@ export const SectionOverlay: React.FC = () => {
           >
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--color-brand-obsidian)' }}>
-                MyCFO V10.0
+                MyCFO V10.1
               </div>
               <div className="text-mono-xs" style={{ color: 'var(--color-ink-muted)', marginTop: '0.2rem' }}>
                 Private Sovereign Family-Office Financial Intelligence OS. Zero Cloud Telemetry.
