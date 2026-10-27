@@ -64,11 +64,11 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "include": "build/installer.nsh",
-      "artifactName": "MyCFO V10.1 Setup.${ext}",
+      "artifactName": "MyCFO Setup.${ext}",
       "runAfterFinish": true
     },
     "portable": {
-      "artifactName": "MyCFO V10.1 Portable.${ext}",
+      "artifactName": "MyCFO.${ext}",
       "requestExecutionLevel": "user"
     },
     "win": {
@@ -87,7 +87,7 @@
           ]
         }
       ],
-      "artifactName": "MyCFO V10.1.${ext}"
+      "artifactName": "MyCFO.${ext}"
     },
     "mac": {
       "target": "dmg"
