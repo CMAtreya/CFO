@@ -40,5 +40,25 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Register PWA Service Worker
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').then((reg) => {
+            console.log('[MyCFO] PWA Service Worker registered:', reg.scope);
+          }).catch((err) => {
+            console.warn('[MyCFO] SW registration failed:', err);
+          });
+        });
+      }
+
+      // Capture native PWA installation event for 1-click install on Android & Desktop
+      window.deferredPwaPrompt = null;
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        window.deferredPwaPrompt = e;
+        window.dispatchEvent(new CustomEvent('mycfo:pwa-prompt-ready'));
+      });
+    </script>
   </body>
 </html>

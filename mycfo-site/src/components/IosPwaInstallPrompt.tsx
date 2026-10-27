@@ -45,7 +45,21 @@ export const IosPwaInstallPrompt: React.FC = () => {
 
   // Listen for manual open trigger (e.g. from platform buttons)
   useEffect(() => {
-    const handleOpen = () => {
+    const handleOpen = async () => {
+      // Check if browser fired native beforeinstallprompt (Android Chrome / Edge / Desktop Chrome)
+      const deferredPrompt = (window as unknown as { deferredPwaPrompt?: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } }).deferredPwaPrompt;
+      if (deferredPrompt && typeof deferredPrompt.prompt === 'function') {
+        try {
+          await deferredPrompt.prompt();
+          const choice = await deferredPrompt.userChoice;
+          if (choice?.outcome === 'accepted') {
+            (window as unknown as { deferredPwaPrompt?: unknown }).deferredPwaPrompt = null;
+            return;
+          }
+        } catch {
+          // If prompt fails or rejected, fallback to instructions modal
+        }
+      }
       setIsOpen(true);
     };
 
@@ -64,11 +78,14 @@ export const IosPwaInstallPrompt: React.FC = () => {
 
   if (!isOpen) return null;
 
+  const isIos = isIosMobileDevice();
+  const isAndroid = typeof window !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Install MyCFO on iOS"
+      aria-label="Install MyCFO PWA"
       style={{
         position: 'fixed',
         inset: 0,
@@ -167,7 +184,7 @@ export const IosPwaInstallPrompt: React.FC = () => {
                   fontWeight: 700,
                 }}
               >
-                SAFARI PWA
+                {isIos ? 'SAFARI PWA' : 'INSTANT PWA'}
               </span>
             </div>
             <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '0.15rem' }}>
@@ -186,14 +203,20 @@ export const IosPwaInstallPrompt: React.FC = () => {
             letterSpacing: '-0.01em',
           }}
         >
-          Install MyCFO on your iPhone / iPad
+          {isIos
+            ? 'Install MyCFO on your iPhone / iPad'
+            : isAndroid
+            ? 'Install MyCFO App on Android'
+            : 'Install MyCFO Progressive Web App'}
         </h3>
 
         <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.45, margin: '0 0 1rem' }}>
-          Apple iOS enables you to run MyCFO as a full-screen, native-feeling mobile app with local encrypted database storage, offline capability, and zero App Store telemetry:
+          {isIos
+            ? 'Apple iOS enables you to run MyCFO as a full-screen, native-feeling mobile app with local encrypted database storage, offline capability, and zero App Store telemetry:'
+            : 'Run MyCFO as a full-screen, offline-capable application directly on your device with local storage and zero cloud telemetry:'}
         </p>
 
-        {/* Step-by-Step Safari Instructions */}
+        {/* Step-by-Step Instructions */}
         <div
           style={{
             background: 'rgba(0, 69, 50, 0.04)',
@@ -206,53 +229,157 @@ export const IosPwaInstallPrompt: React.FC = () => {
             marginBottom: '1.15rem',
           }}
         >
-          {/* Step 1 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                background: '#FFFFFF',
-                border: '1px solid rgba(0, 69, 50, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.1rem',
-                flexShrink: 0,
-                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
-              }}
-            >
-              📤
-            </div>
-            <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
-              <strong>1. Tap the Share button</strong> in Safari's bottom toolbar (the square icon with an arrow pointing up).
-            </div>
-          </div>
+          {isIos ? (
+            <>
+              {/* iOS Step 1 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(0, 69, 50, 0.15)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.1rem',
+                    flexShrink: 0,
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  📤
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
+                  <strong>1. Tap the Share button</strong> in Safari&apos;s bottom toolbar (square with arrow pointing up).
+                </div>
+              </div>
 
-          {/* Step 2 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                background: '#FFFFFF',
-                border: '1px solid rgba(0, 69, 50, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.05rem',
-                flexShrink: 0,
-                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
-              }}
-            >
-              ➕
-            </div>
-            <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
-              <strong>2. Tap &quot;Add to Home Screen&quot;</strong> and tap <strong>Add</strong> in the top-right corner.
-            </div>
-          </div>
+              {/* iOS Step 2 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(0, 69, 50, 0.15)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.05rem',
+                    flexShrink: 0,
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  ➕
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
+                  <strong>2. Tap &quot;Add to Home Screen&quot;</strong> and tap <strong>Add</strong> in the top-right corner.
+                </div>
+              </div>
+            </>
+          ) : isAndroid ? (
+            <>
+              {/* Android Step 1 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(0, 69, 50, 0.15)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.1rem',
+                    flexShrink: 0,
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  ⋮
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
+                  <strong>1. Tap the Chrome Menu</strong> (three dots in the top-right corner).
+                </div>
+              </div>
+
+              {/* Android Step 2 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(0, 69, 50, 0.15)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.05rem',
+                    flexShrink: 0,
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  📲
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
+                  <strong>2. Tap &quot;Install app&quot;</strong> or &quot;Add to Home screen&quot;.
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Desktop Step 1 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(0, 69, 50, 0.15)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.1rem',
+                    flexShrink: 0,
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  ⊕
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
+                  <strong>1. Click the Install icon</strong> (⊕ or desktop monitor) in your browser address bar.
+                </div>
+              </div>
+
+              {/* Desktop Step 2 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(0, 69, 50, 0.15)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.05rem',
+                    flexShrink: 0,
+                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                  }}
+                >
+                  💻
+                </div>
+                <div style={{ fontSize: '0.82rem', color: '#1E293B', lineHeight: 1.35 }}>
+                  <strong>2. Click &quot;Install&quot;</strong> to run MyCFO as a standalone desktop window.
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Feature Badges */}

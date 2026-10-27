@@ -858,23 +858,25 @@ export const SectionOverlay: React.FC = () => {
                     boxSizing: 'border-box',
                   }}
                 >
-                  <span>Download APK</span>
+                  <span>Download APK (10.0 MB)</span>
                   <span>↓</span>
                 </a>
-                <a
-                  href={PLATFORM_DOWNLOADS.android.secondaryUrl}
-                  download="MyCFO-Android-Project.zip"
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('mycfo:open-ios-pwa-prompt'))}
                   style={{
+                    background: 'none',
+                    border: 'none',
                     textAlign: 'center',
                     fontSize: '0.75rem',
                     color: 'var(--color-brand-deep)',
-                    textDecoration: 'none',
+                    cursor: 'pointer',
                     fontWeight: 600,
                     padding: '0.25rem 0',
                   }}
                 >
-                  Download Android Studio Project (.zip) ↓
-                </a>
+                  Or Install Android PWA App 📲
+                </button>
               </div>
             </div>
 

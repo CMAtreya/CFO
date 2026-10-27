@@ -19,11 +19,13 @@
     },
     "android": {
       "filename": "MyCFO-v10.apk",
-      "url": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-v10.apk",
-      "sizeBytes": 3145728,
-      "sha512Hex": "0e4d964fbe42fcb5b6539ce7c1ae6fc0dc238005f74b2fa08428d733d4e365cd",
-      "minOS": "Android 10.0+ (ARM64 & x86_64)",
-      "playStoreUrl": "https://play.google.com/store/apps/details?id=com.mycfo.app"
+      "url": "/downloads/MyCFO-v10.apk",
+      "mirrorUrl": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-v10.apk",
+      "sizeBytes": 10487661,
+      "sizeFormatted": "10.0 MB",
+      "sha256": "c9bc88fdd6eda4f901762d263369c00bf16d43e626e80267bdf3e8a1354f216b",
+      "sha512Hex": "f9ef4ad33413b25b2145c47c711d7c9ec8d96107f3e98f4695660a7a9b53f3143e90811a8b4a32b1b49df85a5d51433b1a271380024f9af8c1f7d1298c0fb536",
+      "minOS": "Android 10.0+ (ARM64 & x86_64)"
     },
     "ios": {
       "filename": "MyCFO on App Store",
@@ -38,5 +40,15 @@
     "Multi-generational family office balance sheets (Individual vs Consolidated)",
     "Cross-platform synchronization: Windows, macOS, Android, and iOS",
     "Indian Capital Gains Tax computation with statutory PDF reports"
-  ]
+  ],
+  "android": {
+    "version": "10.1.0",
+    "filename": "MyCFO-v10.apk",
+    "url": "/downloads/MyCFO-v10.apk",
+    "sizeBytes": 10487661,
+    "sizeFormatted": "10.0 MB",
+    "sha256": "c9bc88fdd6eda4f901762d263369c00bf16d43e626e80267bdf3e8a1354f216b",
+    "sha512": "f9ef4ad33413b25b2145c47c711d7c9ec8d96107f3e98f4695660a7a9b53f3143e90811a8b4a32b1b49df85a5d51433b1a271380024f9af8c1f7d1298c0fb536",
+    "publishedAt": "2026-10-27T12:50:00Z"
+  }
 }
