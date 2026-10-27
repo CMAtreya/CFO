@@ -551,21 +551,28 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
       </div>
 
       {/* 6. Dynamic Add / Edit Drawer */}
-      {showAddModal && (() => {
+      {(() => {
         const modalContent = (
-          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+          <div 
+            className={`fixed inset-0 z-[9999] overscroll-contain ${showAddModal ? "visible pointer-events-auto" : "invisible pointer-events-none"}`}
+          >
             <div 
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain"
+              className={`fixed inset-0 transition-opacity duration-300 ${showAddModal ? "opacity-100" : "opacity-0"}`}
+              style={{
+                backgroundColor: 'rgba(0, 31, 21, 0.72)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)'
+              }}
               onClick={() => setShowAddModal(false)}
               onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
             />
             <div 
-              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
-              onWheel={(e) => e.stopPropagation()}
+              className={`asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-white shadow-2xl border-l border-[#bec9c2] transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${showAddModal ? "translate-x-0" : "translate-x-full"}`}
+              onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="p-6 border-b border-[#bec9c2] flex justify-between items-center bg-[#f8faf6] shrink-0">
+              <div className="p-6 border-b border-[#bec9c2]/30 flex justify-between items-center bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
                 <div>
                   <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">
                     {editingHolding ? `Edit ${assetClassName} Holding` : `Add ${assetClassName} Holding`}
@@ -577,9 +584,9 @@ export default function CustomAssetPage({ assetType, onNavigateToSection, owners
                 <button 
                   type="button" 
                   onClick={() => setShowAddModal(false)} 
-                  className="p-2 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+                  className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
                 >
-                  <span className="material-symbols-outlined text-lg">close</span>
+                  ✕
                 </button>
               </div>
 

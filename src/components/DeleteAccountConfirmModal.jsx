@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DB } from '../utils/db';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 export default function DeleteAccountConfirmModal({
   isOpen,
@@ -50,11 +52,35 @@ export default function DeleteAccountConfirmModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+  useModalScrollLock(isOpen);
+
+  if (!isOpen) return null;
+
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) onClose();
+      }}
+    >
+
       <div 
-        className="bg-white rounded-3xl shadow-2xl border border-rose-200 max-w-lg w-full p-6 sm:p-8 animate-in fade-in zoom-in-95 relative overflow-hidden"
+        className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-rose-200 max-w-lg w-full p-6 sm:p-8 relative overflow-hidden z-10 my-auto animate-fadeIn max-h-[92vh] overflow-y-auto custom-scrollbar"
         style={{ fontFamily: 'Inter, sans-serif' }}
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Top Decorative Alert Stripe */}
         <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 via-red-600 to-rose-700" />
@@ -62,7 +88,7 @@ export default function DeleteAccountConfirmModal({
         {/* Header */}
         <div className="flex items-start justify-between mb-4 pb-3 border-b border-rose-100">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+            <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
               <span className="material-symbols-outlined text-2xl">person_remove</span>
             </div>
             <div>
@@ -78,7 +104,8 @@ export default function DeleteAccountConfirmModal({
             type="button"
             disabled={loading}
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-700 text-lg font-bold bg-transparent border-none cursor-pointer p-1 rounded-lg transition-colors"
+            className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-800 text-sm font-bold border-none cursor-pointer flex items-center justify-center transition-colors shrink-0"
+            aria-label="Close"
           >
             ✕
           </button>
@@ -177,4 +204,8 @@ export default function DeleteAccountConfirmModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

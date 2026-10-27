@@ -61,9 +61,9 @@ export default function IosPwaInstallPrompt() {
         position: 'fixed',
         inset: 0,
         zIndex: 99999,
-        background: 'rgba(5, 20, 15, 0.65)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+        background: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
         display: 'flex',
         alignItems: 'flex-end',
         justifyContent: 'center',
@@ -143,7 +143,7 @@ export default function IosPwaInstallPrompt() {
           />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#004532' }}>MyCFO V10.1</span>
+              <span style={{ fontWeight: 800, fontSize: '1.1rem', color: '#004532' }}>MyCFO V10.2</span>
               <span
                 style={{
                   fontSize: '0.62rem',

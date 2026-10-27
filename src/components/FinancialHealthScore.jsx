@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { DB } from '../utils/db';
 import { fmtCurr } from '../utils/formatters';
 import { theme } from '../utils/constants';
@@ -1053,211 +1054,253 @@ export default function FinancialHealthScore({
       )}
 
       {/* ─── 3. MATHEMATICAL AUDIT & BENCHMARK MODAL ─── */}
-      {selectedPillar && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn"
-          onClick={() => setSelectedPillar(null)}
-        >
+      {selectedPillar && (typeof document !== 'undefined' && document.body ? createPortal(
+        <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedPillar(null);
+          }}
+    >
+
           <div
-            className={`bg-white rounded-2xl ${selectedPillar.id === 'retirement' ? 'max-w-4xl' : 'max-w-2xl'} w-full p-6 sm:p-8 shadow-2xl border border-[#bec9c2] flex flex-col gap-6 max-h-[90vh] overflow-y-auto`}
+            className={`relative bg-white rounded-2xl sm:rounded-3xl ${selectedPillar.id === 'retirement' ? 'max-w-4xl' : 'max-w-2xl'} w-full shadow-2xl border border-[#bec9c2]/40 flex flex-col max-h-[92vh] overflow-hidden z-10 my-auto animate-fadeIn`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex justify-between items-start border-b border-[#e1e3e0] pb-4">
+            <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex justify-between items-center shrink-0">
               <div className="flex items-center gap-3">
-                <span className="text-3xl p-2 rounded-xl bg-[#f1f4f0]">{selectedPillar.icon}</span>
+                <span className="text-3xl p-2 rounded-2xl bg-[#004532]/10 border border-[#004532]/20">{selectedPillar.icon}</span>
                 <div>
-                  <h3 className="text-xl font-black text-[#004532]">{selectedPillar.name} Audit</h3>
+                  <h3 className="text-xl sm:text-2xl font-black text-[#002d1f] tracking-tight m-0">{selectedPillar.name} Audit</h3>
                   <p className="text-xs text-[#5F6B7A] mt-0.5">Mathematical methodology & database input transparency</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedPillar(null)}
-                className="w-8 h-8 rounded-full bg-[#f1f4f0] text-[#181c1a] font-bold text-sm hover:bg-[#e1e3e0] flex items-center justify-center cursor-pointer transition-colors"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+                aria-label="Close"
               >
-                ✕
+                <span className="material-symbols-outlined text-xl">close</span>
               </button>
             </div>
 
-            {/* Score & Formula Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center bg-[#f8faf6] p-4 rounded-xl border border-[#bec9c2]/40">
-              <div className="flex flex-col items-center justify-center text-center p-2 border-r border-[#bec9c2]/40 last:border-none">
-                <span className="text-3xl font-black text-[#004532]">
-                  {selectedPillar.score} <span className="text-sm font-normal text-[#5F6B7A]">/ {selectedPillar.max}</span>
-                </span>
-                <span className="text-[10px] uppercase font-bold text-[#5F6B7A] mt-1">Pillar Points</span>
+            <div className="p-6 sm:p-8 overflow-y-auto flex-1 custom-scrollbar overscroll-contain flex flex-col gap-6">
+              {/* Score & Formula Box */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center bg-[#f8faf6] p-4 rounded-2xl border border-[#bec9c2]/40">
+                <div className="flex flex-col items-center justify-center text-center p-2 border-r border-[#bec9c2]/40 last:border-none">
+                  <span className="text-3xl font-black text-[#004532]">
+                    {selectedPillar.score} <span className="text-sm font-normal text-[#5F6B7A]">/ {selectedPillar.max}</span>
+                  </span>
+                  <span className="text-[10px] uppercase font-bold text-[#5F6B7A] mt-1">Pillar Points</span>
+                </div>
+                <div className="sm:col-span-2 flex flex-col gap-1">
+                  <span className="text-[10px] uppercase font-bold text-[#5F6B7A] tracking-wider">Formula Rule</span>
+                  <p className="text-xs font-mono font-bold text-[#181c1a] bg-white p-2 rounded-xl border border-[#bec9c2]/30">
+                    {selectedPillar.formulaText}
+                  </p>
+                </div>
               </div>
-              <div className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-[10px] uppercase font-bold text-[#5F6B7A] tracking-wider">Formula Rule</span>
-                <p className="text-xs font-mono font-bold text-[#181c1a] bg-white p-2 rounded border border-[#bec9c2]/30">
-                  {selectedPillar.formulaText}
+
+              {/* If Pillar is Retirement, render Interactive Retirement & FIRE Graph */}
+              {selectedPillar.id === 'retirement' && (
+                <div className="flex flex-col gap-3">
+                  <div className="flex justify-between items-center">
+                    <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider">
+                      Actuarial Retirement & FIRE Freedom Trajectory
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPillar(null);
+                        setActiveTab('retirement');
+                      }}
+                      className="text-xs font-bold text-[#004532] hover:underline cursor-pointer"
+                    >
+                      Open Full Cockpit View →
+                    </button>
+                  </div>
+                  <div className="border border-[#bec9c2]/40 rounded-2xl p-4 bg-[#f8faf6]">
+                    <RetirementFreedomGraph
+                      rawDataset={rawDataset}
+                      aggregates={aggregates}
+                      variant="modal"
+                      onNavigateToTab={(tab) => {
+                        setSelectedPillar(null);
+                        setActiveTab(tab);
+                      }}
+                      onNavigateToSection={onNavigateToSection}
+                      showToast={showToast}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Inputs from DB Table */}
+              <div>
+                <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider mb-2">Live Database Metrics</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  {selectedPillar.metrics.map((m, idx) => (
+                    <div key={idx} className="bg-[#f8faf6] p-3 rounded-xl border border-[#bec9c2]/40 flex justify-between items-center text-xs">
+                      <span className="text-[#5F6B7A]">{m.label}</span>
+                      <span className="font-black text-[#181c1a]">
+                        {typeof m.value === 'number' ? fmtCurr(m.value, true) : m.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Advisory Strategy & Recommendation */}
+              <div className="bg-[#004532]/5 p-4 rounded-2xl border border-[#004532]/20 flex flex-col gap-1.5">
+                <span className="text-[10px] uppercase font-black text-[#004532] tracking-wider">Advisor Action Plan</span>
+                <p className="text-xs text-[#181c1a] leading-relaxed m-0">
+                  {selectedPillar.recommendation}
                 </p>
               </div>
             </div>
 
-            {/* If Pillar is Retirement, render Interactive Retirement & FIRE Graph */}
-            {selectedPillar.id === 'retirement' && (
-              <div className="flex flex-col gap-3">
-                <div className="flex justify-between items-center">
-                  <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider">
-                    Actuarial Retirement & FIRE Freedom Trajectory
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPillar(null);
-                      setActiveTab('retirement');
-                    }}
-                    className="text-xs font-bold text-[#004532] hover:underline cursor-pointer"
-                  >
-                    Open Full Cockpit View →
-                  </button>
-                </div>
-                <div className="border border-[#bec9c2]/40 rounded-2xl p-4 bg-[#f8faf6]">
-                  <RetirementFreedomGraph
-                    rawDataset={rawDataset}
-                    aggregates={aggregates}
-                    variant="modal"
-                    onNavigateToTab={(tab) => {
-                      setSelectedPillar(null);
-                      setActiveTab(tab);
-                    }}
-                    onNavigateToSection={onNavigateToSection}
-                    showToast={showToast}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Inputs from DB Table */}
-            <div>
-              <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider mb-2">Live Database Metrics</h4>
-              <div className="grid grid-cols-2 gap-3">
-                {selectedPillar.metrics.map((m, idx) => (
-                  <div key={idx} className="bg-white p-3 rounded-xl border border-[#bec9c2]/40 flex justify-between items-center text-xs">
-                    <span className="text-[#5F6B7A]">{m.label}</span>
-                    <span className="font-black text-[#181c1a]">
-                      {typeof m.value === 'number' ? fmtCurr(m.value, true) : m.value}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Advisory Strategy & Recommendation */}
-            <div className="bg-[#004532]/5 p-4 rounded-xl border border-[#004532]/20 flex flex-col gap-1.5">
-              <span className="text-[10px] uppercase font-black text-[#004532] tracking-wider">Advisor Action Plan</span>
-              <p className="text-xs text-[#181c1a] leading-relaxed">
-                {selectedPillar.recommendation}
-              </p>
-            </div>
-
-            {/* Close CTA */}
-            <div className="flex justify-end pt-2">
+            {/* Footer */}
+            <div className="p-4 sm:px-6 bg-[#f8faf6] border-t border-[#bec9c2]/30 flex justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedPillar(null)}
-                className="px-5 py-2 rounded-xl bg-[#004532] text-white font-bold text-xs hover:bg-[#003426] transition-colors cursor-pointer"
+                className="px-6 py-2.5 rounded-xl bg-[#004532] hover:bg-[#002d1f] text-white font-bold text-xs transition-colors cursor-pointer border-none shadow-sm"
               >
                 Dismiss Audit
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* ─── 4. EXECUTIVE PRINT / PDF BRIEFING MODAL ─── */}
-      {showPrintModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn"
-          onClick={() => setShowPrintModal(false)}
-        >
+      {showPrintModal && (typeof document !== 'undefined' && document.body ? createPortal(
+        <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+            if (e.target === e.currentTarget) setShowPrintModal(false);
+          }}
+    >
+
           <div
-            className="bg-white rounded-2xl max-w-3xl w-full p-8 shadow-2xl border border-[#bec9c2] flex flex-col gap-6 max-h-[90vh] overflow-y-auto"
+            className="relative bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full shadow-2xl border border-[#bec9c2]/40 flex flex-col max-h-[92vh] overflow-hidden z-10 my-auto animate-fadeIn"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-start border-b border-[#e1e3e0] pb-4">
+            <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex justify-between items-center shrink-0">
               <div>
                 <div className="text-[10px] font-black uppercase text-[#004532] tracking-widest">MyCFO Private Office</div>
-                <h2 className="text-2xl font-black text-[#181c1a]">Executive Financial Health Briefing</h2>
-                <p className="text-xs text-[#5F6B7A]">Generated on {new Date().toLocaleDateString(getRegionLocale(), { dateStyle: 'full' })}</p>
+                <h2 className="text-xl sm:text-2xl font-black text-[#002d1f] m-0 tracking-tight">Executive Financial Health Briefing</h2>
+                <p className="text-xs text-[#5F6B7A] mt-0.5">Generated on {new Date().toLocaleDateString(getRegionLocale(), { dateStyle: 'full' })}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPrintModal(false)}
-                className="text-xs font-bold text-[#5F6B7A] hover:text-[#181c1a]"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+                aria-label="Close"
               >
-                ✕ Close
+                <span className="material-symbols-outlined text-xl">close</span>
               </button>
             </div>
 
-            {/* Printable Snapshot Summary */}
-            <div className="grid grid-cols-3 gap-4 bg-[#f8faf6] p-4 rounded-xl border border-[#bec9c2]/40 text-center">
-              <div>
-                <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">FinScore Index</div>
-                <div className="text-3xl font-black text-[#004532] mt-1">{finScoreResult.totalScore}/100</div>
-                <div className="text-[10px] font-bold text-[#10b981]">{tier.label}</div>
+            <div className="p-6 sm:p-8 overflow-y-auto flex-1 custom-scrollbar overscroll-contain flex flex-col gap-6">
+              {/* Printable Snapshot Summary */}
+              <div className="grid grid-cols-3 gap-4 bg-[#f8faf6] p-4 rounded-2xl border border-[#bec9c2]/40 text-center">
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">FinScore Index</div>
+                  <div className="text-3xl font-black text-[#004532] mt-1">{finScoreResult.totalScore}/100</div>
+                  <div className="text-[10px] font-bold text-[#10b981]">{tier.label}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">Total Net Worth</div>
+                  <div className="text-2xl font-black text-[#181c1a] mt-1">{fmtCurr(aggregates.netWorth, true)}</div>
+                  <div className="text-[10px] text-[#5F6B7A]">Liquid: {fmtCurr(aggregates.liquidAssets, true)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">Freedom Multiple</div>
+                  <div className="text-2xl font-black text-[#004532] mt-1">{aggregates.freedomMultiple.toFixed(1)}x</div>
+                  <div className="text-[10px] text-[#5F6B7A]">4% SWR Safe</div>
+                </div>
               </div>
-              <div>
-                <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">Total Net Worth</div>
-                <div className="text-2xl font-black text-[#181c1a] mt-1">{fmtCurr(aggregates.netWorth, true)}</div>
-                <div className="text-[10px] text-[#5F6B7A]">Liquid: {fmtCurr(aggregates.liquidAssets, true)}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase font-bold text-[#5F6B7A]">Freedom Multiple</div>
-                <div className="text-2xl font-black text-[#004532] mt-1">{aggregates.freedomMultiple.toFixed(1)}x</div>
-                <div className="text-[10px] text-[#5F6B7A]">4% SWR Safe</div>
-              </div>
-            </div>
 
-            {/* Pillar Breakdown Table */}
-            <div>
-              <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider mb-2">5-Pillar Score Breakdown</h4>
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[#bec9c2] text-[#5F6B7A]">
-                    <th className="py-2">Pillar</th>
-                    <th className="py-2">Score</th>
-                    <th className="py-2">Primary Metric</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {finScoreResult.pillars.map((p) => (
-                    <tr key={p.id} className="border-b border-[#e1e3e0]">
-                      <td className="py-2 font-bold text-[#181c1a] flex items-center gap-1.5">
-                        <span>{p.icon}</span> {p.name}
-                      </td>
-                      <td className="py-2 font-black text-[#004532]">{p.score} / 20</td>
-                      <td className="py-2 text-[#3f4944]">{p.primaryKpi}</td>
-                      <td className="py-2 font-bold text-[#10b981]">{p.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {/* Pillar Breakdown Table */}
+              <div>
+                <h4 className="text-xs font-black text-[#004532] uppercase tracking-wider mb-2">5-Pillar Score Breakdown</h4>
+                <div className="overflow-x-auto border border-[#bec9c2]/30 rounded-2xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#bec9c2]/30 bg-[#f8faf6] text-[#5F6B7A]">
+                        <th className="py-2.5 px-3">Pillar</th>
+                        <th className="py-2.5 px-3">Score</th>
+                        <th className="py-2.5 px-3">Primary Metric</th>
+                        <th className="py-2.5 px-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {finScoreResult.pillars.map((p) => (
+                        <tr key={p.id} className="border-b border-[#e1e3e0] last:border-none">
+                          <td className="py-2.5 px-3 font-bold text-[#181c1a] flex items-center gap-1.5">
+                            <span>{p.icon}</span> {p.name}
+                          </td>
+                          <td className="py-2.5 px-3 font-black text-[#004532]">{p.score} / 20</td>
+                          <td className="py-2.5 px-3 text-[#3f4944]">{p.primaryKpi}</td>
+                          <td className="py-2.5 px-3 font-bold text-[#10b981]">{p.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
 
             {/* Action Buttons */}
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#e1e3e0]">
+            <div className="p-4 sm:px-6 bg-[#f8faf6] border-t border-[#bec9c2]/30 flex justify-end gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-5 py-2 rounded-xl bg-[#004532] text-white font-bold text-xs hover:bg-[#003426] transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-[#004532] hover:bg-[#002d1f] text-white font-bold text-xs transition-colors cursor-pointer border-none shadow-sm flex items-center gap-2"
               >
-                🖨️ Print / Save to PDF
+                <span>🖨️</span> Print / Save to PDF
               </button>
               <button
                 type="button"
                 onClick={() => setShowPrintModal(false)}
-                className="px-4 py-2 rounded-xl bg-[#f1f4f0] text-[#181c1a] font-bold text-xs hover:bg-[#e1e3e0] transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-[#181c1a] font-bold text-xs transition-colors cursor-pointer border-none"
               >
                 Close
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
     </div>
   );

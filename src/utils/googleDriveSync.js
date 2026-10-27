@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import { DB } from './db.js';
-import { exportFullDatabasePackage, restoreFullDatabasePackage } from './backupEngine.js';
+import { exportFullDatabasePackage, restoreFullDatabasePackage, BACKUP_TABLES } from './backupEngine.js';
 
 const STORAGE_KEY_CLIENT_ID = 'mycfo_google_client_id';
 const STORAGE_KEY_CLIENT_SECRET = 'mycfo_google_client_secret';
@@ -179,9 +179,9 @@ export function getGoogleUserProfile(customUser = null) {
       const raw = localStorage.getItem(key);
       if (raw) return JSON.parse(raw);
 
-      // Backwards compatibility fallback if single user is active
+      // Backwards compatibility fallback only if no specific user account is targeted
       const u = getActiveUser(customUser);
-      if (!u) {
+      if (!u && !customUser) {
         const legacy = localStorage.getItem(STORAGE_KEY_USER_PROFILE);
         if (legacy) return JSON.parse(legacy);
       }
@@ -260,8 +260,13 @@ export function loadGoogleIdentityScript() {
 
     const existingScript = document.getElementById('google-gis-script');
     if (existingScript) {
-      existingScript.addEventListener('load', () => resolve(window.google));
-      existingScript.addEventListener('error', (e) => reject(e));
+      if (window.google?.accounts?.oauth2) return resolve(window.google);
+      const timer = setTimeout(() => {
+        if (window.google?.accounts?.oauth2) resolve(window.google);
+        else reject(new Error('Google Identity Services took too long to load. Please check your internet connection.'));
+      }, 10000);
+      existingScript.addEventListener('load', () => { clearTimeout(timer); resolve(window.google); });
+      existingScript.addEventListener('error', (e) => { clearTimeout(timer); reject(e); });
       return;
     }
 
@@ -270,8 +275,12 @@ export function loadGoogleIdentityScript() {
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve(window.google);
-    script.onerror = () => reject(new Error('Failed to load Google Identity Services library. Please check your internet connection.'));
+    const timer = setTimeout(() => {
+      if (window.google?.accounts?.oauth2) resolve(window.google);
+      else reject(new Error('Failed to load Google Identity Services library. Please check your internet connection.'));
+    }, 10000);
+    script.onload = () => { clearTimeout(timer); resolve(window.google); };
+    script.onerror = () => { clearTimeout(timer); reject(new Error('Failed to load Google Identity Services library. Please check your internet connection.')); };
     document.head.appendChild(script);
   });
 }
@@ -325,6 +334,9 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
           if (typeof sessionStorage !== 'undefined') {
             sessionStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
           }
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
+          }
         } catch {}
         if (result.userProfile) {
           setGoogleUserProfile(result.userProfile, customUser);
@@ -344,7 +356,7 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
     }
   }
 
-  // 2. Web Browser / GIS flow
+  // 2. Web Browser / PWA / Android APK / GIS flow
   await loadGoogleIdentityScript();
 
   return new Promise((resolve, reject) => {
@@ -367,6 +379,9 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
             if (typeof sessionStorage !== 'undefined') {
               sessionStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
             }
+            if (typeof localStorage !== 'undefined') {
+              localStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
+            }
           } catch {}
 
           try {
@@ -383,7 +398,13 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
           resolve(response.access_token);
         },
         error_callback: (err) => {
-          reject(new Error(err?.message || 'Google Sign-In popup closed or blocked.'));
+          let msg = err?.message || err?.type || 'Google Sign-In popup closed or blocked.';
+          if (err?.type === 'popup_blocked_by_browser' || String(err?.message).includes('blocked')) {
+            msg = 'Google Sign-In popup was blocked by your browser. Please allow popups for MyCFO to connect your Google account.';
+          } else if (err?.type === 'popup_closed') {
+            msg = 'Google Sign-In window was closed. Please try again.';
+          }
+          reject(new Error(msg));
         }
       });
 
@@ -422,12 +443,31 @@ export async function fetchGoogleUserProfile(token) {
 export async function loginWithGoogle(customUser = null) {
   setSyncStatus('SYNCING');
   try {
-    const token = await requestGoogleAccessToken('select_account', customUser);
-    const profile = getGoogleUserProfile(customUser);
+    const activeUser = getActiveUser(customUser);
+    const token = await requestGoogleAccessToken('select_account', activeUser);
+    let profile = getGoogleUserProfile(activeUser);
+    if (!profile || !profile.email || profile.email === 'Connected') {
+      try {
+        const fetched = await fetchGoogleUserProfile(token);
+        if (fetched && fetched.email && fetched.email !== 'Connected') {
+          profile = fetched;
+          setGoogleUserProfile(profile, activeUser);
+        }
+      } catch {}
+    }
+
+    // Link Google Account to the active user session so future Google Sign-In finds this exact account
+    if (activeUser && profile && (profile.id || profile.email)) {
+      try {
+        await DB.linkGoogleAccount({ googleProfile: profile, username: activeUser });
+      } catch (linkErr) {
+        console.warn('[GoogleSync] Account linking error in loginWithGoogle:', linkErr.message);
+      }
+    }
     
     let cloudCheck = { found: false, latestFile: null, totalBackups: 0 };
     try {
-      cloudCheck = await checkForExistingCloudBackup(token);
+      cloudCheck = await checkForExistingCloudBackup(token, activeUser);
     } catch (checkErr) {
       console.warn('[GoogleSync] Existing cloud backup check skipped:', checkErr.message);
     }
@@ -477,7 +517,13 @@ export async function authenticateAndRestoreWithGoogle({ isSignUp = false, onPro
   try {
     onProgress('Connecting with Google Account...');
     const token = await requestGoogleAccessToken('select_account', '');
-    const profile = await fetchGoogleUserProfile(token);
+    let profile = await fetchGoogleUserProfile(token);
+    if (!profile?.email || profile.email === 'Connected') {
+      const cached = getGoogleUserProfile();
+      if (cached?.email && cached.email !== 'Connected') {
+        profile = cached;
+      }
+    }
 
     const email = profile?.email ? profile.email.trim().toLowerCase() : '';
     const username = (profile?.name || profile?.email?.split('@')[0] || 'Google User').trim();
@@ -574,10 +620,60 @@ export async function authenticateAndRestoreWithGoogle({ isSignUp = false, onPro
     DB.setCurrentUser(finalUsername);
     await DB.loadAll(finalUsername);
 
+    // 3. Inspect Google Drive for latest previously synced cloud backup
+    onProgress('Checking for latest cloud backup from Google Drive...');
+    let cloudCheck = { found: false, latestFile: null };
+    try {
+      cloudCheck = await checkForExistingCloudBackup(token, finalUsername);
+    } catch (checkErr) {
+      console.warn('[GoogleAuth] Cloud backup check error:', checkErr.message);
+    }
+
+    let autoRestored = false;
+    let restoredCount = 0;
+
+    if (cloudCheck.found && (cloudCheck.latestFile?.id || cloudCheck.latestVersion?.id)) {
+      const fileId = cloudCheck.latestVersion?.id || cloudCheck.latestFile?.id;
+
+      // Count non-owner local asset and liability records
+      const tablesToCheck = Array.isArray(BACKUP_TABLES) ? BACKUP_TABLES : [];
+      const nonOwnerRecords = tablesToCheck
+        .filter(t => t !== 'owners')
+        .reduce((sum, t) => sum + (Array.isArray(DB.get(t)) ? DB.get(t).length : 0), 0);
+      const isLocalEmpty = nonOwnerRecords === 0;
+
+      const localSyncTime = typeof localStorage !== 'undefined' ? localStorage.getItem(getLastSyncKey(finalUsername)) : null;
+      const cloudModifiedTime = cloudCheck.latestVersion?.modifiedTime || cloudCheck.latestFile?.modifiedTime;
+      const cloudIsNewer = Boolean(
+        !localSyncTime ||
+        (cloudModifiedTime && new Date(cloudModifiedTime).getTime() > new Date(localSyncTime).getTime())
+      );
+
+      // Auto-restore whenever local vault has zero assets/liabilities, or cloud backup is newer, or isSignUp
+      if (isLocalEmpty || cloudIsNewer || isSignUp) {
+        try {
+          onProgress('Restoring your latest portfolio data from Google Drive...');
+          const restoreRes = await restoreDatabaseFromGoogleDrive(fileId, DB, finalUsername);
+          await DB.loadAll(finalUsername);
+          markGoogleBackupImportedOnSystem(finalUsername);
+          if (email) markGoogleBackupImportedOnSystem(email);
+          autoRestored = true;
+          restoredCount = restoreRes.restoredRecordsCount || 0;
+          console.log(`[GoogleAuth] Successfully auto-restored ${restoredCount} records for ${finalUsername}.`);
+        } catch (restoreErr) {
+          console.warn('[GoogleAuth] Auto-restore from Google Drive failed:', restoreErr.message);
+        }
+      }
+    }
+
     let owners = DB.get('owners');
     if (!Array.isArray(owners) || owners.length === 0) {
       const initialOwner = [{ id: 'owner_1', name: finalUsername, relationship: 'Self', is_primary: 1, age: 35 }];
       await DB.set('owners', initialOwner);
+    }
+
+    if (autoRestored && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('mycfo:owners-updated', { detail: DB.get('owners') }));
     }
 
     setSyncStatus('SYNCED');
@@ -586,7 +682,9 @@ export async function authenticateAndRestoreWithGoogle({ isSignUp = false, onPro
       success: true,
       username: finalUsername,
       userProfile: profile,
-      isNewSignup: isSignUp
+      isNewSignup: isSignUp && !autoRestored,
+      autoRestored,
+      restoredCount
     };
   } catch (err) {
     setSyncStatus('ERROR', err.message);
@@ -735,6 +833,15 @@ export async function syncDatabaseToGoogleDrive(customDb = null, customUser = nu
   if (!profile) {
     if (!isInteractive) return { skipped: true, reason: 'unauthenticated' };
     throw new Error('Please sign in with your Google Account to sync data.');
+  }
+
+  // Ensure active user is permanently linked with Google Profile in user registry
+  if (activeUser && profile && (profile.id || profile.email)) {
+    try {
+      await DB.linkGoogleAccount({ googleProfile: profile, username: activeUser });
+    } catch (linkErr) {
+      console.warn('[GoogleSync] Account linking error in syncDatabaseToGoogleDrive:', linkErr.message);
+    }
   }
 
   const token = await requestGoogleAccessToken('', activeUser, isInteractive);
@@ -1092,11 +1199,32 @@ export async function restoreDatabaseFromGoogleDrive(customFileId = null, custom
     }
 
     const backupPayload = await downloadRes.json();
-    const effectiveUser = activeUser || backupPayload.exportedBy;
+    const effectiveUser = activeUser || backupPayload.exportedBy || 'CFO Executive';
+    const profile = getGoogleUserProfile(effectiveUser) || getGoogleUserProfile();
+
+    // Establish restore session to guarantee database tables are open & ready in Electron or Web
+    if (typeof DB !== 'undefined' && DB.establishRestoreSession) {
+      try {
+        await DB.establishRestoreSession({
+          username: effectiveUser,
+          email: profile?.email && profile.email !== 'Connected' ? profile.email : null,
+          googleId: profile?.id || null
+        });
+      } catch (sessErr) {
+        console.warn('[GoogleSync] establishRestoreSession warning:', sessErr.message);
+      }
+    }
+
     if (effectiveUser && typeof DB !== 'undefined' && DB.setCurrentUser) {
       DB.setCurrentUser(effectiveUser);
     }
     const restoreResult = await restoreFullDatabasePackage(backupPayload, customDb);
+    if (typeof DB !== 'undefined' && DB.loadAll) {
+      await DB.loadAll(effectiveUser);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('mycfo:owners-updated', { detail: DB.get('owners') }));
+    }
 
     const nowIso = new Date().toISOString();
     if (typeof localStorage !== 'undefined') {

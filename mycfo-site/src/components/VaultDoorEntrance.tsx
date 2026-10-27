@@ -561,7 +561,7 @@ export const VaultDoorEntrance: React.FC = () => {
         fontWeight="700"
         letterSpacing="0.08em"
       >
-        V10.1
+        V10.2
       </text>
     </svg>
   );
@@ -630,7 +630,7 @@ export const VaultDoorEntrance: React.FC = () => {
               fontWeight: 700,
             }}
           >
-            MYCFO V10.1 // SOVEREIGN ENCLAVE
+            MYCFO V10.2 // SOVEREIGN ENCLAVE
           </span>
         </div>
 

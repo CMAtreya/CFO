@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import { createContext, useContext, useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { theme, icons } from '../utils/constants';
 import { fmtCurr, fmtPct, genId, parseCSVLine } from '../utils/formatters';
@@ -37,36 +38,134 @@ export const Toast = ({ msg, type, onDone }) => {
 };
 
 // ─── Modal ─────────────────────────────────────────────────────────────────────
-export const Modal = ({ title, onClose, children, wide }) => (
-  <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-    <div className="modal" style={{ maxWidth: wide ? 720 : 580 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-        <h2 className="page-card-title">{title}</h2>
-        <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
-      {children}
-    </div>
-  </div>
-);
-
-// ─── Confirm Dialog ────────────────────────────────────────────────────────────
-export const ConfirmDialog = ({ isOpen, title = "Confirm Delete", msg, onConfirm, onCancel }) => {
-  if (isOpen === false) return null;
-  return (
-    <div className="modal-overlay" style={{ zIndex: 9999 }}>
-      <div className="modal" style={{ maxWidth: 380, textAlign: "center" }}>
-        <div style={{ fontSize: 36, marginBottom: 16 }}>🗑️</div>
-        <h3 className="page-card-title" style={{ marginBottom: 8 }}>{title}</h3>
-        <p className="page-subtitle" style={{ marginBottom: 24 }}>{msg}</p>
-        <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-          <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm}>Delete</button>
+export const Modal = ({ title, onClose, children, wide }) => {
+  const modalContent = (
+    <div 
+      className="modal-overlay" 
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '1rem',
+        overflowY: 'auto',
+        overscrollBehavior: 'contain'
+      }}
+    >
+      <div 
+        className="modal" 
+        style={{ 
+          maxWidth: wide ? 760 : 580,
+          width: '100%',
+          backgroundColor: '#ffffff',
+          borderRadius: 24,
+          border: '1px solid rgba(190, 201, 194, 0.45)',
+          boxShadow: '0 25px 50px -12px rgba(0, 31, 21, 0.35)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: 'min(92vh, calc(100dvh - 32px))',
+          boxSizing: 'border-box',
+          margin: 'auto'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(190, 201, 194, 0.3)', background: 'linear-gradient(to right, #f8faf6, #ffffff)', display: "flex", justifyContent: "space-between", alignItems: "center" }} className="shrink-0">
+          <h2 className="text-lg sm:text-xl font-bold text-[#002d1f] m-0 tracking-tight">{title}</h2>
+          <button 
+            type="button"
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0" 
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <span className="material-symbols-outlined text-xl">close</span>
+          </button>
+        </div>
+        <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }} className="custom-scrollbar overscroll-contain">
+          {children}
         </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
+};
+
+// ─── Confirm Dialog ────────────────────────────────────────────────────────────
+export const ConfirmDialog = ({ isOpen, title = "Confirm Delete", msg, onConfirm, onCancel }) => {
+  if (isOpen === false) return null;
+
+  const modalContent = (
+    <div 
+      className="modal-overlay" 
+      style={{ 
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '1rem',
+        overflowY: 'auto',
+        overscrollBehavior: 'contain'
+      }}
+      onClick={(e) => e.target === e.currentTarget && onCancel && onCancel()}
+    >
+      <div 
+        className="modal" 
+        style={{ 
+          maxWidth: 420, 
+          width: '100%',
+          backgroundColor: '#ffffff',
+          borderRadius: 24,
+          border: '1px solid rgba(190, 201, 194, 0.45)',
+          boxShadow: '0 25px 50px -12px rgba(0, 31, 21, 0.35)',
+          padding: '28px 24px',
+          textAlign: "center",
+          margin: 'auto',
+          boxSizing: 'border-box'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100 shadow-xs">
+          <span className="material-symbols-outlined text-3xl">delete_forever</span>
+        </div>
+        <h3 className="text-xl font-bold text-[#002d1f] mb-2">{title}</h3>
+        <p className="text-sm text-gray-600 mb-6 leading-relaxed">{msg}</p>
+        <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+          <button 
+            type="button" 
+            className="px-5 py-2.5 rounded-xl font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 border-none cursor-pointer transition-colors" 
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+          <button 
+            type="button" 
+            className="px-5 py-2.5 rounded-xl font-semibold text-white bg-rose-600 hover:bg-rose-700 border-none cursor-pointer transition-colors shadow-sm" 
+            onClick={onConfirm}
+          >
+            Confirm Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };
 
 // ─── Form Field ────────────────────────────────────────────────────────────────
@@ -392,92 +491,132 @@ export const ExcelImportBtn = ({ onImport, fields, sectionName, owners, existing
         </button>
       </div>
 
-      {preview && (
-        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setPreview(null)}>
-          <div className="modal" style={{ maxWidth: 720 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-              <h2 className="page-card-title">📊 Import Preview</h2>
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setPreview(null)}>
-                <Icon name="close" />
+      {preview && (typeof document !== 'undefined' && document.body ? createPortal(
+        <div 
+          className="modal-overlay" 
+          onClick={e => e.target === e.currentTarget && setPreview(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            backgroundColor: 'rgba(0, 31, 21, 0.72)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain'
+          }}
+        >
+          <div 
+            className="modal" 
+            style={{ 
+              maxWidth: 780,
+              width: '100%',
+              backgroundColor: '#ffffff',
+              borderRadius: 24,
+              border: '1px solid rgba(190, 201, 194, 0.45)',
+              boxShadow: '0 25px 50px -12px rgba(0, 31, 21, 0.35)',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              maxHeight: '92vh'
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(190, 201, 194, 0.3)', background: 'linear-gradient(to right, #f8faf6, #ffffff)', display: "flex", justifyContent: "space-between", alignItems: "center" }} className="shrink-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#002d1f] m-0 tracking-tight">📊 Import Preview</h2>
+              <button 
+                type="button" 
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0" 
+                onClick={() => setPreview(null)}
+                aria-label="Close"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
               </button>
             </div>
 
-            {/* Smart Import Info */}
-            {uniqueKey && (
-              <div style={{ marginBottom: 16, padding: 12, background: theme.accentGreen + "22", border: `1px solid ${theme.accentGreen}44`, borderRadius: 8, fontSize: 13 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: theme.accentGreen, textTransform: 'uppercase', letterSpacing: '0.12em' }}>🔍 Smart Import Enabled</div>
-                <div style={{ color: theme.text, fontSize: 12, lineHeight: 1.7 }}>
-                  Records with matching <strong>{uniqueKey}</strong> will be <strong>updated</strong> instead of duplicated.
-                  {preview.ownerIdx >= 0 && <div style={{ marginTop: 4 }}>Owner names will be auto-matched with existing family members.</div>}
+            <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }} className="custom-scrollbar overscroll-contain">
+              {/* Smart Import Info */}
+              {uniqueKey && (
+                <div style={{ marginBottom: 16, padding: 12, background: theme.accentGreen + "22", border: `1px solid ${theme.accentGreen}44`, borderRadius: 12, fontSize: 13 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, color: theme.accentGreen, textTransform: 'uppercase', letterSpacing: '0.12em' }}>🔍 Smart Import Enabled</div>
+                  <div style={{ color: theme.text, fontSize: 12, lineHeight: 1.7 }}>
+                    Records with matching <strong>{uniqueKey}</strong> will be <strong>updated</strong> instead of duplicated.
+                    {preview.ownerIdx >= 0 && <div style={{ marginTop: 4 }}>Owner names will be auto-matched with existing family members.</div>}
+                  </div>
+                </div>
+              )}
+
+              {/* Column Mapping */}
+              <div style={{ marginBottom: 16 }}>
+                <div className="page-section-title" style={{ marginBottom: 10, color: theme.textMuted }}>Column Mapping</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, maxHeight: 300, overflowY: "auto", padding: 4 }}>
+                  {fields.map(f => (
+                    <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 8, background: theme.surfaceAlt, borderRadius: 8, padding: "7px 12px", border: `1px solid ${preview.mapping[f.key] !== undefined ? theme.accentGreen + "55" : theme.border}` }}>
+                      <span style={{ fontSize: 11, color: theme.textMuted, flex: 1, letterSpacing: '0.02em' }}>{f.label}</span>
+                      <select
+                        value={preview.mapping[f.key] !== undefined ? preview.mapping[f.key] : ""}
+                        onChange={e => setPreview(p => ({ ...p, mapping: { ...p.mapping, [f.key]: e.target.value === "" ? undefined : Number(e.target.value) } }))}
+                        style={{ width: 140, fontSize: 12, padding: "4px 8px" }}
+                      >
+                        <option value="">— skip —</option>
+                        {preview.headers.map((h, i) => <option key={i} value={i}>{h || `Col ${i + 1}`}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                  
+                  {/* Owner Column Indicator */}
+                  {preview.ownerIdx >= 0 && (
+                    <div style={{ gridColumn: "1 / -1", padding: 8, background: theme.accent + "15", borderRadius: 8, fontSize: 10, color: theme.accent, textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
+                      ✓ Owner column detected: <strong>{preview.headers[preview.ownerIdx]}</strong>
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
 
-            {/* Column Mapping */}
-            <div style={{ marginBottom: 16 }}>
-              <div className="page-section-title" style={{ marginBottom: 10, color: theme.textMuted }}>Column Mapping</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, maxHeight: 300, overflowY: "auto", padding: 4 }}>
-                {fields.map(f => (
-                  <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 8, background: theme.surfaceAlt, borderRadius: 8, padding: "7px 12px", border: `1px solid ${preview.mapping[f.key] !== undefined ? theme.accentGreen + "55" : theme.border}` }}>
-                    <span style={{ fontSize: 11, color: theme.textMuted, flex: 1, letterSpacing: '0.02em' }}>{f.label}</span>
-                    <select
-                      value={preview.mapping[f.key] !== undefined ? preview.mapping[f.key] : ""}
-                      onChange={e => setPreview(p => ({ ...p, mapping: { ...p.mapping, [f.key]: e.target.value === "" ? undefined : Number(e.target.value) } }))}
-                      style={{ width: 140, fontSize: 12, padding: "4px 8px" }}
-                    >
-                      <option value="">— skip —</option>
-                      {preview.headers.map((h, i) => <option key={i} value={i}>{h || `Col ${i + 1}`}</option>)}
-                    </select>
-                  </div>
-                ))}
-                
-                {/* Owner Column Indicator */}
-                {preview.ownerIdx >= 0 && (
-                  <div style={{ gridColumn: "1 / -1", padding: 8, background: theme.accent + "15", borderRadius: 8, fontSize: 10, color: theme.accent, textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>
-                    ✓ Owner column detected: <strong>{preview.headers[preview.ownerIdx]}</strong>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Preview */}
-            <div style={{ marginBottom: 20 }}>
-              <div className="page-section-title" style={{ marginBottom: 8, color: theme.textMuted }}>Preview (first 3 rows)</div>
-              <div style={{ overflowX: "auto", borderRadius: 8, border: `1px solid ${theme.border}` }}>
-                <table>
-                  <thead>
-                    <tr>
-                      {fields.filter(f => preview.mapping[f.key] !== undefined).map(f => <th key={f.key}>{f.label}</th>)}
-                      {preview.ownerIdx >= 0 && <th>Owner</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.dataRows.slice(0, 3).map((row, ri) => (
-                      <tr key={ri}>
-                        {fields.filter(f => preview.mapping[f.key] !== undefined).map(f => (
-                          <td key={f.key} style={{ fontSize: 12 }}>{row[preview.mapping[f.key]] || <span style={{ color: theme.textDim }}>—</span>}</td>
-                        ))}
-                        {preview.ownerIdx >= 0 && (
-                          <td style={{ fontSize: 12 }}>
-                            {row[preview.ownerIdx] || <span style={{ color: theme.textDim }}>—</span>}
-                          </td>
-                        )}
+              {/* Preview */}
+              <div style={{ marginBottom: 20 }}>
+                <div className="page-section-title" style={{ marginBottom: 8, color: theme.textMuted }}>Preview (first 3 rows)</div>
+                <div style={{ overflowX: "auto", borderRadius: 8, border: `1px solid ${theme.border}` }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        {fields.filter(f => preview.mapping[f.key] !== undefined).map(f => <th key={f.key}>{f.label}</th>)}
+                        {preview.ownerIdx >= 0 && <th>Owner</th>}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {preview.dataRows.slice(0, 3).map((row, ri) => (
+                        <tr key={ri}>
+                          {fields.filter(f => preview.mapping[f.key] !== undefined).map(f => (
+                            <td key={f.key} style={{ fontSize: 12 }}>{row[preview.mapping[f.key]] || <span style={{ color: theme.textDim }}>—</span>}</td>
+                          ))}
+                          {preview.ownerIdx >= 0 && (
+                            <td style={{ fontSize: 12 }}>
+                              {row[preview.ownerIdx] || <span style={{ color: theme.textDim }}>—</span>}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
 
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <button className="btn btn-secondary" onClick={() => setPreview(null)}>Cancel</button>
-              <button className="btn btn-primary" onClick={confirmImport}>
-                <Icon name="upload" /> Import {preview.dataRows.length} Records
-              </button>
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setPreview(null)}>Cancel</button>
+                <button type="button" className="btn btn-primary" onClick={confirmImport}>
+                  <Icon name="upload" /> Import {preview.dataRows.length} Records
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
     </>
   );
 };

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
-import { SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
+import { ConfirmDialog, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
@@ -1305,13 +1305,24 @@ export default function PropertySection({ owners = [], showToast, onNavigateToSe
       </div>
 
       {/* Property Detail Modal */}
-      {selectedProperty && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-xl shadow-2xl border border-[#bec9c2] space-y-4 max-h-[90vh] overflow-y-auto">
+      {/* Property Detail Modal */}
+      {selectedProperty && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4"
+          style={{
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedProperty(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-7 w-full max-w-xl shadow-2xl border border-[#bec9c2]/40 space-y-4 max-h-[90vh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-200">
             
             <div className="flex justify-between items-start pb-3 border-b border-[#e1e3e0]">
               <div>
-                <span className="px-2 py-0.5 bg-[#002d1f]/10 text-[#002d1f] rounded text-[10px] font-extrabold uppercase tracking-wider">
+                <span className="px-2.5 py-1 bg-[#002d1f]/10 text-[#002d1f] rounded-full text-[10px] font-extrabold uppercase tracking-wider">
                   {selectedProperty.type} Property
                 </span>
                 <h2 className="text-xl font-extrabold text-[#002d1f] mt-1 m-0">{selectedProperty.propertyName}</h2>
@@ -1322,7 +1333,7 @@ export default function PropertySection({ owners = [], showToast, onNavigateToSe
               <button 
                 type="button" 
                 onClick={() => setSelectedProperty(null)}
-                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
@@ -1330,7 +1341,7 @@ export default function PropertySection({ owners = [], showToast, onNavigateToSe
 
             {/* Modal Detail Cards */}
             <div className="grid grid-cols-2 gap-4">
-              <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#e1e3e0]">
+              <div className="bg-[#f8faf6] p-4 rounded-2xl border border-[#e1e3e0]">
                 <span className="text-[11px] font-bold text-[#404944] block">CURRENT MARKET VALUE</span>
                 <span className="text-2xl font-black text-[#002d1f] mt-1 block">{fmtCurr(selectedProperty.marketValue)}</span>
                 <span className="text-xs text-[#1b6b51] font-extrabold mt-1 block">
@@ -1338,7 +1349,7 @@ export default function PropertySection({ owners = [], showToast, onNavigateToSe
                 </span>
               </div>
 
-              <div className="bg-[#f8faf6] p-4 rounded-xl border border-[#e1e3e0]">
+              <div className="bg-[#f8faf6] p-4 rounded-2xl border border-[#e1e3e0]">
                 <span className="text-[11px] font-bold text-[#404944] block">HISTORICAL CAGR</span>
                 <span className="text-2xl font-black text-[#725c00] mt-1 block">
                   {calcCAGR(selectedProperty.purchaseValue, selectedProperty.marketValue, selectedProperty.purchaseDate).toFixed(1)}% p.a.
@@ -1378,30 +1389,37 @@ export default function PropertySection({ owners = [], showToast, onNavigateToSe
               <button
                 type="button"
                 onClick={() => setSelectedProperty(null)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs border-none cursor-pointer"
+                className="px-5 py-2.5 bg-[#002d1f] hover:bg-[#002116] text-white rounded-xl font-bold text-xs border-none cursor-pointer transition-colors"
               >
                 Close
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* Right Side Slide-Over Drawer (Matching PMS & Alternative Page Drawer Architecture) */}
-      {showAddModal && (() => {
+      {(() => {
         const modalContent = (
-          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+          <div 
+            className={`fixed inset-0 z-[9999] overscroll-contain ${showAddModal ? "visible pointer-events-auto" : "invisible pointer-events-none"}`}
+          >
             <div 
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain" 
+              className={`fixed inset-0 transition-opacity duration-300 ${showAddModal ? "opacity-100" : "opacity-0"}`}
+              style={{
+                backgroundColor: 'rgba(0, 31, 21, 0.72)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)'
+              }}
               onClick={() => setShowAddModal(false)}
               onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
             />
             <div 
-              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
-              onWheel={(e) => e.stopPropagation()}
+              className={`asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-white shadow-2xl border-l border-[#bec9c2] transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${showAddModal ? "translate-x-0" : "translate-x-full"}`}
+              onClick={(e) => e.stopPropagation()}
             >
-              
               {/* Header */}
               <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
                 <div>
@@ -1643,60 +1661,30 @@ export default function PropertySection({ owners = [], showToast, onNavigateToSe
 
       {/* Delete Confirmation Modal */}
       {deletingId && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2] text-center space-y-4">
-            <span className="material-symbols-outlined text-4xl text-[#ba1a1a]">warning</span>
-            <h3 className="text-base font-extrabold text-[#191c1a] m-0">Confirm Deletion</h3>
-            <p className="text-xs text-[#404944] leading-relaxed">
-              Are you sure you want to delete this property record? This action cannot be undone.
-            </p>
-            <div className="flex justify-center gap-3 pt-2">
-              <button
-                onClick={() => setDeletingId(null)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs border-none cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deletingId)}
-                className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
-              >
-                Delete Property
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Confirm Deletion"
+          msg="Are you sure you want to delete this property record? This action cannot be undone."
+          confirmLabel="Delete Property"
+          onConfirm={() => {
+            handleDelete(deletingId);
+            setDeletingId(null);
+          }}
+          onCancel={() => setDeletingId(null)}
+        />
       )}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearAll && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
-            <div className="flex items-center gap-3 text-rose-600">
-              <span className="material-symbols-outlined text-3xl">warning</span>
-              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Real Estate Properties</h3>
-            </div>
-            <p className="text-xs text-[#404944]">
-              Are you sure you want to permanently delete all <strong>{properties.length}</strong> real estate properties? This will reset all real estate records and update your total net worth. This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button 
-                type="button"
-                onClick={() => setConfirmClearAll(false)}
-                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
-              >
-                Cancel
-              </button>
-              <button 
-                type="button"
-                onClick={handleClearAll}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
-              >
-                Yes, Delete All
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete All Real Estate Properties"
+          msg={`Are you sure you want to permanently delete all ${properties.length} real estate properties? This will reset all real estate records and update your total net worth. This action cannot be undone.`}
+          confirmLabel="Yes, Delete All"
+          onConfirm={() => {
+            handleClearAll();
+            setConfirmClearAll(false);
+          }}
+          onCancel={() => setConfirmClearAll(false)}
+        />
       )}
 
       {/* Import Confirmation & Allocation Modal */}

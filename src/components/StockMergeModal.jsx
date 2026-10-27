@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { formatCurrencyLocalized } from '../utils/localeConfig';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 export function StockMergeModal({
   isOpen,
@@ -44,29 +46,56 @@ export function StockMergeModal({
     onConfirm(activeMerges, itemsToInsert, skippedMerges);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-      <div className="bg-surface-container-lowest border border-solid border-outline-variant/30 rounded-2xl shadow-2xl max-w-2xl w-full p-6 text-[#191c1a] relative max-h-[90vh] flex flex-col">
+  useModalScrollLock(isOpen);
+
+  if (!isOpen) return null;
+
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+
+      <div 
+        className="relative bg-white rounded-2xl sm:rounded-3xl border border-[#bec9c2]/40 shadow-2xl max-w-2xl w-full text-[#191c1a] max-h-[92vh] flex flex-col z-10 my-auto animate-fadeIn overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-outline-variant/20 mb-4 flex-shrink-0">
+        <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 flex items-center justify-between bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-primary-container/30 border border-solid border-primary/30 flex items-center justify-center text-primary flex-shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#004532] text-[#b3efd4] flex items-center justify-center shadow-xs shrink-0">
               <span className="material-symbols-outlined text-xl">merge_type</span>
             </div>
             <div>
-              <h3 className="font-headline-sm text-lg font-bold text-on-surface m-0 tracking-tight">
+              <h3 className="text-lg font-black text-[#002d1f] m-0 tracking-tight">
                 Merge Existing Stock Positions
               </h3>
-              <p className="text-caption-xs text-outline m-0">
+              <p className="text-xs text-[#6f7973] m-0 mt-0.5">
                 {brokerFormatLabel ? `${brokerFormatLabel} Import` : 'Stock Import Consolidation'}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full border border-solid border-outline-variant/30 flex items-center justify-center text-outline hover:bg-surface-container-high cursor-pointer bg-transparent"
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <span className="material-symbols-outlined text-base">close</span>
+            <span className="material-symbols-outlined text-xl">close</span>
           </button>
         </div>
 
@@ -194,6 +223,10 @@ export function StockMergeModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }
 
 export default StockMergeModal;

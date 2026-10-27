@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { fmtCurr } from '../utils/formatters';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 export default function DeleteOwnerConfirmModal({
   isOpen,
@@ -25,10 +27,31 @@ export default function DeleteOwnerConfirmModal({
     onConfirm(ownerToDelete.id, targetId);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
+  useModalScrollLock(isOpen);
+
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+
       <div 
-        className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-[#bec9c2] space-y-5 animate-scaleUp"
+        className="relative bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-[#bec9c2]/40 space-y-5 animate-fadeIn z-10 my-auto max-h-[92vh] overflow-y-auto custom-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -38,7 +61,7 @@ export default function DeleteOwnerConfirmModal({
               <span className="material-symbols-outlined text-[26px]">person_remove</span>
             </div>
             <div>
-              <h3 className="text-xl font-black text-[#002d1f] tracking-tight">Remove Family Member</h3>
+              <h3 className="text-xl font-black text-[#002d1f] tracking-tight m-0">Remove Family Member</h3>
               <p className="text-xs text-[#404944] mt-0.5">
                 Safe deletion with automated asset & liability re-allocation
               </p>
@@ -47,7 +70,8 @@ export default function DeleteOwnerConfirmModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-xl hover:bg-gray-100 border-none cursor-pointer"
+            className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-800 text-sm font-bold border-none cursor-pointer flex items-center justify-center transition-colors shrink-0"
+            aria-label="Close"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
@@ -146,4 +170,8 @@ export default function DeleteOwnerConfirmModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

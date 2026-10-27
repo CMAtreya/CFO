@@ -263,7 +263,7 @@ export default function CompareBankFdModal({
 
   const modalContent = (
     <div 
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain animate-fadeIn"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
       style={{
         zIndex: 9999,
         position: 'fixed',
@@ -273,29 +273,14 @@ export default function CompareBankFdModal({
         bottom: 0,
         width: '100vw',
         height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      {/* Consistent Full-Screen Backdrop with Flawless Glassmorphism Blur */}
-      <div 
-        className="fixed inset-0 transition-opacity duration-300"
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          width: '100vw',
-          height: '100vh',
-          backgroundColor: 'rgba(0, 31, 21, 0.72)',
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-        }}
-        onClick={onClose}
-        aria-hidden="true"
-      />
 
       {/* Main Glassmorphic Modal Dialog Container */}
       <div 

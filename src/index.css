@@ -493,7 +493,10 @@ body.modal-open .app-main-content-scroll,
   width: 100% !important;
   max-width: 512px !important; /* 32rem / max-w-lg unified width across all assets */
   height: 100% !important;
+  height: 100dvh !important;
   max-height: 100vh !important;
+  max-height: 100dvh !important;
+  box-sizing: border-box !important;
 }
 
 .asset-drawer-title {
@@ -531,5 +534,72 @@ body.modal-open .app-main-content-scroll,
 .asset-drawer-btn {
   font-size: 0.75rem !important; /* 12px / text-xs */
   font-weight: 700 !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   MyCFO Sovereign Modal & Popup Design System (Matches Compare Bank FD Modal)
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+/* Universal Modal Overlay / Backdrop */
+.modal-overlay,
+.mycfo-modal-overlay,
+.mycfo-backdrop {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background-color: rgba(0, 31, 21, 0.72) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 9999 !important;
+  padding: 1rem !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+}
+
+/* Universal Slide-Over Drawer Overlay / Backdrop */
+.mycfo-drawer-backdrop {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background-color: rgba(0, 31, 21, 0.72) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  z-index: 9999 !important;
+}
+
+/* Universal Modal Dialog Box */
+.modal,
+.mycfo-modal-dialog {
+  background: #ffffff !important;
+  border: 1px solid rgba(190, 201, 194, 0.45) !important;
+  border-radius: 24px !important;
+  box-shadow: 0 25px 50px -12px rgba(0, 31, 21, 0.35), 0 0 1px rgba(0, 0, 0, 0.1) !important;
+  max-height: 92vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  position: relative !important;
+  animation: modalScaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+@keyframes modalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalScaleUp {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 

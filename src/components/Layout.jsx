@@ -292,7 +292,7 @@ export const Header = ({
                 padding: '1px 6px',
                 borderRadius: '999px',
                 border: '1px solid rgba(0, 69, 50, 0.2)'
-              }}>V10.1</span>
+              }}>V10.2</span>
             </div>
             <div className="app-header-tag" style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#6f7973' }}>Private Office</div>
           </div>
@@ -539,7 +539,10 @@ export const GlobalStyles = () => (
   <style>{`
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    body, #root {
+    html, body, #root {
+      overflow-x: hidden;
+      max-width: 100vw;
+      width: 100%;
       background: ${theme.bg};
       color: ${theme.text};
       font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -633,37 +636,42 @@ export const GlobalStyles = () => (
       background: rgba(111, 121, 115, 0.35);
     }
 
-    /* ─── Modal Overlay & Box ─── */
-    .modal-overlay {
+    /* ─── Modal Overlay & Box (Matches Compare Bank FD Modal) ─── */
+    .modal-overlay, .mycfo-modal-overlay {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(24, 28, 26, 0.4);
-      backdrop-filter: blur(8px);
+      width: 100vw;
+      height: 100vh;
+      background: rgba(0, 31, 21, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 1000;
-      padding: 24px;
-      overflow: hidden;
-      animation: fadeIn 0.2s ease-out;
+      z-index: 9999;
+      padding: 16px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
 
-    .modal {
-      background: ${theme.surface};
-      border: 1px solid ${theme.border};
-      border-radius: 16px;
-      box-shadow: 0 24px 48px -12px rgba(24, 28, 26, 0.18), 0 0 1px rgba(24, 28, 26, 0.1);
+    .modal, .mycfo-modal-dialog {
+      background: #ffffff;
+      border: 1px solid rgba(190, 201, 194, 0.45);
+      border-radius: 24px;
+      box-shadow: 0 25px 50px -12px rgba(0, 31, 21, 0.35), 0 0 1px rgba(0, 0, 0, 0.1);
       width: 100%;
-      max-height: 90vh;
-      overflow-y: auto;
-      padding: 32px;
+      max-height: min(92vh, calc(100dvh - 32px));
+      box-sizing: border-box;
+      margin: auto;
+      overflow: hidden;
+      padding: 0;
       position: relative;
       display: flex;
       flex-direction: column;
-      animation: slideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+      animation: modalScaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     /* ─── Shared Button System ─── */

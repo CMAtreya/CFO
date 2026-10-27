@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId, today } from '../utils/formatters';
-import { SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
+import { ConfirmDialog, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { batchUpdateMutualFundNAVs, isDeviceOnline, subscribeToNetworkChanges } from '../utils/priceupdater';
@@ -1438,17 +1438,26 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
       </div>
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
-      {showModal && (() => {
+      {(() => {
         const modalContent = (
-          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+          <div 
+            className={`fixed inset-0 z-[9999] overscroll-contain ${showModal ? "visible pointer-events-auto" : "invisible pointer-events-none"}`}
+          >
             <div 
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" 
+              className={`fixed inset-0 transition-opacity duration-300 ${showModal ? "opacity-100" : "opacity-0"}`}
+              style={{
+                backgroundColor: 'rgba(0, 31, 21, 0.72)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)'
+              }}
               onClick={() => setShowModal(false)}
               onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
             />
-            <div className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain">
-              
+            <div 
+              className={`asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-white shadow-2xl border-l border-[#bec9c2] transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${showModal ? "translate-x-0" : "translate-x-full"}`}
+              onClick={(e) => e.stopPropagation()}
+            >
               {/* Header */}
               <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
                 <div>
@@ -1645,10 +1654,20 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
       })()}
 
       {/* Detail View Fund Modal */}
-      {selectedFund && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl border border-[#bec9c2] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#bec9c2] pb-3">
+      {selectedFund && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4"
+          style={{
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedFund(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 w-full max-w-lg shadow-2xl border border-[#bec9c2]/40 space-y-4 my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-[#bec9c2]/30 pb-3">
               <div>
                 <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide inline-flex items-center gap-1 ${getCategoryBadgeClass(selectedFund.fundSubType)}`}>
                   {selectedFund.fundSubType || 'Large Cap'}
@@ -1657,39 +1676,40 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
                 <p className="text-xs text-[#404944] m-0 mt-0.5">{selectedFund.fundHouse} • Folio: {selectedFund.folioNo}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedFund(null)}
-                className="p-1.5 hover:bg-[#f1f4f0] rounded-full transition-colors border-none bg-transparent cursor-pointer text-[#404944]"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
-                <span className="material-symbols-outlined text-lg">close</span>
+                ✕
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-4 text-xs">
-              <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0]">
+              <div className="bg-[#f8faf6] p-3.5 rounded-2xl border border-[#e1e3e0]">
                 <p className="text-[10px] text-[#404944] uppercase font-bold m-0">Invested Cost</p>
                 <p className="text-sm font-black text-[#191c1a] m-0 mt-1">{fmtCurr(selectedFund.costValue)}</p>
               </div>
 
-              <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0]">
+              <div className="bg-[#f8faf6] p-3.5 rounded-2xl border border-[#e1e3e0]">
                 <p className="text-[10px] text-[#404944] uppercase font-bold m-0">Current Market Value</p>
                 <p className="text-sm font-black text-[#002d1f] m-0 mt-1">{fmtCurr(selectedFund.marketValue)}</p>
               </div>
 
-              <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0]">
+              <div className="bg-[#f8faf6] p-3.5 rounded-2xl border border-[#e1e3e0]">
                 <p className="text-[10px] text-[#404944] uppercase font-bold m-0">Unrealized Gain</p>
                 <p className={`text-sm font-black m-0 mt-1 ${selectedFund.marketValue - selectedFund.costValue >= 0 ? 'text-[#1b6b51]' : 'text-red-600'}`}>
                   {selectedFund.marketValue - selectedFund.costValue >= 0 ? '+' : ''}{fmtCurr(selectedFund.marketValue - selectedFund.costValue)} ({((selectedFund.marketValue - selectedFund.costValue) / (selectedFund.costValue || 1) * 100).toFixed(1)}%)
                 </p>
               </div>
 
-              <div className="bg-[#f8faf6] p-3.5 rounded-xl border border-[#e1e3e0]">
+              <div className="bg-[#f8faf6] p-3.5 rounded-2xl border border-[#e1e3e0]">
                 <p className="text-[10px] text-[#404944] uppercase font-bold m-0">Unit Balance &amp; NAV</p>
                 <p className="text-sm font-black text-[#191c1a] m-0 mt-1">{(Number(selectedFund.unitBalance) || 0).toFixed(3)} Units @ {currencySymbol}{(Number(selectedFund.nav) || 0).toFixed(2)}</p>
               </div>
             </div>
 
             {selectedFund.sipAmount > 0 && (
-              <div className="bg-[#002d1f]/5 border border-[#002d1f]/20 p-3.5 rounded-xl text-xs flex items-center justify-between">
+              <div className="bg-[#002d1f]/5 border border-[#002d1f]/20 p-3.5 rounded-2xl text-xs flex items-center justify-between">
                 <span className="font-extrabold text-[#002d1f]">Active Monthly SIP:</span>
                 <span className="font-black text-[#002d1f] text-sm">{currencySymbol}{Number(selectedFund.sipAmount).toLocaleString(isUS ? 'en-US' : 'en-IN')} / month</span>
               </div>
@@ -1697,72 +1717,44 @@ export default function MFSection({ owners = [], showToast, onNavigateToSection,
 
             <div className="flex justify-end gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => setSelectedFund(null)}
-                className="px-4 py-2 bg-[#002d1f] hover:bg-[#002116] text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-sm"
+                className="px-5 py-2.5 bg-[#002d1f] hover:bg-[#002116] text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-sm transition-colors"
               >
                 Close
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2] text-center space-y-4">
-            <span className="material-symbols-outlined text-4xl text-[#ba1a1a]">warning</span>
-            <h3 className="text-base font-extrabold text-[#191c1a] m-0">Confirm Deletion</h3>
-            <p className="text-xs text-[#404944] leading-relaxed">
-              Are you sure you want to delete this Mutual Fund record? This action cannot be undone.
-            </p>
-            <div className="flex justify-center gap-3 pt-2">
-              <button
-                onClick={() => setConfirmDeleteId(null)}
-                className="px-4 py-2 bg-[#191c1a]/10 hover:bg-[#191c1a]/20 text-[#191c1a] rounded-xl font-bold text-xs border-none cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(confirmDeleteId)}
-                className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
-              >
-                Delete Scheme
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Confirm Deletion"
+          msg="Are you sure you want to delete this Mutual Fund record? This action cannot be undone."
+          confirmLabel="Delete Scheme"
+          onConfirm={() => {
+            handleDelete(confirmDeleteId);
+            setConfirmDeleteId(null);
+          }}
+          onCancel={() => setConfirmDeleteId(null)}
+        />
       )}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearAll && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
-            <div className="flex items-center gap-3 text-rose-600">
-              <span className="material-symbols-outlined text-3xl">warning</span>
-              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Mutual Funds</h3>
-            </div>
-            <p className="text-xs text-[#404944]">
-              Are you sure you want to permanently delete all <strong>{data.length}</strong> mutual fund holdings? This will reset all MF portfolios and update your total net worth. This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button 
-                type="button"
-                onClick={() => setConfirmClearAll(false)}
-                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
-              >
-                Cancel
-              </button>
-              <button 
-                type="button"
-                onClick={handleClearAll}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
-              >
-                Yes, Delete All
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete All Mutual Funds"
+          msg={`Are you sure you want to permanently delete all ${data.length} mutual fund holdings? This will reset all MF portfolios and update your total net worth. This action cannot be undone.`}
+          confirmLabel="Yes, Delete All"
+          onConfirm={() => {
+            handleClearAll();
+            setConfirmClearAll(false);
+          }}
+          onCancel={() => setConfirmClearAll(false)}
+        />
       )}
 
       {/* Import & Owner Allocation Confirmation Modal */}

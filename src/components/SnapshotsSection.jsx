@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { DB } from '../utils/db';
 import { genId, today, fmtCurr, fmtDate, fmtDateTime, fmtSnapshotDateTime, formatINR } from '../utils/formatters';
-import { ConfirmDialog } from './SharedComponents';
+import { ConfirmDialog, useModalScrollLock } from './SharedComponents';
 import {
   calculateFamilyNetWorth,
   calculateNetWorthByMember,
@@ -203,6 +204,7 @@ export default function SnapshotsSection({ owners = [], showToast }) {
   });
   const [showModal, setShowModal] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  useModalScrollLock(showModal || !!deleteConfirmId);
   const [selectedSnapshot, setSelectedSnapshot] = useState(null);
   const [tick, setTick] = useState(0);
   const [form, setForm] = useState({
@@ -751,20 +753,26 @@ export default function SnapshotsSection({ owners = [], showToast }) {
       </div>
 
       {/* Take Snapshot Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-outline-variant overflow-hidden">
-            <div className="flex justify-between items-center px-6 py-4 border-b border-[#ecefeb] bg-[#f9faf9]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#002d1f]">photo_camera</span>
-                <h3 className="text-lg font-extrabold text-[#002d1f]">Capture Wealth Allocation Snapshot</h3>
+      {showModal && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowModal(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">photo_camera</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#002d1f] tracking-tight">Capture Wealth Allocation Snapshot</h3>
               </div>
               <button 
                 type="button" 
                 onClick={() => setShowModal(false)}
-                className="text-[#727974] hover:text-[#191c1a] border-none bg-transparent cursor-pointer"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
-                <span className="material-symbols-outlined">close</span>
+                ✕
               </button>
             </div>
 
@@ -848,7 +856,8 @@ export default function SnapshotsSection({ owners = [], showToast }) {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Delete Confirm */}

@@ -13,6 +13,8 @@
     <link rel="manifest" href="./manifest.json" />
     <!-- PDF.js for CAS parsing -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Google Identity Services client for PWA, Web & Mobile OAuth -->
+    <script id="google-gis-script" src="https://accounts.google.com/gsi/client" async defer></script>
     <!-- Tailwind CSS CDN and custom theme setup -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
@@ -115,13 +117,13 @@
         }
       };
     </script>
-    <title>MyCFO V10.1</title>
-    <script type="module" crossorigin src="./assets/index-BKej26X6.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Yf173QaV.css">
+    <title>MyCFO V10.2</title>
+    <script type="module" crossorigin src="./assets/index-CWJDPlcf.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BD-uLoi0.css">
   </head>
   <body>
     <div id="root"></div>
-    <script>
+      <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function() {
           navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function() {});

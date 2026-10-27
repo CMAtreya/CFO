@@ -81,7 +81,7 @@ export const ChapterRail: React.FC = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              MyCFO <span style={{ color: 'var(--color-brand-mint)', fontWeight: 600 }}>V10.1</span>
+              MyCFO <span style={{ color: 'var(--color-brand-mint)', fontWeight: 600 }}>V10.2</span>
             </a>
 
             <span

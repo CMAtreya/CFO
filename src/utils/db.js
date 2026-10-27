@@ -804,6 +804,122 @@ class Database {
     return { success: true, username: user.username, email: user.email || email, isNewUser };
   }
 
+  async linkGoogleAccount({ googleProfile, username = null } = {}) {
+    if (!googleProfile) return { success: false, error: 'Missing profile' };
+    const email = googleProfile.email ? googleProfile.email.trim().toLowerCase() : null;
+    const googleId = googleProfile.id || null;
+    const targetUser = (username || this.getCurrentUser() || '').trim();
+    if (!targetUser) return { success: false, error: 'No active user account specified.' };
+
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.linkGoogleAccount) {
+      try {
+        return await api.linkGoogleAccount({ googleProfile, username: targetUser });
+      } catch (err) {
+        console.error('Electron linkGoogleAccount error:', err);
+        return { success: false, error: err.message };
+      }
+    }
+
+    // Web Mode Session fallback
+    const registryKey = 'mycfo_web_users_registry';
+    let users = [];
+    try {
+      const raw = localStorage.getItem(registryKey);
+      if (raw) users = JSON.parse(raw);
+    } catch {}
+
+    const user = users.find(u => u.username.toLowerCase() === targetUser.toLowerCase());
+    if (!user) {
+      return { success: false, error: `User "${targetUser}" not found in registry.` };
+    }
+
+    if (googleId) {
+      const existing = users.find(u => u.googleId === googleId && u.username.toLowerCase() !== targetUser.toLowerCase());
+      if (existing) {
+        return { success: false, error: `This Google account is already linked to user "${existing.username}".` };
+      }
+    }
+
+    if (email) {
+      const existingEmail = users.find(u => u.email && u.email.toLowerCase() === email && u.username.toLowerCase() !== targetUser.toLowerCase());
+      if (existingEmail) {
+        return { success: false, error: `The email ${email} is already associated with user "${existingEmail.username}".` };
+      }
+    }
+
+    if (googleId) user.googleId = googleId;
+    if (email && !user.email) user.email = email;
+    try {
+      localStorage.setItem(registryKey, JSON.stringify(users));
+    } catch {}
+
+    return { success: true, username: user.username };
+  }
+
+  async establishRestoreSession({ username, email = null, googleId = null } = {}) {
+    const targetUser = (username || this.getCurrentUser() || 'CFO Executive').trim();
+    const api = (typeof window !== "undefined") && (window.electronAPI || window.api);
+    if (api && api.restoreSession) {
+      try {
+        const res = await api.restoreSession({ username: targetUser, email, googleId });
+        if (res && res.success) {
+          this.setCurrentUser(res.username || targetUser);
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('mycfo_current_user', res.username || targetUser);
+          }
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('mycfo_session', 'true');
+          }
+          return res;
+        }
+      } catch (err) {
+        console.warn('Electron restoreSession error:', err);
+      }
+    }
+
+    // Web Mode Session fallback
+    const registryKey = 'mycfo_web_users_registry';
+    let users = [];
+    try {
+      const raw = localStorage.getItem(registryKey);
+      if (raw) users = JSON.parse(raw);
+    } catch {}
+
+    let user = users.find(u =>
+      (googleId && u.googleId === googleId) ||
+      (email && u.email && u.email.toLowerCase() === email.toLowerCase()) ||
+      u.username.toLowerCase() === targetUser.toLowerCase()
+    );
+
+    if (!user) {
+      user = {
+        username: targetUser,
+        email: email || null,
+        googleId: googleId || null,
+        passwordHash: 'restored_session',
+        secretQuestion: 'Restored from Backup',
+        secretAnswer: 'restored',
+        createdAt: new Date().toISOString()
+      };
+      users.push(user);
+    } else {
+      if (googleId && !user.googleId) user.googleId = googleId;
+      if (email && !user.email) user.email = email;
+    }
+
+    try {
+      localStorage.setItem(registryKey, JSON.stringify(users));
+      localStorage.setItem('mycfo_current_user', user.username);
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('mycfo_session', 'true');
+      }
+    } catch {}
+
+    this.setCurrentUser(user.username);
+    return { success: true, username: user.username };
+  }
+
   async deleteAccount(customUser = null, options = {}) {
     const targetUser = (customUser || this.getCurrentUser() || '').trim();
     if (!targetUser) {

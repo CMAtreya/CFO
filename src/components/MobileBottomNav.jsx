@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { theme } from '../utils/constants';
 import { DB } from '../utils/db';
 import { getFamilyAvatar, generateInitialsAvatarSvg } from '../utils/avatarHelper';
+import { useModalScrollLock } from './SharedComponents';
 
 export default function MobileBottomNav({
   activeSection = 'dashboard',
@@ -14,6 +16,9 @@ export default function MobileBottomNav({
 }) {
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [showAssetsPicker, setShowAssetsPicker] = useState(false);
+
+  // Background page scroll lock when bottom sheet popups are open
+  useModalScrollLock(showAssetsPicker || showMoreDrawer);
 
   // Active state matching
   const isDashboardActive = activeSection === 'dashboard' && (activeTopTab === 'portfolio' || !activeTopTab);
@@ -348,28 +353,35 @@ export default function MobileBottomNav({
       </nav>
 
       {/* ── Quick Assets Picker Bottom Sheet ───────────────────────── */}
-      {showAssetsPicker && (
+      {showAssetsPicker && typeof document !== 'undefined' && createPortal(
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 9995,
-            background: 'rgba(0, 0, 0, 0.45)',
-            backdropFilter: 'blur(6px)',
+            zIndex: 9999,
+            backgroundColor: 'rgba(0, 31, 21, 0.72)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
             display: 'flex',
             alignItems: 'flex-end',
+            justifyContent: 'center',
+            boxSizing: 'border-box',
           }}
           onClick={() => setShowAssetsPicker(false)}
         >
           <div
             style={{
               width: '100%',
+              maxWidth: '560px',
               background: '#ffffff',
               borderRadius: '24px 24px 0 0',
-              padding: '20px 18px calc(76px + env(safe-area-inset-bottom, 0px)) 18px',
-              boxShadow: '0 -10px 40px rgba(0,0,0,0.2)',
-              maxHeight: '85vh',
+              padding: '20px 16px calc(76px + env(safe-area-inset-bottom, 16px)) 16px',
+              boxShadow: '0 -10px 40px rgba(0, 31, 21, 0.3)',
+              maxHeight: 'min(85vh, 85dvh)',
               overflowY: 'auto',
+              boxSizing: 'border-box',
+              overscrollBehavior: 'contain',
+              WebkitOverflowScrolling: 'touch',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -379,7 +391,7 @@ export default function MobileBottomNav({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#181c1a' }}>Assets & Portfolios</h3>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#002d1f' }}>Assets & Portfolios</h3>
                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#6f7973' }}>Jump directly into asset ledgers</p>
               </div>
               <button
@@ -390,17 +402,18 @@ export default function MobileBottomNav({
                   fontWeight: 700,
                   color: '#004532',
                   background: 'rgba(0, 69, 50, 0.08)',
-                  padding: '6px 12px',
+                  padding: '6px 14px',
                   borderRadius: '100px',
                   border: 'none',
                   cursor: 'pointer',
+                  flexShrink: 0
                 }}
               >
                 All Assets
               </button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', width: '100%', boxSizing: 'border-box' }}>
               {assetCategories.map(cat => (
                 <button
                   key={cat.id}
@@ -409,34 +422,37 @@ export default function MobileBottomNav({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '10px',
-                    padding: '12px',
+                    gap: '8px',
+                    padding: '10px 12px',
                     borderRadius: '14px',
                     background: '#f8faf7',
                     border: '1px solid rgba(0, 45, 31, 0.08)',
                     textAlign: 'left',
                     cursor: 'pointer',
+                    minWidth: 0,
+                    width: '100%',
+                    boxSizing: 'border-box',
                   }}
                 >
                   <div
                     style={{
-                      width: '36px',
-                      height: '36px',
+                      width: '34px',
+                      height: '34px',
                       borderRadius: '10px',
                       background: `${cat.color}15`,
                       color: cat.color,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      shrink: 0,
+                      flexShrink: 0,
                     }}
                   >
-                    <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>
                       {cat.icon}
                     </span>
                   </div>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#181c1a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#181c1a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {cat.label}
                     </div>
                   </div>
@@ -444,32 +460,40 @@ export default function MobileBottomNav({
               ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── More Options Bottom Sheet ──────────────────────────────── */}
-      {showMoreDrawer && (
+      {showMoreDrawer && typeof document !== 'undefined' && createPortal(
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 9995,
-            background: 'rgba(0, 0, 0, 0.45)',
-            backdropFilter: 'blur(6px)',
+            zIndex: 9999,
+            backgroundColor: 'rgba(0, 31, 21, 0.72)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
             display: 'flex',
             alignItems: 'flex-end',
+            justifyContent: 'center',
+            boxSizing: 'border-box',
           }}
           onClick={() => setShowMoreDrawer(false)}
         >
           <div
             style={{
               width: '100%',
+              maxWidth: '560px',
               background: '#ffffff',
               borderRadius: '24px 24px 0 0',
-              padding: '20px 18px calc(80px + env(safe-area-inset-bottom, 0px)) 18px',
-              boxShadow: '0 -10px 40px rgba(0,0,0,0.2)',
-              maxHeight: '85vh',
+              padding: '20px 16px calc(80px + env(safe-area-inset-bottom, 16px)) 16px',
+              boxShadow: '0 -10px 40px rgba(0, 31, 21, 0.3)',
+              maxHeight: 'min(85vh, 85dvh)',
               overflowY: 'auto',
+              boxSizing: 'border-box',
+              overscrollBehavior: 'contain',
+              WebkitOverflowScrolling: 'touch',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -480,7 +504,7 @@ export default function MobileBottomNav({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#181c1a' }}>Private Office Tools</h3>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#002d1f' }}>Private Office Tools</h3>
                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#6f7973' }}>Protection, planning & settings</p>
               </div>
               <button
@@ -497,6 +521,7 @@ export default function MobileBottomNav({
                   justifyContent: 'center',
                   color: '#404944',
                   cursor: 'pointer',
+                  flexShrink: 0
                 }}
               >
                 <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>close</span>
@@ -504,7 +529,7 @@ export default function MobileBottomNav({
             </div>
 
             {/* List of tools */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', boxSizing: 'border-box' }}>
               {moreItems.map(item => (
                 <button
                   key={item.id}
@@ -519,7 +544,7 @@ export default function MobileBottomNav({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '14px',
+                    gap: '12px',
                     padding: '12px 14px',
                     borderRadius: '14px',
                     background: '#f8faf7',
@@ -527,6 +552,8 @@ export default function MobileBottomNav({
                     cursor: 'pointer',
                     textAlign: 'left',
                     width: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box'
                   }}
                 >
                   <div
@@ -539,7 +566,7 @@ export default function MobileBottomNav({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      shrink: 0,
+                      flexShrink: 0,
                     }}
                   >
                     <span className="material-symbols-outlined" style={{ fontSize: '22px' }}>
@@ -554,7 +581,7 @@ export default function MobileBottomNav({
                       {item.desc}
                     </div>
                   </div>
-                  <span className="material-symbols-outlined" style={{ fontSize: '18px', color: '#a0aaa3' }}>
+                  <span className="material-symbols-outlined" style={{ fontSize: '18px', color: '#a0aaa3', flexShrink: 0 }}>
                     chevron_right
                   </span>
                 </button>
@@ -571,7 +598,7 @@ export default function MobileBottomNav({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '14px',
+                    gap: '12px',
                     padding: '12px 14px',
                     borderRadius: '14px',
                     background: 'rgba(186, 26, 26, 0.06)',
@@ -579,6 +606,8 @@ export default function MobileBottomNav({
                     cursor: 'pointer',
                     textAlign: 'left',
                     width: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box',
                     marginTop: '8px',
                   }}
                 >
@@ -592,7 +621,7 @@ export default function MobileBottomNav({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      shrink: 0,
+                      flexShrink: 0,
                     }}
                   >
                     <span className="material-symbols-outlined" style={{ fontSize: '22px' }}>
@@ -611,7 +640,8 @@ export default function MobileBottomNav({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

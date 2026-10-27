@@ -2122,135 +2122,196 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
       </div>
 
       {/* ─── MODAL 1: ASSUMPTIONS ───────────────────────────────────────────────── */}
-      {activeModal === 'assumptions' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center pb-4 border-b border-[#bfc9c2]/30 mb-4">
-              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+      {activeModal === 'assumptions' && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+          style={{
+            zIndex: 9999,
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100vw',
+            height: '100vh',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveModal(null);
+          }}
+        >
+          <div 
+            className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bfc9c2]/40 max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden animate-fadeIn my-auto z-10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 sm:p-6 pb-4 border-b border-[#bfc9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex justify-between items-center shrink-0">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2 m-0">
                 <span className="material-symbols-outlined text-[#1b6b51]">tune</span>
                 Retirement Plan Assumptions
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
+              <button 
+                type="button"
+                onClick={() => setActiveModal(null)} 
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+                aria-label="Close"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
             </div>
 
-            <form onSubmit={handleSaveAssumptions} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Current Age</label>
-                  <input 
-                    type="number" 
-                    min="18"
-                    max="100"
-                    value={formAssumption.currentAge} 
-                    onChange={e => setFormAssumption({ ...formAssumption, currentAge: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
+            <div className="p-6 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
+              <form onSubmit={handleSaveAssumptions} className="space-y-4">
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Current Age</label>
+                    <input 
+                      type="number" 
+                      min="18"
+                      max="100"
+                      value={formAssumption.currentAge} 
+                      onChange={e => setFormAssumption({ ...formAssumption, currentAge: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Retirement Age</label>
+                    <input 
+                      type="number" 
+                      min="25"
+                      max="100"
+                      value={formAssumption.retirementAge} 
+                      onChange={e => setFormAssumption({ ...formAssumption, retirementAge: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Target Age (Life Expectancy)</label>
+                    <input 
+                      type="number" 
+                      min="50"
+                      max="120"
+                      value={formAssumption.targetAge} 
+                      onChange={e => setFormAssumption({ ...formAssumption, targetAge: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Pre-Retirement Return (%)</label>
+                    <input 
+                      type="number" 
+                      step="0.1" 
+                      min="1"
+                      max="50"
+                      value={formAssumption.preRetirementRate} 
+                      onChange={e => setFormAssumption({ ...formAssumption, preRetirementRate: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Post-Retirement Return (%)</label>
+                    <input 
+                      type="number" 
+                      step="0.1" 
+                      min="1"
+                      max="30"
+                      value={formAssumption.postRetirementRate} 
+                      onChange={e => setFormAssumption({ ...formAssumption, postRetirementRate: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Inflation Rate CPI (%)</label>
+                    <input 
+                      type="number" 
+                      step="0.1" 
+                      min="1"
+                      max="25"
+                      value={formAssumption.inflationRate} 
+                      onChange={e => setFormAssumption({ ...formAssumption, inflationRate: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#404944] mb-1">Healthcare Inflation (%)</label>
+                    <input 
+                      type="number" 
+                      step="0.1" 
+                      min="1"
+                      max="30"
+                      value={formAssumption.healthcareInflationRate} 
+                      onChange={e => setFormAssumption({ ...formAssumption, healthcareInflationRate: e.target.value })}
+                      className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
+                      required
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Retirement Age</label>
-                  <input 
-                    type="number" 
-                    min="25"
-                    max="100"
-                    value={formAssumption.retirementAge} 
-                    onChange={e => setFormAssumption({ ...formAssumption, retirementAge: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Target Age (Life Expectancy)</label>
-                  <input 
-                    type="number" 
-                    min="50"
-                    max="120"
-                    value={formAssumption.targetAge} 
-                    onChange={e => setFormAssumption({ ...formAssumption, targetAge: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Pre-Retirement Return (%)</label>
-                  <input 
-                    type="number" 
-                    step="0.1" 
-                    min="1"
-                    max="50"
-                    value={formAssumption.preRetirementRate} 
-                    onChange={e => setFormAssumption({ ...formAssumption, preRetirementRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Post-Retirement Return (%)</label>
-                  <input 
-                    type="number" 
-                    step="0.1" 
-                    min="1"
-                    max="30"
-                    value={formAssumption.postRetirementRate} 
-                    onChange={e => setFormAssumption({ ...formAssumption, postRetirementRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Inflation Rate CPI (%)</label>
-                  <input 
-                    type="number" 
-                    step="0.1" 
-                    min="1"
-                    max="25"
-                    value={formAssumption.inflationRate} 
-                    onChange={e => setFormAssumption({ ...formAssumption, inflationRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#404944] mb-1">Healthcare Inflation (%)</label>
-                  <input 
-                    type="number" 
-                    step="0.1" 
-                    min="1"
-                    max="30"
-                    value={formAssumption.healthcareInflationRate} 
-                    onChange={e => setFormAssumption({ ...formAssumption, healthcareInflationRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#bfc9c2] rounded-lg text-sm focus:outline-none focus:border-[#1b6b51]"
-                    required
-                  />
-                </div>
-              </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-[#bfc9c2]/30">
-                <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-lg text-xs font-bold cursor-pointer">Cancel</button>
-                <button type="submit" className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold hover:bg-[#14533e] cursor-pointer">Save &amp; Recalculate</button>
-              </div>
-            </form>
+                <div className="flex justify-end gap-3 pt-4 border-t border-[#bfc9c2]/30">
+                  <button type="button" onClick={() => setActiveModal(null)} className="px-4 py-2 border border-[#bfc9c2] rounded-xl text-xs font-bold cursor-pointer bg-white hover:bg-gray-50 transition-colors">Cancel</button>
+                  <button type="submit" className="px-5 py-2 bg-[#004532] text-white rounded-xl text-xs font-bold hover:bg-[#002d1f] cursor-pointer border-none shadow-sm transition-colors">Save &amp; Recalculate</button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* ─── MODAL 2: EARNINGS / INCOME SOURCES ───────────────────────────────── */}
-      {activeModal === 'earnings' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
-              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+      {activeModal === 'earnings' && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+          style={{
+            zIndex: 9999,
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100vw',
+            height: '100vh',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              handleCancelEditIncome();
+              setActiveModal(null);
+            }
+          }}
+        >
+          <div 
+            className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bfc9c2]/40 max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden animate-fadeIn my-auto z-10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 sm:p-6 pb-4 border-b border-[#bfc9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex justify-between items-center shrink-0">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2 m-0">
                 <span className="material-symbols-outlined text-[#1b6b51]">payments</span>
                 Manage Income Sources &amp; Earnings
               </h3>
               <button 
+                type="button"
                 onClick={() => {
                   handleCancelEditIncome();
                   setActiveModal(null);
                 }} 
-                className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none"
-              >✕</button>
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+                aria-label="Close"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
             </div>
+
+            <div className="p-6 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
 
             {incomeSources.length > 0 ? (
               <div className="space-y-3 max-h-[240px] overflow-y-auto mb-4 pr-1">
@@ -2400,30 +2461,62 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </form>
           </div>
         </div>
-      )}
+      </div>,
+      document.body
+    ) : null)}
 
       {/* ─── MODAL 3: ANNUAL EXPENSES & LIVE INSURANCE ─────────────────────────── */}
-      {activeModal === 'expenses' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-xl w-full p-6 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
+      {activeModal === 'expenses' && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+          style={{
+            zIndex: 9999,
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100vw',
+            height: '100vh',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              handleCancelEditExpense();
+              setActiveModal(null);
+            }
+          }}
+        >
+          <div 
+            className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bfc9c2]/40 max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-fadeIn my-auto z-10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 sm:p-6 pb-4 border-b border-[#bfc9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex justify-between items-center shrink-0">
               <div>
-                <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+                <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2 m-0">
                   <span className="material-symbols-outlined text-[#725c00]">shopping_cart</span>
                   Annual Expenses &amp; Insurance Outflows
                 </h3>
-                <p className="text-xs text-[#404944] mt-0.5">
+                <p className="text-xs text-[#404944] mt-0.5 m-0">
                   Total Annual Outflow: <strong className="text-[#002d1f] font-extrabold">{formatINR(totalAnnualExpenses, true)} / yr</strong> ({formatINR(Math.round(totalAnnualExpenses / 12))} / mo)
                 </p>
               </div>
               <button 
+                type="button"
                 onClick={() => {
                   handleCancelEditExpense();
                   setActiveModal(null);
                 }} 
-                className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none"
-              >✕</button>
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+                aria-label="Close"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
             </div>
+
+            <div className="p-6 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
 
             {/* SECTION A: Live Insurance Portfolio Integration (Auto-synced from Insurance Module) */}
             <div className="mb-5 p-3.5 bg-[#f1f4f0] rounded-xl border border-[#bfc9c2]/40">
@@ -2631,25 +2724,57 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </form>
           </div>
         </div>
-      )}
+      </div>,
+      document.body
+    ) : null)}
 
       {/* ─── MODAL 4: LIFE EVENTS ─────────────────────────────────────────────── */}
-      {activeModal === 'life_events' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
-              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+      {activeModal === 'life_events' && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+          style={{
+            zIndex: 9999,
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100vw',
+            height: '100vh',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              handleCancelEditLifeEvent();
+              setActiveModal(null);
+            }
+          }}
+        >
+          <div 
+            className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bfc9c2]/40 max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden animate-fadeIn my-auto z-10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 sm:p-6 pb-4 border-b border-[#bfc9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex justify-between items-center shrink-0">
+              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2 m-0">
                 <span className="material-symbols-outlined text-[#ba1a1a]">flag</span>
                 Manage Planned Life Events
               </h3>
               <button 
+                type="button"
                 onClick={() => {
                   handleCancelEditLifeEvent();
                   setActiveModal(null);
                 }} 
-                className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none"
-              >✕</button>
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+                aria-label="Close"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
             </div>
+
+            <div className="p-6 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
 
             {lifeEvents.length > 0 ? (
               <div className="space-y-2 max-h-[240px] overflow-y-auto mb-4 pr-1">
@@ -2808,48 +2933,69 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
             </form>
           </div>
         </div>
-      )}
+      </div>,
+      document.body
+    ) : null)}
 
       {/* ─── MODAL 5: FINANCIAL ASSETS BREAKDOWN (Live Holdings) ────────────────── */}
-      {activeModal === 'financial_assets' && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-[#bfc9c2]/40 max-w-lg w-full p-6 animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center pb-3 border-b border-[#bfc9c2]/30 mb-4">
-              <h3 className="text-lg font-bold text-[#002d1f] flex items-center gap-2">
+      {activeModal === 'financial_assets' && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4"
+          style={{
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveModal(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bfc9c2]/40 max-w-lg w-full overflow-hidden flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center p-5 border-b border-[#bfc9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4]">
+              <h3 className="text-base sm:text-lg font-bold text-[#002d1f] flex items-center gap-2 m-0">
                 <span className="material-symbols-outlined text-[#1b6b51]">pie_chart</span>
                 Live Financial Assets Allocation
               </h3>
-              <button onClick={() => setActiveModal(null)} className="text-[#404944] hover:text-[#191c1a] text-xl cursor-pointer bg-transparent border-none">✕</button>
+              <button 
+                type="button" 
+                onClick={() => setActiveModal(null)} 
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
             </div>
 
-            <div className="text-sm mb-4 text-[#404944]">
-              Total Live Financial Assets: <span className="font-extrabold text-[#002d1f] text-lg ml-2">{formatINR(liveCorpusData.financialAssets, true)}</span>
+            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[70vh]">
+              <div className="text-sm text-[#404944] bg-[#f8faf6] p-3 rounded-xl border border-[#bfc9c2]/30 flex items-center justify-between">
+                <span>Total Live Financial Assets:</span>
+                <span className="font-extrabold text-[#002d1f] text-base sm:text-lg">{formatINR(liveCorpusData.financialAssets, true)}</span>
+              </div>
+
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between p-3 bg-white rounded-xl border border-[#bfc9c2]/30 shadow-xs">
+                  <span className="text-[#404944] font-medium">1. Mutual Funds</span>
+                  <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.mf, true)}</span>
+                </div>
+                <div className="flex justify-between p-3 bg-white rounded-xl border border-[#bfc9c2]/30 shadow-xs">
+                  <span className="text-[#404944] font-medium">2. Direct Equities (Stocks)</span>
+                  <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.stocks, true)}</span>
+                </div>
+                <div className="flex justify-between p-3 bg-white rounded-xl border border-[#bfc9c2]/30 shadow-xs">
+                  <span className="text-[#404944] font-medium">3. Retirals (EPF/NPS/PPF)</span>
+                  <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.retirals, true)}</span>
+                </div>
+                <div className="flex justify-between p-3 bg-white rounded-xl border border-[#bfc9c2]/30 shadow-xs">
+                  <span className="text-[#404944] font-medium">4. Fixed Deposits &amp; Savings</span>
+                  <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.fd + liveCorpusData.savings, true)}</span>
+                </div>
+                <div className="flex justify-between p-3 bg-white rounded-xl border border-[#bfc9c2]/30 shadow-xs">
+                  <span className="text-[#404944] font-medium">5. Bonds, Commodities &amp; PMS</span>
+                  <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.bonds + liveCorpusData.commodities + liveCorpusData.pms, true)}</span>
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-2 text-sm mb-4">
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
-                <span>1. Mutual Funds</span>
-                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.mf, true)}</span>
-              </div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
-                <span>2. Direct Equities (Stocks)</span>
-                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.stocks, true)}</span>
-              </div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
-                <span>3. Retirals (EPF/NPS/PPF)</span>
-                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.retirals, true)}</span>
-              </div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
-                <span>4. Fixed Deposits &amp; Savings</span>
-                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.fd + liveCorpusData.savings, true)}</span>
-              </div>
-              <div className="flex justify-between p-2.5 bg-[#f8faf6] rounded border border-[#bfc9c2]/20">
-                <span>5. Bonds, Commodities &amp; PMS</span>
-                <span className="font-bold text-[#002d1f]">{formatINR(liveCorpusData.bonds + liveCorpusData.commodities + liveCorpusData.pms, true)}</span>
-              </div>
-            </div>
-
-            <div className="flex justify-between items-center pt-2 border-t border-[#bfc9c2]/30">
+            <div className="flex justify-between items-center p-4 border-t border-[#bfc9c2]/30 bg-[#f8faf6]">
               <button 
                 type="button"
                 onClick={() => {
@@ -2857,23 +3003,40 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   if (onNavigateToTab) onNavigateToTab('assets');
                   if (onNavigateToSection) onNavigateToSection('assets');
                 }} 
-                className="px-4 py-2 bg-[#002d1f] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#002116] border-none"
+                className="px-4 py-2 bg-[#002d1f] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#002116] border-none transition-colors"
               >
                 <span className="material-symbols-outlined text-[16px]">account_balance_wallet</span>
                 Open Asset Workspace
               </button>
-              <button type="button" onClick={() => setActiveModal(null)} className="px-5 py-2 bg-[#1b6b51] text-white rounded-lg text-xs font-bold cursor-pointer border-none">Close</button>
+              <button 
+                type="button" 
+                onClick={() => setActiveModal(null)} 
+                className="px-5 py-2 bg-[#1b6b51] hover:bg-[#14533f] text-white rounded-xl text-xs font-bold cursor-pointer border-none transition-colors"
+              >
+                Close
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* ─── MODAL: ONE-TIME EXPENSE GAP POPUP ──────────────────────────────────── */}
-      {showExpenseGapPopup && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-[#bfc9c2]/40 max-w-md w-full p-6 animate-in fade-in zoom-in-95">
+      {showExpenseGapPopup && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4"
+          style={{
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowExpenseGapPopup(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bfc9c2]/40 max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-200 my-auto">
             <div className="flex items-start gap-3.5 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-800 shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 flex items-center justify-center text-amber-800 shrink-0">
                 <span className="material-symbols-outlined text-2xl">warning</span>
               </div>
               <div className="flex-1">
@@ -2884,7 +3047,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   <button 
                     type="button"
                     onClick={() => setShowExpenseGapPopup(false)} 
-                    className="text-[#404944] hover:text-[#191c1a] text-lg font-bold cursor-pointer bg-transparent border-none p-0 leading-none ml-2"
+                    className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0 ml-2"
                   >
                     ✕
                   </button>
@@ -2895,7 +3058,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               </div>
             </div>
 
-            <div className="p-3 bg-[#f8faf6] rounded-xl border border-[#bfc9c2]/20 mb-5 text-xs text-[#404944] space-y-1.5">
+            <div className="p-3.5 bg-[#f8faf6] rounded-2xl border border-[#bfc9c2]/30 mb-5 text-xs text-[#404944] space-y-2">
               <div className="flex justify-between">
                 <span>Insurance Premiums:</span>
                 <span className="font-bold text-[#002d1f]">{formatINR(liveInsuranceAnnualPremium, true)} / yr</span>
@@ -2904,7 +3067,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                 <span>Total Tracked Expenses:</span>
                 <span className="font-bold text-[#002d1f]">{formatINR(totalAnnualExpenses, true)} / yr</span>
               </div>
-              <div className="flex justify-between border-t border-[#bfc9c2]/20 pt-1">
+              <div className="flex justify-between border-t border-[#bfc9c2]/20 pt-1.5">
                 <span>Expense at Ret. (Age {safeAssumptions.retirementAge}):</span>
                 <span className="font-bold text-[#ba1a1a]">{formatINR(calculations.monthlyExpenseAtRetirement, true)} / mo</span>
               </div>
@@ -2914,7 +3077,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               <button 
                 type="button" 
                 onClick={() => setShowExpenseGapPopup(false)}
-                className="px-4 py-2 text-xs font-bold text-[#404944] hover:text-[#191c1a] border border-[#bfc9c2]/50 hover:bg-[#ecefeb] rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-bold text-[#404944] hover:text-[#191c1a] border border-[#bfc9c2]/50 hover:bg-[#ecefeb] rounded-xl transition-colors cursor-pointer"
               >
                 Dismiss
               </button>
@@ -2925,15 +3088,16 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                   handleCancelEditExpense();
                   setActiveModal('expenses');
                 }}
-                className="px-4 py-2 bg-[#805000] hover:bg-[#664000] text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer border-none shadow-xs"
+                className="px-4 py-2 bg-[#805000] hover:bg-[#664000] text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer border-none shadow-xs"
               >
                 <span className="material-symbols-outlined text-[15px]">add</span>
                 Add Household Expenses
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* ─── MODAL: YEAR-BY-YEAR CASH FLOW & WEALTH SCHEDULE ─────────────────── */}
       {activeModal === 'schedule' && (typeof document !== 'undefined' ? createPortal(

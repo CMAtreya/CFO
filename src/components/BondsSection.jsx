@@ -1555,19 +1555,25 @@ export default function BondsSection({ owners, showToast, onNavigateToSection, o
       {/* Drawer Form Modal */}
       {(() => {
         const modalContent = (
-          <div className={`fixed inset-0 z-[100] flex justify-end overscroll-contain transition-opacity duration-300 ${showDrawer ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-            {/* Overlay */}
+          <div 
+            className={`fixed inset-0 z-[9999] overscroll-contain ${showDrawer ? "visible pointer-events-auto" : "invisible pointer-events-none"}`}
+          >
             <div 
-              className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+              className={`fixed inset-0 transition-opacity duration-300 ${showDrawer ? "opacity-100" : "opacity-0"}`}
+              style={{
+                backgroundColor: 'rgba(0, 31, 21, 0.72)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)'
+              }}
               onClick={() => setShowDrawer(false)}
               onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
             />
-            
-            {/* Drawer content */}
-            <div className={`asset-drawer-panel relative w-full max-w-lg bg-white shadow-2xl h-full max-h-screen flex flex-col overflow-hidden overscroll-contain transition-transform duration-300 ease-in-out z-10 border-l border-[#bec9c2] ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}>
-                
-                {/* Header */}
+            <div 
+              className={`asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-white shadow-2xl border-l border-[#bec9c2] transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${showDrawer ? "translate-x-0" : "translate-x-full"}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
                 <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
                   <div>
                     <h2 className="asset-drawer-title text-xl font-bold text-[#002d1f] tracking-tight m-0">

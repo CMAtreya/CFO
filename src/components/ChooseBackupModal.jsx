@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { getRegionLocale } from '../utils/localeConfig';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 export default function ChooseBackupModal({
   isOpen,
@@ -12,6 +13,7 @@ export default function ChooseBackupModal({
   title = 'Choose Cloud Backup Version',
   description = 'Select which backup version from your Google Drive you would like to restore into your workspace.'
 }) {
+  useModalScrollLock(isOpen);
   const [selectedId, setSelectedId] = useState(() => distinctVersions[0]?.id || null);
   const [expandedDetailsId, setExpandedDetailsId] = useState(null);
 
@@ -83,14 +85,9 @@ export default function ChooseBackupModal({
 
   const modalContent = (
     <div 
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isLoading) {
-          onClose();
-        }
-      }}
-      className="fixed inset-0 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fadeIn" 
-      style={{ 
-        fontFamily: 'Inter, sans-serif',
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
         position: 'fixed',
         top: 0,
         left: 0,
@@ -98,20 +95,20 @@ export default function ChooseBackupModal({
         bottom: 0,
         width: '100vw',
         height: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 99999,
-        overflowY: 'auto'
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isLoading) {
+          onClose();
+        }
       }}
     >
+
       <div 
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95"
-        style={{
-          margin: 'auto',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.05)'
-        }}
+        className="relative bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden z-10 my-auto animate-fadeIn"
       >
         
         {/* Modal Header */}

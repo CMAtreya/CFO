@@ -230,11 +230,15 @@ export const RegisterScreen = ({ onNavigateToLogin, onAuthenticated, theme = { t
       });
 
       if (result && result.success) {
-        setFormSuccess(`Signed in as ${result.userProfile?.email || result.username}! Entering Family Office profile...`);
+        if (result.autoRestored) {
+          setFormSuccess(`Welcome back! Automatically restored ${result.restoredCount} records from Google Drive. Entering workspace...`);
+        } else {
+          setFormSuccess(`Signed in as ${result.userProfile?.email || result.username}! Entering Family Office profile...`);
+        }
 
         setTimeout(() => {
           if (onAuthenticated) {
-            onAuthenticated(result.username, 'owners', result.isNewSignup);
+            onAuthenticated(result.username, result.autoRestored ? 'dashboard' : 'owners', result.isNewSignup);
           } else if (onNavigateToLogin) {
             onNavigateToLogin();
           }
@@ -418,19 +422,24 @@ export const RegisterScreen = ({ onNavigateToLogin, onAuthenticated, theme = { t
                   type="button"
                   onClick={() => setShowRestoreModal(true)}
                   style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#0a422d',
-                    fontSize: '12px',
-                    fontWeight: '600',
+                    background: 'rgba(0, 69, 50, 0.04)',
+                    border: '1px solid rgba(0, 69, 50, 0.12)',
+                    color: '#004532',
+                    fontSize: '12.5px',
+                    fontWeight: '700',
                     cursor: 'pointer',
+                    padding: '7px 14px',
+                    borderRadius: '8px',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '4px'
+                    gap: '6px',
+                    transition: 'all 0.15s ease'
                   }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(0, 69, 50, 0.08)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(0, 69, 50, 0.04)')}
                 >
-                  <span>☁️</span>
-                  <span>Migrating from another laptop? Restore Backup</span>
+                  <span className="material-symbols-outlined text-[15px]">cloud_sync</span>
+                  <span>Restore from Backup (Google Drive / Local File)</span>
                 </button>
               </div>
             </form>
@@ -441,7 +450,7 @@ export const RegisterScreen = ({ onNavigateToLogin, onAuthenticated, theme = { t
           isOpen={showRestoreModal}
           onClose={() => setShowRestoreModal(false)}
           onRestored={(user) => {
-            if (onAuthenticated) onAuthenticated(user);
+            if (onAuthenticated) onAuthenticated(user, 'dashboard', false);
             else if (onNavigateToLogin) onNavigateToLogin();
           }}
         />

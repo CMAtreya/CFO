@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { DB } from '../utils/db';
 import { fmtSnapshotDateTime, fmtCurr } from '../utils/formatters';
+import { useModalScrollLock } from './SharedComponents';
 import {
   formatINR,
   getOrdinalSuffix,
@@ -42,6 +44,7 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('LIVE');
   const [previewModalImg, setPreviewModalImg] = useState(null);
   const [hoveredRiskSegment, setHoveredRiskSegment] = useState(null);
+  useModalScrollLock(!!previewModalImg);
 
   // Tax Report Generator State (Backend preserved for future implementation)
   const [generatingTaxPdf, setGeneratingTaxPdf] = useState(false);
@@ -2115,40 +2118,53 @@ export default function ReportsSection({ owners = [], setOwners, showToast, onNa
         </div>
 
         {/* Snapshot Preview Modal */}
-        {previewModalImg && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl relative">
-              <div className="flex justify-between items-center border-b border-[#e1e3e0] pb-3">
-                <h3 className="text-base font-extrabold text-[#002d1f] m-0">Historical Snapshot Certificate Preview</h3>
+        {previewModalImg && typeof document !== 'undefined' && createPortal(
+          <div 
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+            onClick={(e) => { if (e.target === e.currentTarget) setPreviewModalImg(null); }}
+          >
+            <div className="bg-white rounded-2xl sm:rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+              <div className="flex justify-between items-center px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-lg">image</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#002d1f] tracking-tight m-0">Historical Snapshot Certificate Preview</h3>
+                </div>
                 <button
+                  type="button"
                   onClick={() => setPreviewModalImg(null)}
-                  className="p-1.5 text-gray-500 hover:text-gray-900 rounded-lg border-none bg-transparent cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
                 >
-                  <span className="material-symbols-outlined">close</span>
+                  ✕
                 </button>
               </div>
               
-              <div className="w-full flex justify-center">
-                <img src={previewModalImg} alt="Snapshot Certificate" className="max-w-full rounded-xl border shadow-md" />
+              <div className="p-6 overflow-y-auto custom-scrollbar flex justify-center flex-1 min-h-0 bg-[#f8faf6]">
+                <img src={previewModalImg} alt="Snapshot Certificate" className="max-w-full rounded-2xl border border-[#bec9c2]/40 shadow-lg object-contain" />
               </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex justify-end gap-3 p-4 border-t border-[#bec9c2]/30 bg-white shrink-0">
                 <button
+                  type="button"
                   onClick={() => setPreviewModalImg(null)}
-                  className="px-4 py-2 bg-[#f1f4f0] text-[#191c1a] font-bold text-xs rounded-lg border-none cursor-pointer"
+                  className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
                 >
                   Close
                 </button>
                 <a
                   href={previewModalImg}
                   download={`Snapshot_Certificate_${Date.now()}.png`}
-                  className="px-4 py-2 bg-[#002d1f] text-white font-bold text-xs rounded-lg no-underline inline-block"
+                  className="px-5 py-2 bg-[#002d1f] text-white font-bold text-xs rounded-lg hover:bg-[#002116] shadow-sm no-underline inline-flex items-center gap-1.5 cursor-pointer"
                 >
+                  <span className="material-symbols-outlined text-[16px]">download</span>
                   Download Image
                 </a>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
       </div>

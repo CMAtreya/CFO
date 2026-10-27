@@ -1,5 +1,5 @@
 /**
- * MyCFO V10.1 — Sovereign Offline-First Service Worker
+ * MyCFO V10.2 — Sovereign Offline-First Service Worker
  * Ensures full PWA compliance for 1-click install on Android, iOS, and Desktop.
  */
 

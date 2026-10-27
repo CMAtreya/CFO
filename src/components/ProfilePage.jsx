@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DB } from '../utils/db';
 import { fmtCurr, fmtSnapshotDateTime, today, genId } from '../utils/formatters';
-import { ConfirmDialog } from './SharedComponents';
+import { ConfirmDialog, useModalScrollLock } from './SharedComponents';
 import ProfilePhotoModal from './ProfilePhotoModal';
 import DeleteOwnerConfirmModal from './DeleteOwnerConfirmModal';
 import SettingsSection from './SettingsSection';
@@ -186,6 +187,8 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
     return Array.isArray(raw) ? raw : [];
   });
   const [deleteSnapshotId, setDeleteSnapshotId] = useState(null);
+
+  useModalScrollLock(showMemberModal || isEditingOffice || !!previewImage || showDeleteModal || !!deleteSnapshotId || showPhotoModal);
 
   // Cross-component update listeners
   useEffect(() => {
@@ -1815,28 +1818,34 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
       )}
 
       {/* MODAL: ADD / EDIT FAMILY MEMBER */}
-      {showMemberModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-lg shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-[#e1e3e0]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#002d1f] text-2xl">
-                  {editingOwner ? 'edit_note' : 'person_add'}
-                </span>
-                <h3 className="text-lg font-black text-[#002d1f] m-0">
+      {showMemberModal && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowMemberModal(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">
+                    {editingOwner ? 'edit_note' : 'person_add'}
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#002d1f] tracking-tight m-0">
                   {editingOwner ? 'Edit Family Member Profile' : 'Add Family Member / Entity'}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowMemberModal(false)}
-                className="text-gray-400 hover:text-gray-700 border-none bg-transparent cursor-pointer font-bold text-lg p-1"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveMember} className="space-y-4">
+            <form onSubmit={handleSaveMember} className="p-6 space-y-4 max-h-[calc(92vh-80px)] overflow-y-auto custom-scrollbar">
               {/* Photo Upload / Capture preview row */}
               <div className="flex items-center gap-3.5 p-3 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/50">
                 <MemberAvatar member={memberForm} size={56} />
@@ -2047,25 +2056,35 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL: EDIT FAMILY OFFICE SETTINGS */}
-      {isEditingOffice && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-md shadow-2xl border border-[#bec9c2]">
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-[#e1e3e0]">
-              <h3 className="text-lg font-black text-[#002d1f] m-0">Edit Family Office Settings</h3>
+      {isEditingOffice && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setIsEditingOffice(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-md shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">corporate_fare</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#002d1f] tracking-tight m-0">Edit Family Office Settings</h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsEditingOffice(false)}
-                className="text-gray-400 hover:text-gray-700 border-none bg-transparent cursor-pointer font-bold text-lg"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveOfficeProfile} className="space-y-4">
+            <form onSubmit={handleSaveOfficeProfile} className="p-6 space-y-4 max-h-[calc(92vh-80px)] overflow-y-auto custom-scrollbar">
               <div>
                 <label className="block text-xs font-bold text-[#404944] mb-1">Family Office Name</label>
                 <input
@@ -2134,16 +2153,21 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* HIGH-RES SNAPSHOT PREVIEW MODAL */}
-      {previewImage && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#002d1f] rounded-3xl p-6 sm:p-8 w-full max-w-4xl shadow-2xl border border-[#b3efd4]/40 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-3">
+      {previewImage && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setPreviewImage(null); }}
+        >
+          <div className="bg-[#002d1f] rounded-2xl sm:rounded-3xl p-6 sm:p-8 w-full max-w-4xl shadow-2xl border border-[#b3efd4]/40 flex flex-col gap-4 max-h-[92vh] overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center border-b border-[#b3efd4]/20 pb-3 shrink-0">
               <div>
-                <h3 className="text-lg font-black text-white m-0">Wealth Allocation Snapshot Certificate</h3>
+                <h3 className="text-base sm:text-lg font-black text-white m-0">Wealth Allocation Snapshot Certificate</h3>
                 <p className="text-xs text-[#b3efd4] m-0 mt-0.5">
                   Holder: {previewImage.owner_name || 'Family Office'} • Captured: {fmtSnapshotDateTime(previewImage)}
                 </p>
@@ -2152,29 +2176,30 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 <a
                   href={previewImage.imageData}
                   download={`Allocation_Snapshot_${(previewImage.owner_name || 'Family').replace(/\s+/g, '_')}.png`}
-                  className="px-4 py-2 bg-[#b3efd4] text-[#002d1f] rounded-xl text-xs font-black flex items-center gap-1.5 hover:bg-white transition-all text-decoration-none shadow-md"
+                  className="px-4 py-2 bg-[#b3efd4] text-[#002d1f] rounded-xl text-xs font-black flex items-center gap-1.5 hover:bg-white transition-all text-decoration-none shadow-md cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px]">download</span> Download Certificate
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewImage(null)}
-                  className="text-white/70 hover:text-white border-none bg-transparent cursor-pointer font-extrabold text-xl p-1"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-center bg-black/40 p-4 rounded-2xl border border-white/10">
+            <div className="flex items-center justify-center bg-black/40 p-4 rounded-2xl border border-white/10 overflow-y-auto custom-scrollbar flex-1 min-h-0">
               <img
                 src={previewImage.imageData}
                 alt="High Resolution Allocation Certificate"
-                className="max-w-full h-auto rounded-xl shadow-2xl border border-white/20"
+                className="max-w-full h-auto rounded-xl shadow-2xl border border-white/20 object-contain"
               />
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* SAFE DELETE MEMBER MODAL */}

@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 /**
  * Compresses an image file (or canvas data) to a lightweight square avatar Base64 string.
@@ -231,21 +233,48 @@ export default function ProfilePhotoModal({
     onClose();
   };
 
+  useModalScrollLock(isOpen);
+
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-[#bec9c2]/50 overflow-hidden flex flex-col max-h-[92vh]">
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          stopCameraStream();
+          onClose();
+        }
+      }}
+    >
+
+      <div 
+        className="relative bg-white rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl border border-[#bec9c2]/40 overflow-hidden flex flex-col max-h-[92vh] z-10 my-auto animate-fadeIn"
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-[#e1e3e0] flex items-center justify-between bg-[#f8faf6]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#002d1f] text-white flex items-center justify-center shadow-xs">
-              <span className="material-symbols-outlined text-[18px]">photo_camera</span>
+        <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 flex items-center justify-between bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#002d1f] text-white flex items-center justify-center shadow-xs shrink-0">
+              <span className="material-symbols-outlined text-[20px]">photo_camera</span>
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-[#191c1a] m-0">Change Profile Image</h3>
-              <p className="text-[11px] text-[#6f7973] m-0 font-medium">
+              <h3 className="text-lg font-black text-[#002d1f] m-0 tracking-tight">Change Profile Image</h3>
+              <p className="text-xs text-[#6f7973] m-0 font-medium">
                 For: <span className="font-bold text-[#002d1f]">{memberName}</span>
               </p>
             </div>
@@ -256,9 +285,10 @@ export default function ProfilePhotoModal({
               stopCameraStream();
               onClose();
             }}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors border-none bg-transparent cursor-pointer"
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <span className="material-symbols-outlined text-lg">close</span>
+            <span className="material-symbols-outlined text-xl">close</span>
           </button>
         </div>
 
@@ -508,8 +538,11 @@ export default function ProfilePhotoModal({
             </button>
           </div>
         </div>
-
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

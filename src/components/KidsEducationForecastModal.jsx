@@ -3,11 +3,13 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { DB } from '../utils/db';
 import { formatCurrencyLocalized, formatDateLocalized, getActiveRegionInfo } from '../utils/localeConfig';
 import { getOwnerAge } from '../utils/financeEngines';
 import { genId } from '../utils/formatters';
 import { IndianNumberInput } from './SharedComponents';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 const EDUCATION_PRESETS_IN = [
   { id: 'in_eng', name: 'Indian Tech / Engineering (IIT/BITS/NIT)', cost: 2000000, tenureYears: 4 },
@@ -282,18 +284,41 @@ export default function KidsEducationForecastModal({
     }
   };
 
+  useModalScrollLock(isOpen);
+
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+
+      {/* Main Glassmorphic Modal Dialog Container */}
       <div 
-        className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-5xl w-full p-6 sm:p-8 animate-in fade-in zoom-in-95 my-auto max-h-[94vh] overflow-y-auto"
+        className="relative w-full max-w-5xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 overflow-hidden flex flex-col z-10 my-auto animate-fadeIn max-h-[92vh]"
         style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-[#bec9c2]/30">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#004532]/10 border border-[#004532]/20 flex items-center justify-center text-2xl text-[#004532] shadow-2xs">
+        <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-[#004532] text-[#b3efd4] flex items-center justify-center text-2xl shadow-sm shrink-0">
               🎓
             </div>
             <div>
@@ -301,7 +326,7 @@ export default function KidsEducationForecastModal({
                 <span className="px-2 py-0.5 rounded-full bg-[#e1f0da] text-[#004532] text-[10px] font-black uppercase tracking-wider border border-[#b3efd4]">
                   Financial Actuary
                 </span>
-                <span className="text-xs text-[#727974] font-medium">Higher Education & College Modeling</span>
+                <span className="text-xs text-[#727974] font-medium hidden sm:inline">Higher Education & College Modeling</span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-[#002d1f] m-0 tracking-tight">
                 Kids Education Financial Forecast
@@ -312,14 +337,17 @@ export default function KidsEducationForecastModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-[#f8faf6] hover:bg-[#ecefeb] text-[#727974] hover:text-[#181c1a] border-none font-bold text-lg flex items-center justify-center cursor-pointer transition-colors"
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            ✕
+            <span className="material-symbols-outlined text-xl">close</span>
           </button>
         </div>
 
-        {/* Main 2-Column Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6">
+        {/* Scrollable Content Body */}
+        <div className="p-6 sm:p-8 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
+          {/* Main 2-Column Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           
           {/* Left Column: Form Controls (6 cols) */}
           <div className="lg:col-span-6 space-y-4">
@@ -646,8 +674,12 @@ export default function KidsEducationForecastModal({
             </div>
           </div>
         </div>
-
       </div>
     </div>
-  );
+  </div>
+);
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

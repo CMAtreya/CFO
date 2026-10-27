@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 /**
  * Standardized Currency Formatter
@@ -100,21 +102,47 @@ export function AssetImportAllocationModal({
     });
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-3 sm:p-4 animate-fade-in overflow-y-auto">
-      <div className="bg-[#ffffff] dark:bg-[#151c18] border border-solid border-[#bec9c2]/40 dark:border-[#3b4b42] rounded-3xl shadow-2xl max-w-2xl w-full my-6 text-[#191c1a] dark:text-[#e1e3e0] overflow-hidden flex flex-col max-h-[90vh]">
+  useModalScrollLock(isOpen);
+
+  if (!isOpen) return null;
+
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+
+      <div 
+        className="relative bg-[#ffffff] dark:bg-[#151c18] border border-solid border-[#bec9c2]/40 dark:border-[#3b4b42] rounded-2xl sm:rounded-3xl shadow-2xl max-w-2xl w-full my-auto text-[#191c1a] dark:text-[#e1e3e0] overflow-hidden flex flex-col max-h-[92vh] z-10 animate-fadeIn"
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* Modal Header */}
-        <div className="p-5 sm:p-6 bg-gradient-to-r from-[#003822] via-[#004e30] to-[#006d44] text-white flex items-center justify-between flex-shrink-0">
+        <div className="p-5 sm:p-6 bg-gradient-to-r from-[#003822] via-[#004e30] to-[#006d44] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-inner flex-shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-inner shrink-0">
               <span className="material-symbols-outlined text-2xl">
                 {assetType === 'stocks' ? 'show_chart' : assetType === 'mf' ? 'pie_chart' : 'account_balance_wallet'}
               </span>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-syne text-lg sm:text-xl font-bold tracking-tight m-0 text-white">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight m-0 text-white">
                   {assetLabel} Import & Allocation
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 text-white uppercase tracking-wider">
@@ -129,15 +157,15 @@ export function AssetImportAllocationModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all cursor-pointer border-none"
+            className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition-all cursor-pointer border-none shrink-0"
             title="Close"
           >
-            <span className="material-symbols-outlined text-lg">close</span>
+            <span className="material-symbols-outlined text-xl">close</span>
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 custom-scrollbar">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 custom-scrollbar overscroll-contain">
           
           {/* Portfolio Value Summary Card */}
           <div className="p-4 sm:p-5 rounded-2xl bg-[#f0f5f1] dark:bg-[#1c2620] border border-solid border-[#d2ded6] dark:border-[#2e3e34] shadow-sm">
@@ -392,6 +420,10 @@ export function AssetImportAllocationModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }
 
 export default AssetImportAllocationModal;

@@ -1,7 +1,9 @@
 import React, { useState, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { checkPdfEncrypted, parseCASPdf } from '../utils/casParserClient';
 import { formatCurrencyLocalized, getCurrencySymbol } from '../utils/localeConfig';
 import { resolveFundCategory } from '../utils/mfCategoryEngine';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 export default function ImportCASModal({ isOpen, onClose, owners = [], onImportComplete, showToast }) {
   const currencySymbol = getCurrencySymbol();
@@ -212,18 +214,42 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
     resetState();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-white border border-[#bec9c2] rounded-3xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+  useModalScrollLock(isOpen);
+
+  const modalContent = (
+    <div 
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-y-auto overscroll-contain"
+      style={{
+        zIndex: 9999,
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(0, 31, 21, 0.72)',
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) resetState();
+      }}
+    >
+
+      <div 
+        className="relative bg-white border border-[#bec9c2]/40 rounded-2xl sm:rounded-3xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh] z-10 my-auto animate-fadeIn"
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* Modal Header */}
-        <div className="px-6 py-5 border-b border-[#e1e3e0] flex items-center justify-between bg-[#fbfdfa]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#004532]/10 text-[#004532] flex items-center justify-center font-bold">
+        <div className="p-5 sm:p-6 border-b border-[#bec9c2]/30 flex items-center justify-between bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-[#004532] text-[#b3efd4] flex items-center justify-center font-bold shadow-sm shrink-0">
               <span className="material-symbols-outlined text-2xl">picture_as_pdf</span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-[#181c1a] m-0 font-syne tracking-tight">
+              <h2 className="text-xl sm:text-2xl font-black text-[#002d1f] m-0 tracking-tight">
                 Import CAS Statement (PDF / Excel)
               </h2>
               <p className="text-xs text-[#404944] mt-0.5">
@@ -234,14 +260,15 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
           <button
             type="button"
             onClick={resetState}
-            className="w-8 h-8 rounded-full hover:bg-[#e1e3e0]/50 flex items-center justify-center text-[#404944] transition-colors border-none bg-transparent cursor-pointer"
+            className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <span className="material-symbols-outlined text-lg">close</span>
+            <span className="material-symbols-outlined text-xl">close</span>
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto flex-1 no-scrollbar">
+        <div className="p-6 overflow-y-auto flex-1 custom-scrollbar overscroll-contain">
           
           {/* STEP 1: Select File */}
           {step === 'select' && (
@@ -582,4 +609,8 @@ export default function ImportCASModal({ isOpen, onClose, owners = [], onImportC
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

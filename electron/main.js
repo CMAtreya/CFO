@@ -2607,6 +2607,118 @@ ipcMain.handle('auth:googleAuth', async (event, { googleProfile } = {}) => {
   }
 });
 
+ipcMain.handle('auth:linkGoogleAccount', async (event, { googleProfile, username } = {}) => {
+  try {
+    if (!googleProfile) {
+      return { success: false, error: 'Google profile information is missing.' };
+    }
+    const email = googleProfile.email ? googleProfile.email.trim().toLowerCase() : null;
+    const googleId = googleProfile.id || null;
+    const targetUsername = (username || activeSession.username || '').trim();
+
+    if (!targetUsername) {
+      return { success: false, error: 'No active user session to link.' };
+    }
+
+    const user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(targetUsername);
+    if (!user) {
+      return { success: false, error: `User "${targetUsername}" not found.` };
+    }
+
+    // Verify Google ID association so two different users don't conflict
+    if (googleId) {
+      const existing = registryDb.prepare('SELECT * FROM users WHERE google_id = ? AND id != ?').get(googleId, user.id);
+      if (existing) {
+        return {
+          success: false,
+          error: `This Google account is already linked to user "${existing.username}".`
+        };
+      }
+    }
+
+    if (email) {
+      const existingEmail = registryDb.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE AND id != ?').get(email, user.id);
+      if (existingEmail) {
+        return {
+          success: false,
+          error: `The email ${email} is already associated with user "${existingEmail.username}".`
+        };
+      }
+    }
+
+    if (googleId && email) {
+      registryDb.prepare('UPDATE users SET google_id = ?, email = COALESCE(email, ?) WHERE id = ?').run(googleId, email, user.id);
+    } else if (googleId) {
+      registryDb.prepare('UPDATE users SET google_id = ? WHERE id = ?').run(googleId, user.id);
+    } else if (email) {
+      registryDb.prepare('UPDATE users SET email = COALESCE(email, ?) WHERE id = ?').run(email, user.id);
+    }
+
+    return { success: true, username: user.username };
+  } catch (err) {
+    console.error('Link Google account error:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('auth:restoreSession', async (event, { username, email = null, googleId = null } = {}) => {
+  try {
+    const targetUsername = (username || 'CFO Executive').trim();
+    let user = null;
+    if (googleId) {
+      user = registryDb.prepare('SELECT * FROM users WHERE google_id = ?').get(googleId);
+    }
+    if (!user && email) {
+      user = registryDb.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(email);
+    }
+    if (!user) {
+      user = registryDb.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(targetUsername);
+    }
+
+    if (!user) {
+      const userId = generateUserId();
+      const randomPassword = crypto.randomBytes(32).toString('hex');
+      const passwordHash = await bcrypt.hash(randomPassword, 12);
+      const userDb = initializeUserDatabase(userId, targetUsername);
+      userDb.close();
+
+      registryDb.prepare('INSERT INTO users (id, username, email, google_id, password_hash) VALUES (?, ?, ?, ?, ?)')
+        .run(userId, targetUsername, email, googleId, passwordHash);
+
+      user = { id: userId, username: targetUsername, email, google_id: googleId };
+    } else {
+      if (googleId && !user.google_id) {
+        try { registryDb.prepare('UPDATE users SET google_id = ? WHERE id = ?').run(googleId, user.id); } catch {}
+      }
+      if (email && !user.email) {
+        try { registryDb.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id); } catch {}
+      }
+    }
+
+    if (activeSession.userDb) {
+      try { activeSession.userDb.close(); } catch {}
+    }
+
+    const userDb = initializeUserDatabase(user.id, user.username);
+    activeSession = {
+      userId: user.id,
+      username: user.username,
+      userDb,
+      loggedInAt: Date.now(),
+      lastActivity: Date.now(),
+      isLocked: false
+    };
+
+    registryDb.prepare('UPDATE users SET last_login = ? WHERE id = ?')
+      .run(new Date().toISOString(), user.id);
+
+    return { success: true, username: user.username, userId: user.id };
+  } catch (err) {
+    console.error('auth:restoreSession error:', err);
+    return { success: false, error: err.message };
+  }
+});
+
 ipcMain.handle('auth:deleteAccount', async (event, { username, password } = {}) => {
   try {
     const targetUsername = username || activeSession.username;
@@ -3003,7 +3115,14 @@ ipcMain.handle('google:login', async (_event, { clientId, clientSecret } = {}) =
 
             if (mainWindow) {
               if (mainWindow.isMinimized()) mainWindow.restore();
+              mainWindow.show();
               mainWindow.focus();
+              if (process.platform === 'darwin') {
+                try {
+                  app.dock?.show();
+                  app.focus({ steal: true });
+                } catch {}
+              }
             }
 
             resolve({

@@ -16,6 +16,14 @@ if (typeof globalThis.localStorage === 'undefined') {
     clear: () => storageMap.clear()
   };
 }
+if (typeof globalThis.sessionStorage === 'undefined') {
+  globalThis.sessionStorage = {
+    getItem: (k) => storageMap.get(k) || null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+    clear: () => storageMap.clear()
+  };
+}
 
 if (typeof globalThis.window === 'undefined') {
   globalThis.window = {
@@ -239,6 +247,69 @@ describe('Google Backup Listing & User Selection Flow', () => {
 
       const restoredOwners = DB.get('owners');
       expect(restoredOwners[0].name).toBe('Dr. Ramesh');
+    });
+
+    it('restores any user-selected backup when multiple backups are available on the homescreen', async () => {
+      // Multiple backups in Google Drive
+      const backupA = {
+        format: 'MYCFO_ENTERPRISE_BACKUP_V2',
+        exportedAt: '2026-10-25T10:00:00.000Z',
+        exportedBy: 'Chinmaya',
+        totalRecords: 1,
+        data: {
+          tables: {
+            owners: [{ id: 'o1', name: 'Chinmaya', is_primary: true }],
+            stocks: [{ id: 'stk_old', symbol: 'WIPRO', qty: 200, avg_price: 450 }]
+          }
+        }
+      };
+
+      const backupB = {
+        format: 'MYCFO_ENTERPRISE_BACKUP_V2',
+        exportedAt: '2026-10-27T18:00:00.000Z',
+        exportedBy: 'Chinmaya',
+        totalRecords: 2,
+        data: {
+          tables: {
+            owners: [{ id: 'o1', name: 'Chinmaya', is_primary: true }],
+            stocks: [
+              { id: 'stk_1', symbol: 'TCS', qty: 50, avg_price: 3500 },
+              { id: 'stk_2', symbol: 'RELIANCE', qty: 30, avg_price: 2400 }
+            ]
+          }
+        }
+      };
+
+      globalThis.fetch = vi.fn(async (url) => {
+        if (url.includes('backup_file_A')) {
+          return { ok: true, status: 200, json: async () => backupA };
+        }
+        if (url.includes('backup_file_B')) {
+          return { ok: true, status: 200, json: async () => backupB };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      // Emulate unauthenticated homescreen state
+      DB.setCurrentUser('');
+      sessionStorage.clear();
+
+      // User selects backup A (the older 1-stock backup instead of backup B)
+      const resA = await restoreDatabaseFromGoogleDrive('backup_file_A');
+      expect(resA.success).toBe(true);
+
+      const stocksAfterA = DB.get('stocks');
+      expect(stocksAfterA).toHaveLength(1);
+      expect(stocksAfterA[0].symbol).toBe('WIPRO');
+
+      // Now user selects backup B
+      const resB = await restoreDatabaseFromGoogleDrive('backup_file_B');
+      expect(resB.success).toBe(true);
+
+      const stocksAfterB = DB.get('stocks');
+      expect(stocksAfterB).toHaveLength(2);
+      expect(stocksAfterB[0].symbol).toBe('TCS');
+      expect(stocksAfterB[1].symbol).toBe('RELIANCE');
     });
   });
 });

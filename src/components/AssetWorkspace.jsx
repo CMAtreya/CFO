@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { theme } from '../utils/constants';
 import { daysUntil, calcNextPremiumDate } from '../utils/formatters';
 import { formatIndianCurrency } from '../utils/numberFormat';
@@ -2175,22 +2176,27 @@ export default function AssetWorkspace({ onNavigateToSection }) {
       )}
 
       {/* Snapshot Format Modal Dialog */}
-      {showSnapshotModal && (
+      {showSnapshotModal && typeof document !== 'undefined' && createPortal(
         <div 
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overscroll-contain"
-          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
-          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowSnapshotModal(false); }}
         >
-          <div 
-            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2] overscroll-contain"
-            onWheel={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-[#e1e3e0]">
-              <div className="flex items-center gap-2 text-[#002d1f]">
-                <span className="material-symbols-outlined text-xl">photo_camera</span>
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-7 w-full max-w-sm shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[min(92vh,calc(100dvh-24px))]">
+            <div className="flex justify-between items-center mb-4 pb-3 border-b border-[#bec9c2]/30">
+              <div className="flex items-center gap-2.5 text-[#002d1f]">
+                <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">photo_camera</span>
+                </div>
                 <h3 className="text-base font-extrabold m-0">Take Allocation Snapshot</h3>
               </div>
-              <button type="button" onClick={() => setShowSnapshotModal(false)} className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold">✕</button>
+              <button 
+                type="button" 
+                onClick={() => setShowSnapshotModal(false)} 
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
             </div>
             
             <p className="text-xs text-[#404944] mb-5 leading-relaxed">
@@ -2233,32 +2239,32 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           1. CREATE / EDIT CUSTOM ASSET CLASS MODAL
       ────────────────────────────────────────────────────────────────────────────── */}
-      {showAddAssetModal && (
+      {showAddAssetModal && typeof document !== 'undefined' && createPortal(
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn overscroll-contain"
-          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
-          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) { setShowAddAssetModal(false); setEditingCustomAsset(null); } }}
         >
-          <div 
-            className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto overscroll-contain custom-scrollbar"
-            onWheel={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-2xl text-[#004532]">
-                  {editingCustomAsset ? 'edit_note' : 'add_circle'}
-                </span>
-                <div>
-                  <h3 className="text-lg font-extrabold text-[#002d1f] m-0">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[min(92vh,calc(100dvh-24px))]">
+            <div className="flex justify-between items-center px-4 sm:px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">
+                    {editingCustomAsset ? 'edit_note' : 'add_circle'}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#002d1f] tracking-tight m-0 truncate">
                     {editingCustomAsset ? 'Edit Custom Asset Class' : 'Create New Asset Class'}
                   </h3>
-                  <p className="text-xs text-[#404944] m-0">
+                  <p className="text-xs text-[#404944] m-0 truncate">
                     Choose whether this asset is Liquid or Non-Liquid and configure its category.
                   </p>
                 </div>
@@ -2266,19 +2272,19 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <button 
                 type="button" 
                 onClick={() => { setShowAddAssetModal(false); setEditingCustomAsset(null); }} 
-                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0 ml-2"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveCustomAsset} className="space-y-4 pt-4">
+            <form onSubmit={handleSaveCustomAsset} className="p-4 sm:p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
               {/* 1. Section Selection: Liquid vs Non-Liquid */}
               <div>
                 <label className="block text-xs font-bold text-[#404944] uppercase tracking-wider mb-1.5">
                   Asset Classification (Section)
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -2291,16 +2297,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         icon: LIQUID_TEMPLATES[0].icon
                       }));
                     }}
-                    className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all cursor-pointer text-left ${
+                    className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all cursor-pointer text-left min-w-0 ${
                       (newAssetForm.section || selectedAssetSection) === 'liquid'
                         ? 'border-[#002d1f] bg-[#eef8f2] text-[#002d1f] font-bold shadow-xs'
                         : 'border-[#bec9c2]/60 bg-white text-[#404944] hover:bg-[#f8faf6]'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-2xl text-[#004532]">water_drop</span>
-                    <div>
-                      <div className="text-xs font-bold">Liquid Assets</div>
-                      <div className="text-[10px] text-[#404944] font-normal">Crypto, Forex, Cash, P2P, Digital</div>
+                    <span className="material-symbols-outlined text-2xl text-[#004532] shrink-0">water_drop</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">Liquid Assets</div>
+                      <div className="text-[10px] text-[#404944] font-normal truncate">Crypto, Forex, Cash, P2P, Digital</div>
                     </div>
                   </button>
 
@@ -2316,16 +2322,16 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                         icon: NON_LIQUID_TEMPLATES[0].icon
                       }));
                     }}
-                    className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all cursor-pointer text-left ${
+                    className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all cursor-pointer text-left min-w-0 ${
                       (newAssetForm.section || selectedAssetSection) === 'non_liquid'
                         ? 'border-[#002d1f] bg-[#eef8f2] text-[#002d1f] font-bold shadow-xs'
                         : 'border-[#bec9c2]/60 bg-white text-[#404944] hover:bg-[#f8faf6]'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-2xl text-[#004532]">location_city</span>
-                    <div>
-                      <div className="text-xs font-bold">Non-Liquid Assets</div>
-                      <div className="text-[10px] text-[#404944] font-normal">Vehicles, Art, Private Equity, Land</div>
+                    <span className="material-symbols-outlined text-2xl text-[#004532] shrink-0">location_city</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">Non-Liquid Assets</div>
+                      <div className="text-[10px] text-[#404944] font-normal truncate">Vehicles, Art, Private Equity, Land</div>
                     </div>
                   </button>
                 </div>
@@ -2478,21 +2484,17 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </div>
 
               {/* Footer Actions */}
-              <div 
-                className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1e3e0] overscroll-none"
-                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
-              >
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1e3e0] shrink-0 flex-wrap">
                 <button
                   type="button"
                   onClick={() => { setShowAddAssetModal(false); setEditingCustomAsset(null); }}
-                  className="px-4 py-2 border border-[#bec9c2] bg-white text-[#404944] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all"
+                  className="px-4 py-2 border border-[#bec9c2] bg-white text-[#404944] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all flex-1 sm:flex-initial"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer border-none active:scale-95 flex items-center gap-1.5"
+                  className="px-5 py-2 bg-[#002d1f] hover:bg-[#004532] text-white rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer border-none active:scale-95 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial"
                 >
                   <span className="material-symbols-outlined text-[17px]">check_circle</span>
                   <span>{editingCustomAsset ? 'Update Asset Class' : 'Add Asset Box to Dashboard'}</span>
@@ -2500,24 +2502,22 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           2. CUSTOM ASSET INSPECTOR & HOLDINGS DRAWER
       ────────────────────────────────────────────────────────────────────────────── */}
-      {selectedCustomAsset && (
+      {selectedCustomAsset && typeof document !== 'undefined' && createPortal(
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn overscroll-contain"
-          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
-          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setSelectedCustomAsset(null); }}
         >
-          <div 
-            className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-[#bec9c2] max-h-[90vh] overflow-y-auto overscroll-contain custom-scrollbar"
-            onWheel={(e) => e.stopPropagation()}
-          >
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[min(92vh,calc(100dvh-24px))]">
             {/* Header */}
-            <div className="flex justify-between items-center pb-4 border-b border-[#e1e3e0]">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4] shrink-0">
               <div className="flex items-center gap-3">
                 <span className="material-symbols-outlined text-2xl text-[#004532] bg-[#b3efd4]/30 p-2.5 rounded-xl">
                   {selectedCustomAsset.icon || 'category'}
@@ -2537,11 +2537,13 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               <button 
                 type="button" 
                 onClick={() => setSelectedCustomAsset(null)} 
-                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold text-lg"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
+
+            <div className="p-6 overflow-y-auto custom-scrollbar flex-1 min-h-0">
 
             {/* Financial Summary Metric Box */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 p-4 bg-[#f8faf6] border border-[#bec9c2]/60 rounded-xl overflow-hidden">
@@ -2642,24 +2644,25 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                   </tbody>
                 </table>
               </div>
+              </div>
             </div>
 
             {/* Footer Action Bar */}
-            <div className="flex items-center justify-between pt-4 border-t border-[#e1e3e0]">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-3 sm:px-6 border-t border-[#bec9c2]/30 bg-[#f8faf6] shrink-0">
               <button
                 type="button"
                 onClick={() => handleDeleteCustomAsset(selectedCustomAsset.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-2xs"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-xl font-bold text-xs cursor-pointer transition-all shadow-2xs"
               >
                 <span className="material-symbols-outlined text-[16px]">delete_forever</span>
                 <span>Delete Asset Box</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 justify-end">
                 <button
                   type="button"
                   onClick={() => handleEditCustomAsset(selectedCustomAsset)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#bec9c2] bg-white text-[#002d1f] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all shadow-2xs"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 border border-[#bec9c2] bg-white text-[#002d1f] hover:bg-[#f1f4f0] rounded-xl font-bold text-xs cursor-pointer transition-all shadow-2xs flex-1 sm:flex-initial"
                 >
                   <span className="material-symbols-outlined text-[16px]">edit</span>
                   <span>Edit Asset Details</span>
@@ -2675,37 +2678,35 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           3. ADD LINE ITEM MODAL
       ────────────────────────────────────────────────────────────────────────────── */}
-      {showAddLineItemModal && selectedCustomAsset && (
+      {showAddLineItemModal && selectedCustomAsset && typeof document !== 'undefined' && createPortal(
         <div 
-          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn overscroll-contain"
-          onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
-          onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowAddLineItemModal(false); }}
         >
-          <div 
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-[#bec9c2] overscroll-contain"
-            onWheel={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center pb-3 border-b border-[#e1e3e0]">
-              <h4 className="text-sm font-extrabold text-[#002d1f] m-0 flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[18px] text-[#004532]">add_circle</span>
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-[#bec9c2]/40 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4]">
+              <h4 className="text-sm sm:text-base font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
+                <span className="material-symbols-outlined text-lg text-[#004532]">add_circle</span>
                 <span>Add Item under {selectedCustomAsset.name}</span>
               </h4>
               <button 
                 type="button" 
                 onClick={() => setShowAddLineItemModal(false)} 
-                className="text-gray-400 hover:text-black border-none bg-transparent cursor-pointer font-bold"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleAddLineItemToCustomAsset} className="space-y-3 pt-3 text-xs">
+            <form onSubmit={handleAddLineItemToCustomAsset} className="p-6 space-y-3.5 text-xs max-h-[calc(92vh-80px)] overflow-y-auto custom-scrollbar">
               <div>
                 <label className="block font-bold text-[#404944] mb-1">Item / Asset Name <span className="text-rose-600">*</span></label>
                 <input
@@ -2752,11 +2753,7 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </div>
               </div>
 
-              <div 
-                className="flex items-center justify-end gap-2 pt-2 overscroll-none"
-                onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
-              >
+              <div className="flex items-center justify-end gap-2 pt-2 shrink-0 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setShowAddLineItemModal(false)}
@@ -2773,7 +2770,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Delete Custom Asset Class Confirmation Dialog */}

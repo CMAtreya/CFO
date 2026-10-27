@@ -74,8 +74,6 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
   const [errors, setErrors] = useState([]);
   const [search, setSearch] = useState("");
 
-  useModalScrollLock(showDrawer || !!confirmDeleteId || confirmClearAll || !!pendingImport);
-
   // Location & Currency State (Dynamic for India & US)
   const [userLocation, setUserLocation] = useState(() => {
     try {
@@ -96,6 +94,8 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [selectedSpotTab, setSelectedSpotTab] = useState('precious'); // 'precious' | 'energy_metals'
+
+  useModalScrollLock(showDrawer || !!confirmDeleteId || confirmClearAll || !!pendingImport || showLocationModal);
 
   // Live prices state from Yahoo Finance & GoodReturns
   const [livePrices, setLivePrices] = useState(null);
@@ -2046,17 +2046,22 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
       {(() => {
         const modalContent = (
           <div 
-            className={`fixed inset-0 z-50 overscroll-contain transition-opacity duration-300 ${showDrawer ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+            className={`fixed inset-0 z-[9999] overscroll-contain ${showDrawer ? "visible pointer-events-auto" : "invisible pointer-events-none"}`}
           >
             <div 
-              className="absolute inset-0 bg-black/40" 
+              className={`fixed inset-0 transition-opacity duration-300 ${showDrawer ? "opacity-100" : "opacity-0"}`}
+              style={{
+                backgroundColor: 'rgba(0, 31, 21, 0.72)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)'
+              }}
               onClick={() => setShowDrawer(false)}
               onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
             />
-            
             <div 
-              className={`asset-drawer-panel fixed inset-y-0 right-0 w-full max-w-lg max-h-screen h-full bg-white shadow-2xl flex flex-col overflow-hidden overscroll-contain transform transition-transform duration-300 ease-in-out ${showDrawer ? 'translate-x-0' : 'translate-x-full'}`}
+              className={`asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-white shadow-2xl border-l border-[#bec9c2] transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${showDrawer ? "translate-x-0" : "translate-x-full"}`}
+              onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6 border-b border-[#bec9c2] flex justify-between items-center bg-[#f8faf6] shrink-0">
                 <div>
@@ -2310,25 +2315,35 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
       />
 
       {/* Location & Bullion Hub Selector Modal */}
-      {showLocationModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-[#bec9c2] animate-in fade-in zoom-in-95 duration-200">
+      {showLocationModal && (typeof document !== 'undefined' ? createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4"
+          style={{
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            backgroundColor: 'rgba(0, 31, 21, 0.72)'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowLocationModal(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full p-6 sm:p-7 shadow-2xl border border-[#bec9c2]/40 animate-in fade-in zoom-in-95 duration-200 my-auto">
             <div className="flex justify-between items-start pb-4 border-b border-[#e1e3e0]">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-emerald-700 text-[24px]">location_on</span>
-                  <h3 className="text-lg font-black text-[#002d1f]">Location & Bullion Market</h3>
+                  <h3 className="text-lg font-black text-[#002d1f] m-0">Location &amp; Bullion Market</h3>
                 </div>
-                <p className="text-xs text-[#404944] mt-1">
+                <p className="text-xs text-[#404944] mt-1 m-0">
                   Customize the bullion benchmark hub and currency for real-time commodity valuation.
                 </p>
               </div>
               <button 
                 type="button" 
                 onClick={() => setShowLocationModal(false)}
-                className="text-[#727974] hover:text-[#191c1a] bg-transparent border-none cursor-pointer"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                ✕
               </button>
             </div>
 
@@ -2452,44 +2467,28 @@ export default function CommoditiesSection({ owners = [], showToast, onNavigateT
               <button
                 type="button"
                 onClick={() => setShowLocationModal(false)}
-                className="px-4 py-2 bg-[#002d1f] text-white rounded-lg font-bold hover:bg-[#002116] border-none cursor-pointer"
+                className="px-5 py-2.5 bg-[#002d1f] text-white rounded-xl font-bold hover:bg-[#002116] border-none cursor-pointer transition-colors"
               >
                 Close
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      ) : null)}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearAll && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
-            <div className="flex items-center gap-3 text-rose-600">
-              <span className="material-symbols-outlined text-3xl">warning</span>
-              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Commodities</h3>
-            </div>
-            <p className="text-xs text-[#404944]">
-              Are you sure you want to permanently delete all <strong>{data.length}</strong> commodity holdings? This will reset all precious metals / commodity records and update your total net worth. This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button 
-                type="button"
-                onClick={() => setConfirmClearAll(false)}
-                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
-              >
-                Cancel
-              </button>
-              <button 
-                type="button"
-                onClick={handleClearAll}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
-              >
-                Yes, Delete All
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete All Commodities"
+          msg={`Are you sure you want to permanently delete all ${data.length} commodity holdings? This will reset all precious metals / commodity records and update your total net worth. This action cannot be undone.`}
+          confirmLabel="Yes, Delete All"
+          onConfirm={() => {
+            handleClearAll();
+            setConfirmClearAll(false);
+          }}
+          onCancel={() => setConfirmClearAll(false)}
+        />
       )}
 
     </div>

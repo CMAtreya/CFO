@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { DB, isElectronApp } from '../utils/db';
 import { 
   exportFullDatabasePackage, 
@@ -45,7 +46,7 @@ const RISK_PROFILES = [
   'Growth / Aggressive',
   'Ultra Aggressive'
 ];
-import { IndianNumberInput } from './SharedComponents';
+import { IndianNumberInput, useModalScrollLock } from './SharedComponents';
 
 export default function SettingsSection({ owners: propOwners = [], setOwners, showToast, onAccountDeleted }) {
   const currencySymbol = getCurrencySymbol();
@@ -236,6 +237,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
   const [showBrowserGuideModal, setShowBrowserGuideModal] = useState(false);
   const [selectedBrowserTab, setSelectedBrowserTab] = useState('chrome');
   const [showPortableGuideModal, setShowPortableGuideModal] = useState(false);
+  useModalScrollLock(showMemberModal || showPreviewModal || showBrowserGuideModal || showPortableGuideModal || showDeleteConfirmModal || showPhotoModal || showChooseBackupModal || showDeleteAccountModal);
 
   const loadStorageDetails = async () => {
     if (isElectronApp && DB.getStorageInfo) {
@@ -1927,26 +1929,34 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
       </div>
 
       {/* ─── MODAL: ADD / EDIT FAMILY MEMBER ─────────────────────────────────── */}
-      {showMemberModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-md w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between mb-4 border-b border-[#bec9c2]/30 pb-3">
-              <h3 className="text-base font-extrabold text-[#002d1f] m-0 flex items-center gap-2">
-                <span className="material-symbols-outlined text-xl text-[#004532]">
-                  {editingMember ? 'edit' : 'person_add'}
-                </span>
-                {editingMember ? 'Edit Family Member' : 'Add New Family Member'}
-              </h3>
+      {showMemberModal && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowMemberModal(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-md w-full overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#bec9c2]/30 bg-gradient-to-r from-[#f8faf6] via-white to-[#f0fdf4]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-emerald-100/70 text-[#004532] flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-lg">
+                    {editingMember ? 'edit' : 'person_add'}
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#002d1f] tracking-tight m-0">
+                  {editingMember ? 'Edit Family Member' : 'Add New Family Member'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowMemberModal(false)}
-                className="text-[#6f7973] hover:text-[#181c1a] text-lg font-bold bg-transparent border-none cursor-pointer p-0"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveMember} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveMember} className="p-6 space-y-4 text-xs max-h-[calc(92vh-80px)] overflow-y-auto custom-scrollbar">
               {/* Photo Avatar in Form */}
               <div className="flex items-center gap-3 p-3 bg-[#f8faf6] rounded-2xl border border-[#bec9c2]/40">
                 <img
@@ -2153,15 +2163,20 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
 
 
       {/* ─── MODAL: RESTORE PREVIEW CONFIRMATION ──────────────────────────────── */}
-      {showPreviewModal && previewBackup && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-md w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
+      {showPreviewModal && previewBackup && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowPreviewModal(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-md w-full p-6 sm:p-8 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center gap-2.5 mb-3">
               <span className="material-symbols-outlined text-2xl text-[#004532]">verified</span>
               <h3 className="text-base font-extrabold text-[#002d1f] m-0">
@@ -2217,15 +2232,20 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
 
 
       {/* ─── MODAL: BROWSER DOWNLOAD STORAGE GUIDANCE ──────────────────────── */}
-      {showBrowserGuideModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-xl w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
+      {showBrowserGuideModal && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowBrowserGuideModal(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-xl w-full p-6 sm:p-8 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between mb-4 border-b border-[#bec9c2]/30 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-[#e1f0da] text-[#004532]">
@@ -2244,7 +2264,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               <button
                 type="button"
                 onClick={() => setShowBrowserGuideModal(false)}
-                className="text-[#6f7973] hover:text-[#181c1a] text-lg font-bold bg-transparent border-none cursor-pointer p-0"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
@@ -2346,13 +2366,18 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─── MODAL: PORTABLE MODE ZERO-INSTALL GUIDE ─────────────────────────── */}
-      {showPortableGuideModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-xl w-full p-6 sm:p-8 animate-in fade-in zoom-in-95">
+      {showPortableGuideModal && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          style={{ backgroundColor: 'rgba(0, 31, 21, 0.72)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowPortableGuideModal(false); }}
+        >
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-[#bec9c2]/40 max-w-xl w-full p-6 sm:p-8 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between mb-4 border-b border-[#bec9c2]/30 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-[#e1f0da] text-[#004532]">
@@ -2371,7 +2396,7 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               <button
                 type="button"
                 onClick={() => setShowPortableGuideModal(false)}
-                className="text-[#6f7973] hover:text-[#181c1a] text-lg font-bold bg-transparent border-none cursor-pointer p-0"
+                className="w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition-colors border-none cursor-pointer shrink-0"
               >
                 ✕
               </button>
@@ -2418,7 +2443,8 @@ export default function SettingsSection({ owners: propOwners = [], setOwners, sh
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─── MODAL: PROFILE PHOTO CAPTURE & UPLOAD MODAL ────────────────────────── */}

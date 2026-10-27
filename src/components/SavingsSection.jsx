@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { DB } from '../utils/db';
 import { genId } from '../utils/formatters';
-import { SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
+import { ConfirmDialog, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
 import { ImportConfirmModal } from './ImportConfirmModal';
@@ -787,20 +787,26 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
       </div>
 
       {/* Right Side Slide-Over Add/Edit Drawer */}
-      {showModal && (() => {
+      {(() => {
         const modalContent = (
-          <div className="fixed inset-0 z-50 overflow-hidden overscroll-contain">
+          <div 
+            className={`fixed inset-0 z-[9999] overscroll-contain ${showModal ? "visible pointer-events-auto" : "invisible pointer-events-none"}`}
+          >
             <div 
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity overscroll-contain" 
+              className={`fixed inset-0 transition-opacity duration-300 ${showModal ? "opacity-100" : "opacity-0"}`}
+              style={{
+                backgroundColor: 'rgba(0, 31, 21, 0.72)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)'
+              }}
               onClick={() => setShowModal(false)}
               onWheel={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onTouchMove={(e) => { e.preventDefault(); e.stopPropagation(); }}
             />
             <div 
-              className="asset-drawer-panel fixed inset-y-0 right-0 max-w-lg w-full max-h-screen h-full bg-white shadow-2xl z-50 flex flex-col overflow-hidden overscroll-contain"
-              onWheel={(e) => e.stopPropagation()}
+              className={`asset-drawer-panel fixed inset-y-0 right-0 h-full max-h-screen w-full max-w-lg bg-white shadow-2xl border-l border-[#bec9c2] transform transition-transform duration-300 ease-in-out flex flex-col overflow-hidden overscroll-contain ${showModal ? "translate-x-0" : "translate-x-full"}`}
+              onClick={(e) => e.stopPropagation()}
             >
-              
               {/* Header */}
               <div className="p-6 border-b border-[#bec9c2] flex items-center justify-between bg-[#f8faf6] shrink-0">
                 <div>
@@ -948,60 +954,30 @@ export default function SavingsSection({ owners = [], showToast, onNavigateToSec
 
       {/* Delete Confirmation Modal */}
       {confirmDeleteId && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-[#bec9c2] text-center space-y-4">
-            <span className="material-symbols-outlined text-4xl text-[#ba1a1a]">warning</span>
-            <h3 className="text-base font-extrabold text-[#191c1a] m-0">Confirm Deletion</h3>
-            <p className="text-xs text-[#404944] leading-relaxed">
-              Are you sure you want to delete this Savings account? This action cannot be undone.
-            </p>
-            <div className="flex justify-center gap-3 pt-2">
-              <button
-                onClick={() => setConfirmDeleteId(null)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs border-none cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(confirmDeleteId)}
-                className="px-4 py-2 bg-[#ba1a1a] hover:bg-red-800 text-white rounded-xl font-bold text-xs border-none cursor-pointer shadow-md"
-              >
-                Delete Account
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Confirm Deletion"
+          msg="Are you sure you want to delete this Savings account? This action cannot be undone."
+          confirmLabel="Delete Account"
+          onConfirm={() => {
+            handleDelete(confirmDeleteId);
+            setConfirmDeleteId(null);
+          }}
+          onCancel={() => setConfirmDeleteId(null)}
+        />
       )}
 
       {/* Clear All Confirmation Modal */}
       {confirmClearAll && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-[#bec9c2]">
-            <div className="flex items-center gap-3 text-rose-600">
-              <span className="material-symbols-outlined text-3xl">warning</span>
-              <h3 className="text-lg font-extrabold text-[#191c1a]">Delete All Savings Accounts</h3>
-            </div>
-            <p className="text-xs text-[#404944]">
-              Are you sure you want to permanently delete all <strong>{data.length}</strong> savings accounts? This will reset all savings records and update your total net worth. This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button 
-                type="button"
-                onClick={() => setConfirmClearAll(false)}
-                className="px-4 py-2 border border-[#bec9c2] rounded-lg text-xs font-bold text-[#404944] hover:bg-[#f1f4f0] cursor-pointer bg-white"
-              >
-                Cancel
-              </button>
-              <button 
-                type="button"
-                onClick={handleClearAll}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-sm cursor-pointer border-none"
-              >
-                Yes, Delete All
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete All Savings Accounts"
+          msg={`Are you sure you want to permanently delete all ${data.length} savings accounts? This will reset all savings records and update your total net worth. This action cannot be undone.`}
+          confirmLabel="Yes, Delete All"
+          onConfirm={() => {
+            handleClearAll();
+            setConfirmClearAll(false);
+          }}
+          onCancel={() => setConfirmClearAll(false)}
+        />
       )}
 
       {/* Import Confirmation & Allocation Modal */}
