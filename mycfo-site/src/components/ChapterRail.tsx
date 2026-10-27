@@ -132,22 +132,6 @@ export const ChapterRail: React.FC = () => {
             >
               Manual (PDF) ↗
             </a>
-            <a
-              href="/app/"
-              style={{
-                ...navLinkStyle,
-                fontWeight: 700,
-                color: 'var(--color-brand-deep)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.25rem',
-                background: 'rgba(0, 69, 50, 0.06)',
-                padding: '0.25rem 0.65rem',
-                borderRadius: 'var(--radius-full)',
-              }}
-            >
-              Launch Web App ↗
-            </a>
           </nav>
 
           {/* Action Controls: Sound, Vault Replay & Direct Download */}
@@ -307,24 +291,6 @@ export const ChapterRail: React.FC = () => {
             </div>
 
             <div style={{ borderTop: '1px solid rgba(0, 69, 50, 0.08)', paddingTop: '0.85rem', marginTop: '0.25rem', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <a
-                href="/app/"
-                onClick={() => setMobileMenuOpen(false)}
-                style={{
-                  flex: '1 1 100%',
-                  padding: '0.75rem',
-                  textAlign: 'center',
-                  background: 'linear-gradient(135deg, #004532 0%, #10B981 100%)',
-                  borderRadius: '8px',
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '0.88rem',
-                  textDecoration: 'none',
-                  boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
-                }}
-              >
-                Launch MyCFO Web App (Online) ↗
-              </a>
 
               <a
                 href="/MyCFO_Comprehensive_Application_Manual.pdf"

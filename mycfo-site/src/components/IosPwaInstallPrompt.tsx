@@ -274,63 +274,41 @@ export const IosPwaInstallPrompt: React.FC = () => {
           <span>✓ Face ID Ready</span>
         </div>
 
-        {/* Action Buttons: Launch Web App & PWA Installation */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-          <a
-            href="/app/"
+        {/* Action Buttons: PWA Installation */}
+        <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center' }}>
+          <button
+            onClick={handleDismiss}
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.5rem',
-              padding: '0.85rem 1.25rem',
+              flex: 1,
+              padding: '0.75rem',
               borderRadius: 'var(--radius-full, 9999px)',
-              background: 'linear-gradient(135deg, #004532 0%, #10B981 100%)',
+              background: '#004532',
               color: '#FFFFFF',
-              textDecoration: 'none',
-              fontSize: '0.92rem',
+              border: 'none',
+              fontSize: '0.88rem',
               fontWeight: 700,
-              boxShadow: '0 4px 16px rgba(16, 185, 129, 0.35)',
-              textAlign: 'center',
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(0, 69, 50, 0.3)',
             }}
           >
-            <span>Launch MyCFO Web App Now ↗</span>
-          </a>
+            Added to Home Screen ✓
+          </button>
 
-          <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'center' }}>
-            <button
-              onClick={handleDismiss}
-              style={{
-                flex: 1,
-                padding: '0.7rem',
-                borderRadius: 'var(--radius-full, 9999px)',
-                background: '#004532',
-                color: '#FFFFFF',
-                border: 'none',
-                fontSize: '0.84rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Added to Home Screen ✓
-            </button>
-
-            <button
-              onClick={handleDismiss}
-              style={{
-                padding: '0.7rem 1.15rem',
-                borderRadius: 'var(--radius-full, 9999px)',
-                background: 'transparent',
-                color: '#475569',
-                border: '1px solid rgba(0, 69, 50, 0.15)',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Close
-            </button>
-          </div>
+          <button
+            onClick={handleDismiss}
+            style={{
+              padding: '0.75rem 1.25rem',
+              borderRadius: 'var(--radius-full, 9999px)',
+              background: 'transparent',
+              color: '#475569',
+              border: '1px solid rgba(0, 69, 50, 0.15)',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Close
+          </button>
         </div>
       </div>
 
