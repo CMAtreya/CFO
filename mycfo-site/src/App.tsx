@@ -47,8 +47,14 @@ const LandingPage: React.FC = () => {
 
     resetIdleTimer();
     window.addEventListener('pointermove', resetIdleTimer, { passive: true });
+    window.addEventListener('touchstart', resetIdleTimer, { passive: true });
+    window.addEventListener('touchmove', resetIdleTimer, { passive: true });
     window.addEventListener('scroll', resetIdleTimer, { passive: true });
     window.addEventListener('keydown', resetIdleTimer, { passive: true });
+
+    // Ensure document and body overflow are clean and never locked
+    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
 
     // Synchronize scroll progress
     const cleanupScroll = initSmoothScroll((progress, velocity) => {
@@ -67,8 +73,12 @@ const LandingPage: React.FC = () => {
       window.clearTimeout(idleTimer);
       window.removeEventListener('resize', checkMobile);
       window.removeEventListener('pointermove', resetIdleTimer);
+      window.removeEventListener('touchstart', resetIdleTimer);
+      window.removeEventListener('touchmove', resetIdleTimer);
       window.removeEventListener('scroll', resetIdleTimer);
       window.removeEventListener('keydown', resetIdleTimer);
+      document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
     };
   }, [setScrollProgress, setScrollVelocity, setPointerPos, setReducedMotion, setIsMobile, setIsIdleLocked]);
 

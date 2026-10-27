@@ -14,26 +14,50 @@ let lenisInstance: Lenis | null = null;
 export function initSmoothScroll(
   onScrollUpdate?: (progress: number, velocity: number) => void
 ): () => void {
-  // If user prefers reduced motion, skip Lenis smooth scrolling
-  if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (typeof window === 'undefined') return () => {};
+
+  // Check if touch screen, mobile, tablet or user prefers reduced motion
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isTouchOrMobile =
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.innerWidth <= 1024;
+
+  if (prefersReducedMotion || isTouchOrMobile) {
+    let lastScrollY = window.scrollY;
+    let lastTime = performance.now();
+
     const handleNativeScroll = () => {
+      const now = performance.now();
+      const dt = Math.max(1, now - lastTime);
+      const scrollY = window.scrollY;
+      const velocity = (scrollY - lastScrollY) / dt;
+      lastScrollY = scrollY;
+      lastTime = now;
+
       const scrollH = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = scrollH > 0 ? window.scrollY / scrollH : 0;
-      onScrollUpdate?.(progress, 0);
+      const progress = scrollH > 0 ? Math.min(1, Math.max(0, scrollY / scrollH)) : 0;
+      ScrollTrigger.update();
+      onScrollUpdate?.(progress, velocity);
     };
+
     window.addEventListener('scroll', handleNativeScroll, { passive: true });
+    // Trigger initial progress
+    handleNativeScroll();
+
     return () => window.removeEventListener('scroll', handleNativeScroll);
   }
 
-  // Initialize Lenis
+  // Initialize Lenis for desktop mouse / trackpad
   lenisInstance = new Lenis({
-    duration: 1.2,
+    duration: 1.1,
     easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
     orientation: 'vertical',
     gestureOrientation: 'vertical',
     smoothWheel: true,
     wheelMultiplier: 1.0,
-    touchMultiplier: 1.5,
+    touchMultiplier: 0,
   });
 
   // Synchronize Lenis with GSAP ScrollTrigger

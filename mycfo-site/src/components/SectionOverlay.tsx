@@ -32,7 +32,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER I: THE SOVEREIGN LEDGER (Golden Ratio 61.8% / 38.2%)
           ========================================================================= */}
-      <section id="chap-1" className="story-section" style={{ padding: '3rem 0 4.5rem' }}>
+      <section id="chap-1" className="story-section">
         <div className="golden-grid" style={{ width: '100%', marginTop: '1.5rem' }}>
           {/* Major (61.8%) Narrative Block */}
           <div>
@@ -333,7 +333,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER II: TWO STEPS & LIFECYCLE STRIP (Golden Ratio 38.2% / 61.8%)
           ========================================================================= */}
-      <section id="chap-2" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-2" className="story-section">
         <div className="golden-grid-reverse" style={{ width: '100%' }}>
           {/* Minor (38.2%) Motion Graphic: Statement Ingestion Engine */}
           <div className="interactive-content">
@@ -429,7 +429,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER III: UNIFIED INDIAN WEALTH TAXONOMY (Golden Ratio 61.8% / 38.2%)
           ========================================================================= */}
-      <section id="chap-3" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-3" className="story-section">
         <div className="golden-grid" style={{ width: '100%' }}>
           {/* Major (61.8%) 12-Module Configurator */}
           <div>
@@ -497,7 +497,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER IV: EXPLODED ARCHITECTURAL SLABS (Golden Ratio 38.2% / 61.8%)
           ========================================================================= */}
-      <section id="chap-4" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-4" className="story-section">
         <div className="golden-grid-reverse" style={{ width: '100%' }}>
           {/* Minor (38.2%) Motion Graphic: FinScore Radar Diagnostic */}
           <div className="interactive-content">
@@ -531,7 +531,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER V: DUAL-INFLATION DECOUPLING (Golden Ratio 61.8% / 38.2%)
           ========================================================================= */}
-      <section id="chap-5" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-5" className="story-section">
         <div className="golden-grid" style={{ width: '100%' }}>
           {/* Major (61.8%) Motion Graphic: Dual Inflation Simulator */}
           <div className="interactive-content">
@@ -578,7 +578,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER VI: ACTUARIAL MONTE CARLO ENGINE (Golden Ratio 38.2% / 61.8%)
           ========================================================================= */}
-      <section id="chap-6" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-6" className="story-section">
         <div className="golden-grid-reverse" style={{ width: '100%' }}>
           {/* Minor (38.2%) Motion Graphic: Monte Carlo Fan Visualizer */}
           <div className="interactive-content">
@@ -611,7 +611,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER VII: MULTI-GENERATIONAL VAULTS (Golden Ratio 61.8% / 38.2%)
           ========================================================================= */}
-      <section id="chap-7" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-7" className="story-section">
         <div className="golden-grid" style={{ width: '100%' }}>
           {/* Major (61.8%) Motion Graphic: Family Tree Enclaves */}
           <div className="interactive-content">
@@ -658,7 +658,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER VIII: AIR-GAP DEFENSE (Golden Ratio 38.2% / 61.8%)
           ========================================================================= */}
-      <section id="chap-8" className="story-section" style={{ padding: '4.5rem 0' }}>
+      <section id="chap-8" className="story-section">
         <div className="golden-grid-reverse" style={{ width: '100%' }}>
           {/* Minor (38.2%) Motion Graphic: Air-Gap Firewall */}
           <div className="interactive-content">
@@ -691,7 +691,7 @@ export const SectionOverlay: React.FC = () => {
       {/* =========================================================================
           CHAPTER IX: THE SOVEREIGN KEY - COMPREHENSIVE DOWNLOAD & VERIFICATION
           ========================================================================= */}
-      <section id="chap-9" className="story-section" style={{ padding: '4.5rem 0 6rem', textAlign: 'center' }}>
+      <section id="chap-9" className="story-section" style={{ textAlign: 'center' }}>
         <div style={{ maxWidth: '960px', margin: '0 auto' }}>
           <div style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'center' }}>
             <GlassPill label="CHAPTER IX" metric="DOWNLOAD & VERIFICATION" variant="emerald" />

@@ -258,15 +258,12 @@ export const VaultDoorEntrance: React.FC = () => {
     setIsDone(true);
     if (typeof document !== 'undefined') {
       document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
     }
   }, []);
 
-  // Lock body scroll while active
+  // Keyboard shortcut listener (never permanently lock body overflow)
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.body.style.overflow = 'hidden';
-    }
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         handleSkip();
@@ -281,6 +278,7 @@ export const VaultDoorEntrance: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
       if (typeof document !== 'undefined') {
         document.body.style.overflow = '';
+        document.documentElement.style.overflow = '';
       }
     };
   }, [handleSkip, startUnlockSequence]);
@@ -290,7 +288,8 @@ export const VaultDoorEntrance: React.FC = () => {
     if (isDone) return;
 
     const startTime = performance.now();
-    const loadDuration = 1400; // 1.4s smooth modern loading phase
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const loadDuration = isMobile ? 600 : 1200; // Ultra-snappy loading on mobile devices
 
     let rafId: number;
     const updateProgress = (now: number) => {
@@ -319,6 +318,9 @@ export const VaultDoorEntrance: React.FC = () => {
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+      }
     };
   }, [isDone, startUnlockSequence]);
 
@@ -568,12 +570,14 @@ export const VaultDoorEntrance: React.FC = () => {
     <div
       ref={containerRef}
       onClick={startUnlockSequence}
+      onTouchStart={startUnlockSequence}
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 9999,
         overflow: 'hidden',
         pointerEvents: 'auto',
+        touchAction: 'none',
         cursor: 'pointer',
         background: colors.pageBg,
         transition: 'background 0.3s ease',
@@ -600,7 +604,7 @@ export const VaultDoorEntrance: React.FC = () => {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '2.5rem',
+          padding: 'clamp(1rem, 3.5vw, 2.5rem)',
           boxSizing: 'border-box',
           willChange: 'transform',
         }}
@@ -709,13 +713,13 @@ export const VaultDoorEntrance: React.FC = () => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           alignItems: 'flex-end',
-          padding: '2.5rem',
+          padding: 'clamp(1rem, 3.5vw, 2.5rem)',
           boxSizing: 'border-box',
           willChange: 'transform',
         }}
       >
         {/* Minimal Controls Header Right */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {/* Theme Switcher Toggle */}
           <button
             onClick={(e) => {
@@ -737,12 +741,14 @@ export const VaultDoorEntrance: React.FC = () => {
               fontSize: '0.68rem',
               fontWeight: 600,
               padding: '0.35rem 0.75rem',
+              minHeight: '38px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '0.3rem',
               backdropFilter: 'blur(8px)',
               transition: 'all 0.2s ease',
+              touchAction: 'manipulation',
             }}
           >
             <span>{isLight ? '☀️ Light' : '🌙 Dark'}</span>
@@ -754,21 +760,27 @@ export const VaultDoorEntrance: React.FC = () => {
               e.stopPropagation();
               handleSkip();
             }}
+            onTouchEnd={(e) => {
+              e.stopPropagation();
+              handleSkip();
+            }}
             style={{
               background: colors.btnBg,
               border: colors.btnBorder,
               borderRadius: 'var(--radius-full)',
               color: colors.btnColor,
               fontFamily: 'var(--font-family-mono)',
-              fontSize: '0.68rem',
-              fontWeight: 600,
-              padding: '0.35rem 0.85rem',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              padding: '0.4rem 0.95rem',
+              minHeight: '38px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '0.35rem',
               backdropFilter: 'blur(8px)',
               transition: 'all 0.2s ease',
+              touchAction: 'manipulation',
             }}
           >
             <span>Skip [Esc]</span>

@@ -22,9 +22,12 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
 }
 
-/* Lenis Recommended Root Attributes */
+/* Lenis Recommended Root Attributes (Only active when Lenis is running on Desktop) */
 html.lenis, html.lenis body {
   height: auto;
 }
@@ -53,6 +56,13 @@ body {
   overflow-x: hidden;
   position: relative;
   line-height: var(--line-height-body);
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1024px) {
+  body {
+    background-attachment: scroll !important;
+  }
 }
 
 /* Accessible Focus States */
@@ -183,6 +193,32 @@ h1, h2, h3, h4, h5, h6 {
   .desktop-chapter-rail {
     display: none !important;
   }
+
+  .story-section {
+    padding: 3.5rem 1.75rem !important;
+    width: 100% !important;
+  }
+
+  /* Natural reading flow on Tablets & Mobile: Narrative first, graphic second */
+  .golden-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 2rem !important;
+  }
+
+  .golden-grid-reverse {
+    display: flex !important;
+    flex-direction: column-reverse !important;
+    gap: 2rem !important;
+  }
+
+  /* Unconstrain aspect ratio so cards and canvases expand naturally to fit content */
+  .golden-card,
+  .golden-card-portrait {
+    aspect-ratio: auto !important;
+    min-height: auto !important;
+    max-height: none !important;
+  }
 }
 
 /* Mobile Handheld Viewports (< 768px) */
@@ -191,25 +227,32 @@ h1, h2, h3, h4, h5, h6 {
     touch-action: manipulation;
   }
 
+  canvas, img, svg {
+    max-width: 100% !important;
+  }
+
   .story-section {
-    padding: 3rem 1.25rem !important;
+    padding: 2.75rem 1.25rem !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
   }
 
   .display-hero {
-    font-size: 2.25rem !important;
+    font-size: clamp(2rem, 8vw, 2.75rem) !important;
     line-height: 1.15 !important;
     word-break: break-word !important;
   }
 
   .display-section {
-    font-size: 1.75rem !important;
+    font-size: clamp(1.65rem, 6vw, 2.2rem) !important;
     line-height: 1.2 !important;
+    word-break: break-word !important;
   }
 
   /* Touch-Optimized Primary & Secondary Action Buttons */
   .cta-gradient-button,
   .cta-secondary-button {
-    min-height: 44px !important;
+    min-height: 46px !important;
     padding: 0.75rem 1.4rem !important;
     font-size: 0.92rem !important;
     letter-spacing: -0.01em !important;
@@ -238,7 +281,7 @@ h1, h2, h3, h4, h5, h6 {
 
   .platform-selector-group button {
     justify-content: center !important;
-    min-height: 42px !important;
+    min-height: 44px !important;
     width: 100% !important;
   }
 }
