@@ -27,7 +27,13 @@ export function hasConfiguredGoogleClientId() {
 export function getGoogleClientId() {
   if (typeof localStorage !== 'undefined') {
     const custom = localStorage.getItem(STORAGE_KEY_CLIENT_ID);
-    if (custom && custom.trim().length > 0 && !custom.includes('placeholder')) return custom.trim();
+    if (custom && custom.trim().length > 0 && !custom.includes('placeholder')) {
+      if (custom.includes('qsril31tdq7art385m2ctgj5e9rl9acj')) {
+        localStorage.removeItem(STORAGE_KEY_CLIENT_ID);
+      } else {
+        return custom.trim();
+      }
+    }
   }
   return DEFAULT_CLIENT_ID;
 }
@@ -55,7 +61,13 @@ export function setGoogleClientId(clientId) {
 export function getGoogleClientSecret() {
   if (typeof localStorage !== 'undefined') {
     const custom = localStorage.getItem(STORAGE_KEY_CLIENT_SECRET);
-    if (custom && custom.trim().length > 0) return custom.trim();
+    if (custom && custom.trim().length > 0) {
+      if (custom.includes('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')) {
+        localStorage.removeItem(STORAGE_KEY_CLIENT_SECRET);
+      } else {
+        return custom.trim();
+      }
+    }
   }
   return DEFAULT_CLIENT_SECRET;
 }
