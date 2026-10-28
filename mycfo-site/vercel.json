@@ -22,6 +22,16 @@
       "source": "/downloads/MyCFO-Universal.dmg",
       "destination": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-Universal.dmg",
       "permanent": false
+    },
+    {
+      "source": "/downloads/MyCFO.apk",
+      "destination": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO.apk",
+      "permanent": false
+    },
+    {
+      "source": "/downloads/MyCFO-v10.apk",
+      "destination": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO.apk",
+      "permanent": false
     }
   ],
   "rewrites": [
