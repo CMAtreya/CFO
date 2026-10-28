@@ -21,16 +21,19 @@ permissions:
 jobs:
   build-and-release:
     name: Build Windows Executables & Publish Release
-    runs-on: windows-latest
+    runs-on: windows-2022
+    env:
+      npm_config_msvs_version: '2022'
+      GYP_MSVS_VERSION: '2022'
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js (v22 LTS)
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Dependencies
@@ -85,4 +88,3 @@ jobs:
           }
 
           node scripts/publish-release.js --token="$env:GH_TOKEN" --tag="${{ steps.prep.outputs.tag }}" --repo="$repo"
-
