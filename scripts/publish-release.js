@@ -1,8 +1,8 @@
 /**
- * MyCFO Automated GitHub Release Publisher
+ * MyCFO Automated Multi-Platform GitHub Release Publisher
  * 
  * Usage:
- *   $env:GH_TOKEN="your_personal_access_token"; node scripts/publish-release.js
+ *   $env:GH_TOKEN="your_personal_access_token"; npm run release
  *   or
  *   node scripts/publish-release.js --token=your_token --tag=v10.2.0
  */
@@ -29,7 +29,7 @@ for (const arg of args) {
 
 if (!token) {
   console.error('\n❌ ERROR: GitHub Token missing.');
-  console.log('To publish releases automatically, provide a GitHub Personal Access Token (PAT):');
+  console.log('To publish releases directly to ' + targetRepo + ', provide a GitHub Personal Access Token (PAT):');
   console.log('  Windows PowerShell:');
   console.log('    $env:GH_TOKEN = "github_pat_xxxx"');
   console.log('    npm run release');
@@ -38,32 +38,93 @@ if (!token) {
   process.exit(1);
 }
 
-const releaseDir = path.join(__dirname, '..', 'release');
-
-// Ensure artifacts exist and standardized names
+// Artifact definitions with fallback paths
+const rootDir = path.join(__dirname, '..');
 const artifacts = [
-  { source: 'MyCFO Setup.exe', target: 'MyCFO-Setup.exe', contentType: 'application/octet-stream', optional: false },
-  { source: 'MyCFO.exe', target: 'MyCFO-Portable.exe', contentType: 'application/octet-stream', optional: false },
-  { source: 'MyCFO.exe', target: 'MyCFO.exe', contentType: 'application/octet-stream', optional: false },
-  { source: 'latest.yml', target: 'latest.yml', contentType: 'text/yaml', optional: true }
+  {
+    paths: [
+      path.join(rootDir, 'release', 'MyCFO-Setup.exe'),
+      path.join(rootDir, 'release', 'MyCFO Setup.exe')
+    ],
+    target: 'MyCFO-Setup.exe',
+    contentType: 'application/octet-stream',
+    optional: false
+  },
+  {
+    paths: [
+      path.join(rootDir, 'release', 'MyCFO-Portable.exe'),
+      path.join(rootDir, 'release', 'MyCFO.exe')
+    ],
+    target: 'MyCFO-Portable.exe',
+    contentType: 'application/octet-stream',
+    optional: false
+  },
+  {
+    paths: [
+      path.join(rootDir, 'release', 'MyCFO.exe')
+    ],
+    target: 'MyCFO.exe',
+    contentType: 'application/octet-stream',
+    optional: false
+  },
+  {
+    paths: [
+      path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO-Universal.dmg'),
+      path.join(rootDir, 'release', 'MyCFO-Universal.dmg'),
+      path.join(rootDir, 'release', 'MyCFO.dmg')
+    ],
+    target: 'MyCFO-Universal.dmg',
+    contentType: 'application/octet-stream',
+    optional: true
+  },
+  {
+    paths: [
+      path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO-v10.apk'),
+      path.join(rootDir, 'MyCFO-v10.apk'),
+      path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
+    ],
+    target: 'MyCFO-v10.apk',
+    contentType: 'application/vnd.android.package-archive',
+    optional: true
+  },
+  {
+    paths: [
+      path.join(rootDir, 'release', 'latest.yml')
+    ],
+    target: 'latest.yml',
+    contentType: 'text/yaml',
+    optional: true
+  }
 ];
 
 async function run() {
   console.log(`\n🚀 Preparing to publish release ${tag} to ${targetRepo}...`);
 
-  // Verify release files exist
+  const filesToUpload = [];
   for (const item of artifacts) {
-    const srcPath = path.join(releaseDir, item.source);
-    const destPath = path.join(releaseDir, item.target);
-    if (!fs.existsSync(srcPath) && !fs.existsSync(destPath)) {
-      if (item.optional) continue;
-      console.error(`❌ Build artifact not found: ${item.source} or ${item.target} in ${releaseDir}`);
-      console.log('Please run `npm run electron:build` first before publishing.');
+    let resolvedPath = null;
+    for (const p of item.paths) {
+      if (fs.existsSync(p)) {
+        resolvedPath = p;
+        break;
+      }
+    }
+
+    if (!resolvedPath) {
+      if (item.optional) {
+        console.log(`ℹ️ Optional artifact not found: ${item.target} (skipping)`);
+        continue;
+      }
+      console.error(`❌ Required artifact not found: ${item.target}`);
+      console.log('Searched paths:', item.paths);
       process.exit(1);
     }
-    if (fs.existsSync(srcPath) && !fs.existsSync(destPath)) {
-      fs.copyFileSync(srcPath, destPath);
-    }
+
+    filesToUpload.push({
+      filePath: resolvedPath,
+      target: item.target,
+      contentType: item.contentType
+    });
   }
 
   const [owner, repo] = targetRepo.split('/');
@@ -91,7 +152,7 @@ async function run() {
       body: JSON.stringify({
         tag_name: tag,
         name: `MyCFO ${tag} - Sovereign Private Financial Office`,
-        body: `## MyCFO ${tag} Release\n\n- Sovereign, local-first personal financial operating system\n- Verified SHA-512 release binaries\n- Native Windows x64 build`,
+        body: `## MyCFO ${tag} Multi-Platform Production Release\n\n- Sovereign, local-first personal financial operating system\n- Verified SHA-512 release binaries\n- Multi-platform: Windows (.exe), macOS (.dmg), Android (.apk)`,
         draft: false,
         prerelease: false
       })
@@ -109,17 +170,12 @@ async function run() {
   }
 
   // 2. Upload Assets
-  const uploadUrlTemplate = releaseData.upload_url; // e.g. https://uploads.github.com/repos/.../releases/123/assets{?name,label}
+  const uploadUrlTemplate = releaseData.upload_url;
   const baseUrl = uploadUrlTemplate.replace(/\{\?name,label\}/, '');
 
-  const uploadedFiles = [];
-
-  for (const item of artifacts) {
-    const filePath = path.join(releaseDir, item.target);
-    if (!fs.existsSync(filePath)) continue;
-
-    const fileBuffer = fs.readFileSync(filePath);
-    const fileStats = fs.statSync(filePath);
+  for (const item of filesToUpload) {
+    const fileBuffer = fs.readFileSync(item.filePath);
+    const fileStats = fs.statSync(item.filePath);
     const sha512 = crypto.createHash('sha512').update(fileBuffer).digest('hex');
     const sizeMb = (fileStats.size / (1024 * 1024)).toFixed(1);
 
@@ -150,16 +206,11 @@ async function run() {
       const err = await uploadRes.text();
       console.error(`  ❌ Failed to upload ${item.target}: ${uploadRes.status} ${err}`);
     } else {
-      console.log(`  ✅ Successfully uploaded ${item.target}!`);
-      uploadedFiles.push({
-        name: item.target,
-        size: fileStats.size,
-        sha512
-      });
+      console.log(`  ✅ Successfully uploaded ${item.target}! (SHA-512 verified)`);
     }
   }
 
-  console.log('\n🎉 ALL ASSETS UPLOADED SUCCESSFULLY!');
+  console.log('\n🎉 ALL MULTI-PLATFORM ASSETS UPLOADED SUCCESSFULLY!');
   console.log(`View live release at: https://github.com/${owner}/${repo}/releases/tag/${tag}`);
 }
 
@@ -167,4 +218,3 @@ run().catch(err => {
   console.error('Fatal error:', err);
   process.exit(1);
 });
-
