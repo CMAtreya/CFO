@@ -128,11 +128,11 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: 17
+          java-version: 21
 
       - name: Setup Node.js (v22 LTS)
         uses: actions/setup-node@v4
@@ -253,6 +253,7 @@ jobs:
 
       - name: Publish to Public Repository CMAtreya/MyCFO-Releases (if release token exists)
         if: steps.token_check.outputs.has_releases_token == 'true'
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           repository: CMAtreya/MyCFO-Releases
