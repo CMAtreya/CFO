@@ -36,9 +36,9 @@ function generateSmoothCurvePath(points) {
 export default function ScoreWaveChart({
   monthlyTimeline = [],
   monthlyTrend = [],
-  totalScore = 80,
+  totalScore = 0,
   yearlyGrowth = 0,
-  tier = FIN_SCORE_TIERS.PRIME,
+  tier = FIN_SCORE_TIERS.ATTENTION,
   aggregates = {},
   currencySymbol = '₹'
 }) {
@@ -60,7 +60,7 @@ export default function ScoreWaveChart({
     const currentMonth = now.getMonth();
     const scores = Array.isArray(monthlyTrend) && monthlyTrend.length === 12
       ? monthlyTrend
-      : [76, 77, 78, 78, 80, 81, 81, 82, 83, 84, 85, totalScore];
+      : Array(12).fill(Number(totalScore) || 0);
 
     return scores.map((score, idx) => {
       const monthsAgo = 11 - idx;
@@ -76,7 +76,7 @@ export default function ScoreWaveChart({
         score: Number(score) || 0,
         tier: score >= 90 ? FIN_SCORE_TIERS.FORTRESS : score >= 75 ? FIN_SCORE_TIERS.PRIME : score >= 55 ? FIN_SCORE_TIERS.STABLE : FIN_SCORE_TIERS.ATTENTION,
         netWorth: aggregates?.netWorth || 0,
-        runwayMonths: aggregates?.runwayMonths || 12,
+        runwayMonths: aggregates?.runwayMonths || 0,
         isCurrent,
         hasRealSnapshot: false
       };

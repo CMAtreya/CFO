@@ -132,4 +132,51 @@ describe('Fresh Account & Stocks Clean Data Integrity Audit', () => {
     expect(DB.get('owners').length).toBe(1);
     expect(DB.get('owners')[0].name).toBe('investor_beta');
   });
+
+  it('6. Brand new user FinScore data is 100% clean with zero static/hardcoded income or expense fallbacks', async () => {
+    const freshUser = 'priya_nair';
+    DB.setCurrentUser(freshUser);
+    await DB.loadAll(freshUser);
+
+    const { calculateComprehensiveFinScore } = await import('../finscoreEngine.js');
+
+    const dataset = {
+      savings: DB.get('savings') || [],
+      fd: DB.get('fd') || [],
+      stocks: DB.get('stocks') || [],
+      mf: DB.get('mf') || [],
+      retirals: DB.get('retirals') || [],
+      bonds: DB.get('bonds') || [],
+      property: DB.get('property') || [],
+      loans: DB.get('loans') || [],
+      commodities: DB.get('commodities') || [],
+      pms: DB.get('pms') || [],
+      insurance: DB.get('insurance') || [],
+      incomeSources: DB.getObj('income_sources', []) || DB.get('income_sources') || [],
+      expenseCategories: DB.getObj('expense_categories', []) || DB.get('expense_categories') || [],
+      retirementAssumptions: DB.getObj('retirement_assumptions', null) || {},
+      owners: DB.get('owners') || []
+    };
+
+    const finScore = calculateComprehensiveFinScore(dataset);
+
+    // Composite score must be 0
+    expect(finScore.totalScore).toBe(0);
+
+    // Aggregates must NOT contain fake ₹18.5L income or ₹16.9L burn
+    expect(finScore.aggregates.grossAssets).toBe(0);
+    expect(finScore.aggregates.totalLiabilities).toBe(0);
+    expect(finScore.aggregates.netWorth).toBe(0);
+    expect(finScore.aggregates.annualIncome).toBe(0);
+    expect(finScore.aggregates.annualExpenses).toBe(0);
+    expect(finScore.aggregates.monthlyExpenses).toBe(0);
+    expect(finScore.aggregates.runwayMonths).toBe(0);
+    expect(finScore.aggregates.freedomMultiple).toBe(0);
+
+    // Recommendations should guide user to add assets, not show fake SIP of ₹25k
+    const recDetails = finScore.recommendations.map(r => r.detail).join(' ');
+    expect(recDetails).not.toContain('25,000/month');
+    expect(recDetails).not.toContain('3.2 years');
+    expect(finScore.recommendations.some(r => r.id === 'rec_add_liquid')).toBe(true);
+  });
 });

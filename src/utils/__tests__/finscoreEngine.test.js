@@ -74,7 +74,7 @@ describe('FinScore Engine — Mathematical & Architectural Audit', () => {
       expect(result.monthlyTrend).toHaveLength(12);
     });
 
-    it('handles zero asset portfolio cleanly', () => {
+    it('handles zero asset portfolio cleanly with zero hardcoded values', () => {
       const emptyDataset = {
         savings: [],
         fd: [],
@@ -91,10 +91,30 @@ describe('FinScore Engine — Mathematical & Architectural Audit', () => {
         expenseCategories: []
       };
       const result = calculateComprehensiveFinScore(emptyDataset);
+      expect(result.totalScore).toBe(0);
       expect(result.aggregates.grossAssets).toBe(0);
       expect(result.aggregates.totalLiabilities).toBe(0);
       expect(result.aggregates.netWorth).toBe(0);
+      expect(result.aggregates.annualIncome).toBe(0);
+      expect(result.aggregates.annualExpenses).toBe(0);
+      expect(result.aggregates.monthlyExpenses).toBe(0);
+      expect(result.aggregates.runwayMonths).toBe(0);
+      expect(result.aggregates.freedomMultiple).toBe(0);
       expect(result.aggregates.diversificationIndex).toBe(0);
+      expect(result.projected3YrScore).toBe(0);
+      expect(result.monthlyTrend).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      
+      // All pillars should have 0 score for zero asset portfolio
+      result.pillars.forEach(p => {
+        expect(p.score).toBe(0);
+      });
+
+      // Timeline entries should have 0 values
+      result.monthlyTimeline.forEach(m => {
+        expect(m.grossAssets).toBe(0);
+        expect(m.netWorth).toBe(0);
+        expect(m.score).toBe(0);
+      });
     });
   });
 

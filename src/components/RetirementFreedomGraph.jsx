@@ -177,7 +177,7 @@ export default function RetirementFreedomGraph({
     if (!annualExpenses || annualExpenses <= 0) {
       const loansList = dbGetter('loans') || [];
       const activeEmi = loansList.reduce((sum, l) => sum + (Number(l.emi || 0) * 12), 0);
-      annualExpenses = activeEmi > 0 ? activeEmi : 1200000; // Standard baseline ₹1 Lakh/mo
+      annualExpenses = activeEmi > 0 ? activeEmi : 0;
     }
 
     let annualIncome = Number(aggregates?.annualIncome);
@@ -191,7 +191,14 @@ export default function RetirementFreedomGraph({
         const mult = freq === 'monthly' ? 12 : freq === 'quarterly' ? 4 : 1;
         return s + (amt * mult);
       }, 0);
-      annualIncome = derivedInc > 0 ? derivedInc : Math.round(annualExpenses / 0.7);
+      annualIncome = derivedInc > 0 ? derivedInc : 0;
+    }
+
+    // Mutual estimation only if one is present and the other is 0
+    if (annualIncome > 0 && annualExpenses === 0) {
+      annualExpenses = Math.round(annualIncome * 0.7);
+    } else if (annualExpenses > 0 && annualIncome === 0) {
+      annualIncome = Math.round(annualExpenses / 0.7);
     }
 
     const monthlyExpenses = annualExpenses / 12;
@@ -1397,6 +1404,26 @@ export default function RetirementFreedomGraph({
               </g>
             )}
           </svg>
+
+          {/* ─── EMPTY STATE OVERLAY FOR NEW / ZERO-DATA ACCOUNTS ─── */}
+          {modelData.currentInvestable === 0 && modelData.targetRequiredCorpus === 0 && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/90 backdrop-blur-xs p-6 text-center rounded-2xl">
+              <span className="text-3xl mb-2">⏳</span>
+              <h4 className="text-sm font-bold text-[#004532]">Retirement Trajectory Unconfigured</h4>
+              <p className="text-xs text-[#5F6B7A] max-w-md mt-1 mb-3">
+                No investment holdings or living expenses recorded yet. Add your assets in Portfolio or expenses in Retirement settings to project your actuarial compounding and 4% SWR freedom journey to Age 95.
+              </p>
+              {onNavigateToSection && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToSection('mf')}
+                  className="px-4 py-2 rounded-xl bg-[#004532] hover:bg-[#003426] text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                >
+                  + Add Assets in Portfolio
+                </button>
+              )}
+            </div>
+          )}
 
           {/* ─── FLOATING GLASSMORPHIC HUD (Non-clipping smart positioning) ─── */}
           {hoverCursorPos && hoveredPoint && (

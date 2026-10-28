@@ -147,7 +147,20 @@ export function calculateComprehensiveFinScore({
     return sum + (amt * multiplier);
   }, 0);
 
-  const annualIncome = rawAnnualIncome || (isPrimaryRetired ? 0 : (grossAssets > 0 ? grossAssets * 0.08 : 1850000));
+  // If no income sources defined, check primary/family owners' salary
+  let ownerSalary = 0;
+  if (rawAnnualIncome === 0 && !isPrimaryRetired && Array.isArray(owners)) {
+    ownerSalary = owners.reduce((sum, o) => {
+      const oAge = getOwnerAge(o, currentAge);
+      if (oAge >= retirementAge) return sum;
+      return sum + Number(o.annualIncome || o.salary || o.income || 0);
+    }, 0);
+  }
+
+  const effectiveRawIncome = rawAnnualIncome || ownerSalary;
+  const annualIncome = effectiveRawIncome > 0
+    ? effectiveRawIncome
+    : (isPrimaryRetired ? 0 : (grossAssets > 0 ? grossAssets * 0.08 : 0));
 
   const insuranceRows = Array.isArray(insurance) ? insurance : [];
   const activeInsurance = insuranceRows.filter(p => {
@@ -168,17 +181,39 @@ export function calculateComprehensiveFinScore({
     return sum + (amt * multiplier);
   }, 0);
 
-  const annualExpenses = (rawAnnualExpenses > 0 ? (rawAnnualExpenses + insuranceAnnualPremium) : (insuranceAnnualPremium > 0 ? insuranceAnnualPremium : 0)) || (annualIncome > 0 ? annualIncome * 0.70 : 1690000);
+  // Active loan EMI obligations
+  const loansList = Array.isArray(loans) ? loans : [];
+  const loanAnnualEmi = loansList.reduce((sum, l) => {
+    const active = !l.status || String(l.status).toUpperCase() === 'ACTIVE';
+    return active ? sum + (Number(l.emi || 0) * 12) : sum;
+  }, 0);
 
-  const monthlyExpenses = Math.max(annualExpenses / 12, 10000);
+  let annualExpenses = 0;
+  if (rawAnnualExpenses > 0 || insuranceAnnualPremium > 0) {
+    annualExpenses = rawAnnualExpenses + insuranceAnnualPremium;
+  } else if (loanAnnualEmi > 0) {
+    annualExpenses = loanAnnualEmi;
+  } else if (annualIncome > 0) {
+    annualExpenses = annualIncome * 0.70;
+  } else {
+    annualExpenses = 0;
+  }
+
+  const monthlyExpenses = annualExpenses > 0 ? (annualExpenses / 12) : 0;
 
   // ─── Pillar 1: Liquidity & Emergency Runway (Max 20 pts) ────────────────────
-  const runwayMonths = liquidAssets / monthlyExpenses;
-  const liquidToDebtRatio = totalLiabilities > 0 ? (liquidAssets / totalLiabilities) : 999;
+  const runwayMonths = monthlyExpenses > 0
+    ? (liquidAssets / monthlyExpenses)
+    : (liquidAssets > 0 ? 999 : 0);
+  const liquidToDebtRatio = totalLiabilities > 0
+    ? (liquidAssets / totalLiabilities)
+    : (liquidAssets > 0 ? 999 : 0);
   const liquidShare = grossAssets > 0 ? (liquidAssets / grossAssets) : 0;
 
   let runwayScore = 0;
-  if (runwayMonths >= 12) {
+  if (liquidAssets === 0 || runwayMonths === 0) {
+    runwayScore = 0;
+  } else if (runwayMonths >= 12) {
     runwayScore = 14; // Optimal 1+ year runway for private wealth
   } else if (runwayMonths >= 6) {
     runwayScore = 10 + 4 * ((runwayMonths - 6) / 6);
@@ -188,17 +223,21 @@ export function calculateComprehensiveFinScore({
     runwayScore = 5 * (runwayMonths / 3);
   }
 
-  let debtReserveScore = 6;
-  if (totalLiabilities > 0) {
+  let debtReserveScore = 0;
+  if (grossAssets > 0 && totalLiabilities === 0) {
+    debtReserveScore = 6;
+  } else if (totalLiabilities > 0) {
     debtReserveScore = Math.min(6, (liquidToDebtRatio / 2.0) * 6);
   }
   const liquidityScore = clamp(Math.round(runwayScore + debtReserveScore), 0, 20);
 
   // ─── Pillar 2: Solvency & Debt Discipline (Max 20 pts) ──────────────────────
-  const debtToAsset = grossAssets > 0 ? (totalLiabilities / grossAssets) : 0;
-  let solvencyScore = 20;
+  const debtToAsset = grossAssets > 0 ? (totalLiabilities / grossAssets) : (totalLiabilities > 0 ? 1 : 0);
+  let solvencyScore = 0;
 
-  if (debtToAsset === 0) {
+  if (grossAssets === 0 && totalLiabilities === 0) {
+    solvencyScore = 0;
+  } else if (debtToAsset === 0) {
     solvencyScore = 20;
   } else if (debtToAsset <= 0.15) {
     solvencyScore = 18 + 2 * (1 - (debtToAsset / 0.15));
@@ -228,13 +267,13 @@ export function calculateComprehensiveFinScore({
   const shares = assetBuckets.map(v => (grossAssets > 0 ? v / grossAssets : 0));
   
   // Herfindahl-Hirschman Index (HHI)
-  const hhi = grossAssets > 0 ? shares.reduce((sum, w) => sum + (w * w), 0) : 1;
+  const hhi = grossAssets > 0 ? shares.reduce((sum, w) => sum + (w * w), 0) : 0;
   const diversificationIndex = grossAssets > 0 ? Math.max(0, 1 - hhi) : 0;
   const maxConcentration = grossAssets > 0 ? Math.max(...shares, 0) : 0;
 
   // Diversification score components
   const baseDiversification = grossAssets > 0 ? Math.min(12, Math.max(0, (diversificationIndex / 0.75) * 12)) : 0;
-  const breadthBonus = Math.min(4, activeBucketCount * 0.8);
+  const breadthBonus = grossAssets > 0 ? Math.min(4, activeBucketCount * 0.8) : 0;
   let concentrationBonus = grossAssets > 0 ? 4 : 0;
   if (grossAssets > 0) {
     if (maxConcentration > 0.60) {
@@ -246,9 +285,13 @@ export function calculateComprehensiveFinScore({
   const diversificationScore = clamp(Math.round(baseDiversification + breadthBonus + concentrationBonus), 0, 20);
 
   // ─── Pillar 4: Financial Freedom & Retirement Readiness (Max 20 pts) ────────
-  const freedomMultiple = annualExpenses > 0 ? (investableAssets / annualExpenses) : 0;
+  const freedomMultiple = (annualExpenses > 0 && investableAssets > 0)
+    ? (investableAssets / annualExpenses)
+    : 0;
   const swrAnnualIncome = investableAssets * 0.04;
-  const swrCoverageRate = annualExpenses > 0 ? (swrAnnualIncome / annualExpenses) * 100 : 100;
+  const swrCoverageRate = annualExpenses > 0
+    ? (swrAnnualIncome / annualExpenses) * 100
+    : (investableAssets > 0 ? 100 : 0);
 
   // Age-adjusted target multiple
   let targetMultiple = 25;
@@ -258,7 +301,9 @@ export function calculateComprehensiveFinScore({
   else targetMultiple = 25;
 
   let retirementScore = 0;
-  if (freedomMultiple >= targetMultiple) {
+  if (investableAssets === 0 || grossAssets === 0) {
+    retirementScore = 0;
+  } else if (freedomMultiple >= targetMultiple) {
     retirementScore = 20;
   } else {
     retirementScore = (freedomMultiple / targetMultiple) * 20;
@@ -289,10 +334,12 @@ export function calculateComprehensiveFinScore({
 
   // Life Cover Component (7 pts)
   let lifeScore = 0;
-  const isRetireeOrIndependent = currentAge >= 58 || freedomMultiple >= 30;
+  const isRetireeOrIndependent = (grossAssets > 0) && (currentAge >= 58 || freedomMultiple >= 30);
   if (isRetireeOrIndependent) {
     lifeScore = 7; // No human capital dependency remaining
-  } else if (lifeCover >= (annualIncome * 10) || lifeCover >= 10000000) {
+  } else if (annualIncome > 0 && (lifeCover >= (annualIncome * 10) || lifeCover >= 10000000)) {
+    lifeScore = 7;
+  } else if (lifeCover >= 10000000) {
     lifeScore = 7;
   } else if (lifeCover > 0) {
     lifeScore = 4;
@@ -304,17 +351,21 @@ export function calculateComprehensiveFinScore({
   let assetProtScore = 0;
   if (assetProtectionCount >= 2) assetProtScore = 5;
   else if (assetProtectionCount >= 1) assetProtScore = 4;
-  else if (totals.property > 0) assetProtScore = 2;
-  else assetProtScore = 3;
+  else if (totals.property > 0 && assetProtectionCount > 0) assetProtScore = 3;
+  else if (grossAssets > 0 && totals.property > 0) assetProtScore = 2;
+  else if (grossAssets > 0) assetProtScore = 1;
+  else assetProtScore = 0;
 
   const protectionScore = clamp(Math.round(healthScore + lifeScore + assetProtScore), 0, 20);
 
   // ─── Total Composite Score (0 - 100) ───────────────────────────────────────
-  const totalScore = clamp(
-    liquidityScore + debtScore + diversificationScore + retirementReadinessScore + protectionScore,
-    0,
-    100
-  );
+  const totalScore = (grossAssets === 0 && totalLiabilities === 0)
+    ? 0
+    : clamp(
+        liquidityScore + debtScore + diversificationScore + retirementReadinessScore + protectionScore,
+        0,
+        100
+      );
 
   const tier = getFinScoreTier(totalScore);
 
@@ -329,22 +380,26 @@ export function calculateComprehensiveFinScore({
       pct: (liquidityScore / 20) * 100,
       color: '#3b82f6', // blue
       icon: '💧',
-      status: liquidityScore >= 16 ? 'Excellent' : liquidityScore >= 12 ? 'Good' : 'Needs Attention',
-      primaryKpi: `${runwayMonths.toFixed(1)} Months`,
+      status: grossAssets === 0 ? 'No Data' : (liquidityScore >= 16 ? 'Excellent' : liquidityScore >= 12 ? 'Good' : 'Needs Attention'),
+      primaryKpi: grossAssets === 0 ? '0.0 Months' : `${runwayMonths.toFixed(1)} Months`,
       kpiLabel: 'Emergency Living Runway',
       formulaText: 'Liquid Reserves / Monthly Operating Burn (Target: ≥ 12 Months)',
-      insight: runwayMonths >= 12 
-        ? `Exceptional cash buffer of ${runwayMonths.toFixed(1)} months provides immunity against market downturns.` 
-        : `Runway stands at ${runwayMonths.toFixed(1)} months. Raising cash reserves to 12 months will boost score.`,
+      insight: grossAssets === 0
+        ? 'No liquid cash or bank balances recorded yet. Add your savings and FDs to establish your emergency living runway.'
+        : (runwayMonths >= 12 
+          ? `Exceptional cash buffer of ${runwayMonths.toFixed(1)} months provides immunity against market downturns.` 
+          : `Runway stands at ${runwayMonths.toFixed(1)} months. Raising cash reserves to 12 months will boost score.`),
       metrics: [
         { label: 'Liquid Capital', value: liquidAssets },
         { label: 'Monthly Expenses', value: monthlyExpenses },
         { label: 'Runway Buffer', value: `${runwayMonths.toFixed(1)} Mo` },
-        { label: 'Debt Coverage', value: totalLiabilities > 0 ? `${liquidToDebtRatio.toFixed(1)}x` : 'N/A (Debt-Free)' }
+        { label: 'Debt Coverage', value: totalLiabilities > 0 ? `${liquidToDebtRatio.toFixed(1)}x` : (grossAssets === 0 ? 'N/A' : 'N/A (Debt-Free)') }
       ],
-      recommendation: runwayMonths >= 12 
-        ? 'Maintain current high-yield liquid deployment and re-evaluate after major capital calls.'
-        : 'Direct upcoming cash inflows to short-term liquid FDs to attain a 12-month runway.'
+      recommendation: grossAssets === 0
+        ? 'Record bank savings and fixed deposits to establish an emergency runway.'
+        : (runwayMonths >= 12 
+          ? 'Maintain current high-yield liquid deployment and re-evaluate after major capital calls.'
+          : 'Direct upcoming cash inflows to short-term liquid FDs to attain a 12-month runway.')
     },
     {
       id: 'solvency',
@@ -355,22 +410,26 @@ export function calculateComprehensiveFinScore({
       pct: (debtScore / 20) * 100,
       color: '#10b981', // emerald
       icon: '🏛️',
-      status: debtScore >= 18 ? 'Pristine' : debtScore >= 14 ? 'Healthy' : 'Strained',
-      primaryKpi: totalLiabilities === 0 ? '0.0% (Debt-Free)' : `${(debtToAsset * 100).toFixed(1)}% DTA`,
+      status: grossAssets === 0 ? 'No Data' : (debtScore >= 18 ? 'Pristine' : debtScore >= 14 ? 'Healthy' : 'Strained'),
+      primaryKpi: grossAssets === 0 ? '0.0% (No Debt)' : (totalLiabilities === 0 ? '0.0% (Debt-Free)' : `${(debtToAsset * 100).toFixed(1)}% DTA`),
       kpiLabel: 'Debt-to-Asset Ratio',
       formulaText: 'Active Liabilities / Gross Assets (Target: < 15% DTA)',
-      insight: totalLiabilities === 0 
-        ? 'Zero active debt across family office entities. 100% of balance sheet equity is unencumbered.'
-        : `Debt ratio of ${(debtToAsset * 100).toFixed(1)}% is within standard leverage parameters.`,
+      insight: grossAssets === 0
+        ? 'No balance sheet liabilities or assets found. Add your assets and loans to calculate solvency health.'
+        : (totalLiabilities === 0 
+          ? 'Zero active debt across family office entities. 100% of balance sheet equity is unencumbered.'
+          : `Debt ratio of ${(debtToAsset * 100).toFixed(1)}% is within standard leverage parameters.`),
       metrics: [
         { label: 'Total Liabilities', value: totalLiabilities },
         { label: 'Net Worth', value: netWorth },
         { label: 'Debt-to-Asset Ratio', value: `${(debtToAsset * 100).toFixed(1)}%` },
         { label: 'Solvency Ratio', value: `${((netWorth / Math.max(grossAssets, 1)) * 100).toFixed(1)}%` }
       ],
-      recommendation: totalLiabilities === 0 
-        ? 'Continue debt-free posture for peace of mind and sovereign wealth control.'
-        : 'Accelerate prepayment on high-interest loans to eliminate debt drag on returns.'
+      recommendation: grossAssets === 0
+        ? 'Keep track of active loans and mortgages to monitor balance sheet health.'
+        : (totalLiabilities === 0 
+          ? 'Continue debt-free posture for peace of mind and sovereign wealth control.'
+          : 'Accelerate prepayment on high-interest loans to eliminate debt drag on returns.')
     },
     {
       id: 'diversification',
@@ -381,22 +440,26 @@ export function calculateComprehensiveFinScore({
       pct: (diversificationScore / 20) * 100,
       color: '#8b5cf6', // purple
       icon: '📊',
-      status: diversificationScore >= 16 ? 'High Diversification' : diversificationScore >= 12 ? 'Balanced' : 'Concentrated',
-      primaryKpi: `${(diversificationIndex * 100).toFixed(1)} / 100`,
+      status: grossAssets === 0 ? 'No Data' : (diversificationScore >= 16 ? 'High Diversification' : diversificationScore >= 12 ? 'Balanced' : 'Concentrated'),
+      primaryKpi: grossAssets === 0 ? '0.0 / 100' : `${(diversificationIndex * 100).toFixed(1)} / 100`,
       kpiLabel: 'Herfindahl Diversification Index',
       formulaText: '1 - HHI (Herfindahl Concentration Index across 8 Asset Buckets)',
-      insight: maxConcentration <= 0.40 
-        ? `Well-balanced allocation across ${activeBucketCount} asset classes without excessive single-bucket exposure.`
-        : `Largest single asset bucket represents ${(maxConcentration * 100).toFixed(1)}% of net worth.`,
+      insight: grossAssets === 0
+        ? 'No investment assets recorded. Diversify across savings, equities, mutual funds, and fixed income.'
+        : (maxConcentration <= 0.40 
+          ? `Well-balanced allocation across ${activeBucketCount} asset classes without excessive single-bucket exposure.`
+          : `Largest single asset bucket represents ${(maxConcentration * 100).toFixed(1)}% of net worth.`),
       metrics: [
         { label: 'Active Asset Classes', value: `${activeBucketCount} of 9` },
         { label: 'HHI Concentration', value: `${(hhi * 100).toFixed(1)}%` },
         { label: 'Max Bucket Share', value: `${(maxConcentration * 100).toFixed(1)}%` },
         { label: 'Investable Ratio', value: `${((investableAssets / Math.max(grossAssets, 1)) * 100).toFixed(1)}%` }
       ],
-      recommendation: maxConcentration <= 0.40
-        ? 'Maintain periodic quarterly rebalancing between equity growth and fixed income yields.'
-        : 'Shift marginal savings into underrepresented asset classes (e.g. Mutual Funds, Bonds) to lower concentration.'
+      recommendation: grossAssets === 0
+        ? 'Add investments across mutual funds, stocks, and fixed income to build diversification.'
+        : (maxConcentration <= 0.40
+          ? 'Maintain periodic quarterly rebalancing between equity growth and fixed income yields.'
+          : 'Shift marginal savings into underrepresented asset classes (e.g. Mutual Funds, Bonds) to lower concentration.')
     },
     {
       id: 'retirement',
@@ -407,22 +470,26 @@ export function calculateComprehensiveFinScore({
       pct: (retirementReadinessScore / 20) * 100,
       color: '#f59e0b', // amber
       icon: '⏳',
-      status: retirementReadinessScore >= 18 ? 'Full Independence' : retirementReadinessScore >= 14 ? 'On Track' : 'Gap Exists',
-      primaryKpi: `${freedomMultiple.toFixed(1)}x Annual Spend`,
+      status: grossAssets === 0 ? 'No Data' : (retirementReadinessScore >= 18 ? 'Full Independence' : retirementReadinessScore >= 14 ? 'On Track' : 'Gap Exists'),
+      primaryKpi: grossAssets === 0 ? '0.0x Annual Spend' : `${freedomMultiple.toFixed(1)}x Annual Spend`,
       kpiLabel: 'Freedom Multiple (4% SWR Safe)',
       formulaText: 'Investable Assets / Annual Living Burn (Target: ≥ 25x Spend)',
-      insight: freedomMultiple >= 25 
-        ? `With ${freedomMultiple.toFixed(1)}x annual expenses in investable assets, financial independence is fully secured.`
-        : `Current investable corpus covers ${freedomMultiple.toFixed(1)}x expenses against the ${targetMultiple}x age benchmark.`,
+      insight: grossAssets === 0
+        ? 'No investable corpus recorded yet. Accumulate investments toward the 25x annual spend freedom multiple benchmark.'
+        : (freedomMultiple >= 25 
+          ? `With ${freedomMultiple.toFixed(1)}x annual expenses in investable assets, financial independence is fully secured.`
+          : `Current investable corpus covers ${freedomMultiple.toFixed(1)}x expenses against the ${targetMultiple}x age benchmark.`),
       metrics: [
         { label: 'Investable Corpus', value: investableAssets },
         { label: 'Annual Living Burn', value: annualExpenses },
         { label: 'Freedom Multiple', value: `${freedomMultiple.toFixed(1)}x` },
         { label: '4% SWR Coverage', value: `${swrCoverageRate.toFixed(1)}%` }
       ],
-      recommendation: freedomMultiple >= 25
-        ? 'Corpus is self-sustaining. Review tax efficiency and legacy transfer structures.'
-        : 'Increase monthly equity SIP contributions to accelerate trajectory toward 25x freedom multiple.'
+      recommendation: grossAssets === 0
+        ? 'Start tracking monthly investments and mutual funds toward your retirement corpus.'
+        : (freedomMultiple >= 25
+          ? 'Corpus is self-sustaining. Review tax efficiency and legacy transfer structures.'
+          : 'Increase monthly equity SIP contributions to accelerate trajectory toward 25x freedom multiple.')
     },
     {
       id: 'protection',
@@ -433,119 +500,167 @@ export function calculateComprehensiveFinScore({
       pct: (protectionScore / 20) * 100,
       color: '#06b6d4', // cyan
       icon: '🛡️',
-      status: protectionScore >= 16 ? 'Well Protected' : protectionScore >= 12 ? 'Moderate' : 'Under-Insured',
-      primaryKpi: healthCover > 0 ? `₹${(healthCover / 100000).toFixed(0)}L Health Cover` : 'Self-Insured Tier',
+      status: grossAssets === 0 ? 'No Data' : (protectionScore >= 16 ? 'Well Protected' : protectionScore >= 12 ? 'Moderate' : 'Under-Insured'),
+      primaryKpi: healthCover > 0
+        ? `₹${(healthCover / 100000).toFixed(0)}L Health Cover`
+        : (grossAssets >= 50000000 ? 'Self-Insured Tier' : (grossAssets === 0 ? 'No Policies' : 'Uninsured')),
       kpiLabel: 'Family Shield Adequacy',
       formulaText: 'Comprehensive Health Cover + Term Multiplier + Asset Shield',
-      insight: isRetireeOrIndependent 
-        ? 'Substantial net worth and sovereign liquid assets provide an impenetrable self-insurance barrier.'
-        : healthCover >= 1000000 
-          ? 'Active health insurance floater shields family corpus against major healthcare shocks.' 
-          : 'Consider reviewing comprehensive health and term insurance to safeguard wealth creation.',
+      insight: grossAssets === 0
+        ? 'No insurance policies recorded yet. Add comprehensive health and term life insurance to protect your family.'
+        : (isRetireeOrIndependent 
+          ? 'Substantial net worth and sovereign liquid assets provide an impenetrable self-insurance barrier.'
+          : (healthCover >= 1000000 
+            ? 'Active health insurance floater shields family corpus against major healthcare shocks.' 
+            : 'Consider reviewing comprehensive health and term insurance to safeguard wealth creation.')),
       metrics: [
         { label: 'Health Cover', value: healthCover },
         { label: 'Life / Term Cover', value: lifeCover },
         { label: 'Asset Protection Policies', value: `${assetProtectionCount} active` },
-        { label: 'Coverage Posture', value: isRetireeOrIndependent ? 'Self-Insured / Fortified' : 'Active Policies' }
+        { label: 'Coverage Posture', value: grossAssets === 0 ? 'No Policies' : (isRetireeOrIndependent ? 'Self-Insured / Fortified' : (healthCover > 0 || lifeCover > 0 ? 'Active Policies' : 'Under-Insured')) }
       ],
-      recommendation: isRetireeOrIndependent
-        ? 'Maintain high-deductible top-up health insurance for major hospitalizations.'
-        : 'Ensure ₹25L+ super top-up health coverage is maintained across all family members.'
+      recommendation: grossAssets === 0
+        ? 'Add your active health, term life, and motor insurance policies.'
+        : (isRetireeOrIndependent
+          ? 'Maintain high-deductible top-up health insurance for major hospitalizations.'
+          : 'Ensure ₹25L+ super top-up health coverage is maintained across all family members.')
     }
   ];
 
   // ─── 6. Actionable Ranked Recommendations ──────────────────────────────────
   const recommendations = [];
 
-  if (runwayMonths < 12) {
-    recommendations.push({
-      id: 'rec_liquidity',
-      title: 'Expand Emergency Cash Buffer to 12 Months',
-      priority: 'HIGH',
-      points: Math.min(6, Math.round(14 - runwayScore)),
-      impact: 'Liquidity Uplift',
-      color: '#3b82f6',
-      icon: '💧',
-      detail: `Your current liquid reserves provide ${runwayMonths.toFixed(1)} months of runway. Increasing reserves to 12 months provides total market insulation.`,
-      cta: 'View Liquid Assets',
-      targetSection: 'savings'
-    });
-  }
+  if (grossAssets === 0) {
+    recommendations.push(
+      {
+        id: 'rec_add_liquid',
+        title: 'Add Bank Savings & Fixed Deposits',
+        priority: 'HIGH',
+        points: 20,
+        impact: 'Liquidity Runway',
+        color: '#3b82f6',
+        icon: '💧',
+        detail: 'Record your bank accounts and fixed deposits to establish your emergency liquidity runway.',
+        cta: 'Add Liquid Assets',
+        targetSection: 'savings'
+      },
+      {
+        id: 'rec_add_investments',
+        title: 'Add Investments & Mutual Funds',
+        priority: 'HIGH',
+        points: 20,
+        impact: 'Wealth Creation',
+        color: '#10b981',
+        icon: '📈',
+        detail: 'Add your stocks, mutual funds, and retirement accounts to unlock portfolio diversification tracking.',
+        cta: 'Add Mutual Funds',
+        targetSection: 'mf'
+      },
+      {
+        id: 'rec_add_insurance',
+        title: 'Record Health & Term Insurance Policies',
+        priority: 'MEDIUM',
+        points: 20,
+        impact: 'Family Risk Shield',
+        color: '#06b6d4',
+        icon: '🛡️',
+        detail: 'Track active health and term life policies to evaluate your family protection score.',
+        cta: 'Add Insurance',
+        targetSection: 'insurance'
+      }
+    );
+  } else {
+    if (runwayMonths < 12) {
+      recommendations.push({
+        id: 'rec_liquidity',
+        title: 'Expand Emergency Cash Buffer to 12 Months',
+        priority: 'HIGH',
+        points: Math.min(6, Math.round(14 - runwayScore)),
+        impact: 'Liquidity Uplift',
+        color: '#3b82f6',
+        icon: '💧',
+        detail: `Your current liquid reserves provide ${runwayMonths.toFixed(1)} months of runway. Increasing reserves to 12 months provides total market insulation.`,
+        cta: 'View Liquid Assets',
+        targetSection: 'savings'
+      });
+    }
 
-  if (totalLiabilities > 0 && debtToAsset > 0.15) {
-    recommendations.push({
-      id: 'rec_debt',
-      title: 'Accelerate High-Interest Debt Paydown',
-      priority: 'HIGH',
-      points: Math.min(6, Math.round(20 - debtScore)),
-      impact: 'Solvency Uplift',
-      color: '#ef4444',
-      icon: '💳',
-      detail: `Debt represents ${(debtToAsset * 100).toFixed(1)}% of total assets. Reducing outstanding loans will enhance solvency and lower cash flow drag.`,
-      cta: 'Manage Loans',
-      targetSection: 'loans'
-    });
-  }
+    if (totalLiabilities > 0 && debtToAsset > 0.15) {
+      recommendations.push({
+        id: 'rec_debt',
+        title: 'Accelerate High-Interest Debt Paydown',
+        priority: 'HIGH',
+        points: Math.min(6, Math.round(20 - debtScore)),
+        impact: 'Solvency Uplift',
+        color: '#ef4444',
+        icon: '💳',
+        detail: `Debt represents ${(debtToAsset * 100).toFixed(1)}% of total assets. Reducing outstanding loans will enhance solvency and lower cash flow drag.`,
+        cta: 'Manage Loans',
+        targetSection: 'loans'
+      });
+    }
 
-  if (maxConcentration > 0.40) {
-    recommendations.push({
-      id: 'rec_diversification',
-      title: 'Rebalance High Asset Concentration',
-      priority: 'MEDIUM',
-      points: Math.min(5, Math.round(20 - diversificationScore)),
-      impact: 'Diversification Uplift',
-      color: '#8b5cf6',
-      icon: '⚖️',
-      detail: `Your largest single holding category accounts for ${(maxConcentration * 100).toFixed(1)}% of your portfolio. Rebalance into diversified growth assets.`,
-      cta: 'Rebalance Assets',
-      targetSection: 'assets'
-    });
-  }
+    if (maxConcentration > 0.40) {
+      recommendations.push({
+        id: 'rec_diversification',
+        title: 'Rebalance High Asset Concentration',
+        priority: 'MEDIUM',
+        points: Math.min(5, Math.round(20 - diversificationScore)),
+        impact: 'Diversification Uplift',
+        color: '#8b5cf6',
+        icon: '⚖️',
+        detail: `Your largest single holding category accounts for ${(maxConcentration * 100).toFixed(1)}% of your portfolio. Rebalance into diversified growth assets.`,
+        cta: 'Rebalance Assets',
+        targetSection: 'assets'
+      });
+    }
 
-  if (freedomMultiple < 25) {
-    recommendations.push({
-      id: 'rec_sip',
-      title: 'Boost Monthly SIPs Toward 25x Freedom Multiple',
-      priority: 'MEDIUM',
-      points: Math.min(6, Math.round(20 - retirementReadinessScore)),
-      impact: 'Retirement Acceleration',
-      color: '#f59e0b',
-      icon: '📈',
-      detail: `At ${freedomMultiple.toFixed(1)}x annual living expenses, increasing systematic investments by ₹25,000/month accelerates your FIRE target by 3.2 years.`,
-      cta: 'Review Retirement Plan',
-      targetSection: 'retirement'
-    });
-  }
+    if (freedomMultiple < 25) {
+      const monthlySipEst = Math.max(5000, Math.round((annualExpenses * 0.15) / 12));
+      recommendations.push({
+        id: 'rec_sip',
+        title: 'Boost Monthly SIPs Toward 25x Freedom Multiple',
+        priority: 'MEDIUM',
+        points: Math.min(6, Math.round(20 - retirementReadinessScore)),
+        impact: 'Retirement Acceleration',
+        color: '#f59e0b',
+        icon: '📈',
+        detail: `At ${freedomMultiple.toFixed(1)}x annual living expenses, increasing systematic investments by ₹${monthlySipEst.toLocaleString('en-IN')}/month accelerates your journey toward financial freedom.`,
+        cta: 'Review Retirement Plan',
+        targetSection: 'retirement'
+      });
+    }
 
-  if (protectionScore < 16 && !isRetireeOrIndependent) {
-    recommendations.push({
-      id: 'rec_insurance',
-      title: 'Enhance Family Health & Term Cover',
-      priority: 'MEDIUM',
-      points: Math.min(5, Math.round(20 - protectionScore)),
-      impact: 'Risk Shield Uplift',
-      color: '#06b6d4',
-      icon: '🛡️',
-      detail: 'Add a ₹25L–₹50L super top-up health policy to safeguard family investment corpus from medical inflation.',
-      cta: 'Manage Insurance',
-      targetSection: 'insurance'
-    });
-  }
+    if (protectionScore < 16 && !isRetireeOrIndependent) {
+      recommendations.push({
+        id: 'rec_insurance',
+        title: 'Enhance Family Health & Term Cover',
+        priority: 'MEDIUM',
+        points: Math.min(5, Math.round(20 - protectionScore)),
+        impact: 'Risk Shield Uplift',
+        color: '#06b6d4',
+        icon: '🛡️',
+        detail: 'Ensure adequate super top-up health insurance and term life coverage to protect your family investment corpus from unforeseen shocks.',
+        cta: 'Manage Insurance',
+        targetSection: 'insurance'
+      });
+    }
 
-  // Default maintenance note if in top fortress tier
-  if (recommendations.length === 0) {
-    recommendations.push({
-      id: 'rec_fortress',
-      title: 'Portfolio Running at Peak Private Wealth Efficiency',
-      priority: 'MAINTENANCE',
-      points: 2,
-      impact: 'Estate & Tax Shield',
-      color: '#10b981',
-      icon: '💎',
-      detail: 'All five fitness dimensions are performing in the top 5th percentile. Maintain quarterly rebalancing and family office governance.',
-      cta: 'View Reports',
-      targetSection: 'reports'
-    });
+    // Default maintenance note if in top fortress tier
+    if (recommendations.length === 0) {
+      recommendations.push({
+        id: 'rec_fortress',
+        title: 'Portfolio Running at Peak Private Wealth Efficiency',
+        priority: 'MAINTENANCE',
+        points: 2,
+        impact: 'Estate & Tax Shield',
+        color: '#10b981',
+        icon: '💎',
+        detail: 'All five fitness dimensions are performing in the top 5th percentile. Maintain quarterly rebalancing and family office governance.',
+        cta: 'View Reports',
+        targetSection: 'reports'
+      });
+    }
   }
 
   // ─── 7. Monthly Historical Trajectory & Future Projection ───────────────────
@@ -556,131 +671,167 @@ export function calculateComprehensiveFinScore({
   const monthlySavings = Math.max(0, (annualIncome - annualExpenses) / 12);
   const monthlyTimeline = [];
 
-  for (let i = 0; i < 12; i++) {
-    const monthsAgo = 11 - i;
-    const targetDate = new Date(currentYear, currentMonth - monthsAgo, 1);
-    const monthKey = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}`;
-    const monthLabel = targetDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-    const shortMonth = targetDate.toLocaleDateString('en-US', { month: 'short' });
+  if (grossAssets === 0) {
+    for (let i = 0; i < 12; i++) {
+      const monthsAgo = 11 - i;
+      const targetDate = new Date(currentYear, currentMonth - monthsAgo, 1);
+      const monthKey = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}`;
+      const monthLabel = targetDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      const shortMonth = targetDate.toLocaleDateString('en-US', { month: 'short' });
 
-    if (i === 11) {
-      // Current Month (Exact live values)
       monthlyTimeline.push({
-        monthIndex: 11,
-        monthsAgo: 0,
+        monthIndex: i,
+        monthsAgo,
         monthKey,
         monthLabel,
         shortMonth,
         year: targetDate.getFullYear(),
-        score: totalScore,
-        tier: tier,
-        netWorth,
-        grossAssets,
-        liquidAssets,
-        runwayMonths: Number(runwayMonths.toFixed(1)),
-        freedomMultiple: Number(freedomMultiple.toFixed(1)),
-        debtToAsset: Number(debtToAsset.toFixed(3)),
+        score: 0,
+        tier: getFinScoreTier(0),
+        netWorth: 0,
+        grossAssets: 0,
+        liquidAssets: 0,
+        runwayMonths: 0,
+        freedomMultiple: 0,
+        debtToAsset: 0,
         pillars: {
-          liquidity: liquidityScore,
-          solvency: debtScore,
-          diversification: diversificationScore,
-          retirement: retirementReadinessScore,
-          protection: protectionScore
+          liquidity: 0,
+          solvency: 0,
+          diversification: 0,
+          retirement: 0,
+          protection: 0
         },
-        isCurrent: true,
+        isCurrent: i === 11,
         hasRealSnapshot: false
       });
-      continue;
     }
+  } else {
+    for (let i = 0; i < 12; i++) {
+      const monthsAgo = 11 - i;
+      const targetDate = new Date(currentYear, currentMonth - monthsAgo, 1);
+      const monthKey = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}`;
+      const monthLabel = targetDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      const shortMonth = targetDate.toLocaleDateString('en-US', { month: 'short' });
 
-    // Check for matching snapshot in database
-    const matchingSnapshot = (snapshots || []).find(s => {
-      const sDate = String(s.snapshotDate || s.date || '');
-      return sDate.startsWith(monthKey);
-    });
+      if (i === 11) {
+        // Current Month (Exact live values)
+        monthlyTimeline.push({
+          monthIndex: 11,
+          monthsAgo: 0,
+          monthKey,
+          monthLabel,
+          shortMonth,
+          year: targetDate.getFullYear(),
+          score: totalScore,
+          tier: tier,
+          netWorth,
+          grossAssets,
+          liquidAssets,
+          runwayMonths: Number(runwayMonths.toFixed(1)),
+          freedomMultiple: Number(freedomMultiple.toFixed(1)),
+          debtToAsset: Number(debtToAsset.toFixed(3)),
+          pillars: {
+            liquidity: liquidityScore,
+            solvency: debtScore,
+            diversification: diversificationScore,
+            retirement: retirementReadinessScore,
+            protection: protectionScore
+          },
+          isCurrent: true,
+          hasRealSnapshot: false
+        });
+        continue;
+      }
 
-    let estGrossAssets, estLiabilities, estNetWorth, estLiquid, estInvestable;
+      // Check for matching snapshot in database
+      const matchingSnapshot = (snapshots || []).find(s => {
+        const sDate = String(s.snapshotDate || s.date || '');
+        return sDate.startsWith(monthKey);
+      });
 
-    if (matchingSnapshot && (matchingSnapshot.totalAssets || matchingSnapshot.netWorth)) {
-      estGrossAssets = Number(matchingSnapshot.totalAssets || matchingSnapshot.totals?.totalAssets || matchingSnapshot.netWorth || 0);
-      estLiabilities = Number(matchingSnapshot.totalLiabilities || matchingSnapshot.totals?.totalLiabilities || 0);
-      estNetWorth = Number(matchingSnapshot.netWorth || matchingSnapshot.totals?.netWorth || (estGrossAssets - estLiabilities));
-      estLiquid = Number(matchingSnapshot.savings || matchingSnapshot.totals?.savings || 0) + Number(matchingSnapshot.fd || matchingSnapshot.totals?.fd || 0);
-      estInvestable = estLiquid + Number(matchingSnapshot.stocks || matchingSnapshot.totals?.stocks || 0) + Number(matchingSnapshot.mf || matchingSnapshot.totals?.mf || 0);
-    } else {
-      // Actuarial back-cast: assets compounded backwards from historical savings and returns
-      const compoundDiscount = Math.pow(1 + 0.0075, monthsAgo);
-      estGrossAssets = Math.max(100000, Math.round((grossAssets - (monthlySavings * monthsAgo * 0.8)) / compoundDiscount));
-      // Amortized loans were slightly higher in the past
-      estLiabilities = Math.min(estGrossAssets * 0.7, Math.round(totalLiabilities + (totalLiabilities * 0.012 * monthsAgo)));
-      estNetWorth = estGrossAssets - estLiabilities;
-      const assetRatio = estGrossAssets / Math.max(grossAssets, 1);
-      estLiquid = Math.max(50000, Math.round(liquidAssets * assetRatio));
-      estInvestable = Math.max(50000, Math.round(investableAssets * assetRatio));
+      let estGrossAssets, estLiabilities, estNetWorth, estLiquid, estInvestable;
+
+      if (matchingSnapshot && (matchingSnapshot.totalAssets || matchingSnapshot.netWorth)) {
+        estGrossAssets = Number(matchingSnapshot.totalAssets || matchingSnapshot.totals?.totalAssets || matchingSnapshot.netWorth || 0);
+        estLiabilities = Number(matchingSnapshot.totalLiabilities || matchingSnapshot.totals?.totalLiabilities || 0);
+        estNetWorth = Number(matchingSnapshot.netWorth || matchingSnapshot.totals?.netWorth || (estGrossAssets - estLiabilities));
+        estLiquid = Number(matchingSnapshot.savings || matchingSnapshot.totals?.savings || 0) + Number(matchingSnapshot.fd || matchingSnapshot.totals?.fd || 0);
+        estInvestable = estLiquid + Number(matchingSnapshot.stocks || matchingSnapshot.totals?.stocks || 0) + Number(matchingSnapshot.mf || matchingSnapshot.totals?.mf || 0);
+      } else {
+        // Actuarial back-cast: assets compounded backwards from historical savings and returns
+        const compoundDiscount = Math.pow(1 + 0.0075, monthsAgo);
+        estGrossAssets = Math.max(0, Math.round((grossAssets - (monthlySavings * monthsAgo * 0.8)) / compoundDiscount));
+        // Amortized loans were slightly higher in the past
+        estLiabilities = Math.min(estGrossAssets * 0.7, Math.round(totalLiabilities + (totalLiabilities * 0.012 * monthsAgo)));
+        estNetWorth = estGrossAssets - estLiabilities;
+        const assetRatio = estGrossAssets / Math.max(grossAssets, 1);
+        estLiquid = Math.max(0, Math.round(liquidAssets * assetRatio));
+        estInvestable = Math.max(0, Math.round(investableAssets * assetRatio));
+      }
+
+      // Pillar 1: Liquidity Runway
+      const estRunway = estLiquid / Math.max(monthlyExpenses, 1);
+      let p1 = 0;
+      if (estRunway >= 12) p1 = 20;
+      else if (estRunway >= 6) p1 = 14 + (6 * (estRunway - 6)) / 6;
+      else if (estRunway >= 3) p1 = 8 + (6 * (estRunway - 3)) / 3;
+      else p1 = Math.max(0, (estRunway / 3) * 8);
+
+      // Pillar 2: Solvency & Debt
+      const estDta = estGrossAssets > 0 ? estLiabilities / estGrossAssets : 0;
+      let p2 = 0;
+      if (estLiabilities === 0) p2 = 20;
+      else if (estDta <= 0.15) p2 = 18 + 2 * (1 - (estDta / 0.15));
+      else if (estDta <= 0.30) p2 = 14 + 4 * (1 - ((estDta - 0.15) / 0.15));
+      else if (estDta <= 0.50) p2 = 8 + 6 * (1 - ((estDta - 0.30) / 0.20));
+      else p2 = Math.max(0, 8 * (1 - ((estDta - 0.50) / 0.50)));
+
+      // Pillar 3: Diversification (gradual rebalancing trend)
+      const p3 = Math.max(0, Math.min(20, Math.round(diversificationScore - (monthsAgo * 0.15))));
+
+      // Pillar 4: Freedom Multiple
+      const estFreedomMult = annualExpenses > 0 ? (estInvestable / annualExpenses) : 0;
+      let p4 = 0;
+      if (estFreedomMult >= targetMultiple) p4 = 20;
+      else p4 = (estFreedomMult / targetMultiple) * 20;
+
+      // Pillar 5: Protection
+      const p5 = protectionScore;
+
+      const monthScore = clamp(Math.round(p1 + p2 + p3 + p4 + p5), 0, 100);
+
+      monthlyTimeline.push({
+        monthIndex: i,
+        monthsAgo,
+        monthKey,
+        monthLabel,
+        shortMonth,
+        year: targetDate.getFullYear(),
+        score: monthScore,
+        tier: getFinScoreTier(monthScore),
+        netWorth: Math.round(estNetWorth),
+        grossAssets: Math.round(estGrossAssets),
+        liquidAssets: Math.round(estLiquid),
+        runwayMonths: Number(estRunway.toFixed(1)),
+        freedomMultiple: Number(estFreedomMult.toFixed(1)),
+        debtToAsset: Number(estDta.toFixed(3)),
+        pillars: {
+          liquidity: clamp(Math.round(p1), 0, 20),
+          solvency: clamp(Math.round(p2), 0, 20),
+          diversification: clamp(Math.round(p3), 0, 20),
+          retirement: clamp(Math.round(p4), 0, 20),
+          protection: clamp(Math.round(p5), 0, 20)
+        },
+        isCurrent: false,
+        hasRealSnapshot: !!matchingSnapshot
+      });
     }
-
-    // Pillar 1: Liquidity Runway
-    const estRunway = estLiquid / Math.max(monthlyExpenses, 1);
-    let p1 = 0;
-    if (estRunway >= 12) p1 = 20;
-    else if (estRunway >= 6) p1 = 14 + (6 * (estRunway - 6)) / 6;
-    else if (estRunway >= 3) p1 = 8 + (6 * (estRunway - 3)) / 3;
-    else p1 = Math.max(0, (estRunway / 3) * 8);
-
-    // Pillar 2: Solvency & Debt
-    const estDta = estGrossAssets > 0 ? estLiabilities / estGrossAssets : 0;
-    let p2 = 0;
-    if (estLiabilities === 0) p2 = 20;
-    else if (estDta <= 0.15) p2 = 18 + 2 * (1 - (estDta / 0.15));
-    else if (estDta <= 0.30) p2 = 14 + 4 * (1 - ((estDta - 0.15) / 0.15));
-    else if (estDta <= 0.50) p2 = 8 + 6 * (1 - ((estDta - 0.30) / 0.20));
-    else p2 = Math.max(0, 8 * (1 - ((estDta - 0.50) / 0.50)));
-
-    // Pillar 3: Diversification (gradual rebalancing trend)
-    const p3 = Math.max(0, Math.min(20, Math.round(diversificationScore - (monthsAgo * 0.15))));
-
-    // Pillar 4: Freedom Multiple
-    const estFreedomMult = annualExpenses > 0 ? (estInvestable / annualExpenses) : 0;
-    let p4 = 0;
-    if (estFreedomMult >= targetMultiple) p4 = 20;
-    else p4 = (estFreedomMult / targetMultiple) * 20;
-
-    // Pillar 5: Protection
-    const p5 = protectionScore;
-
-    const monthScore = clamp(Math.round(p1 + p2 + p3 + p4 + p5), 0, 100);
-
-    monthlyTimeline.push({
-      monthIndex: i,
-      monthsAgo,
-      monthKey,
-      monthLabel,
-      shortMonth,
-      year: targetDate.getFullYear(),
-      score: monthScore,
-      tier: getFinScoreTier(monthScore),
-      netWorth: Math.round(estNetWorth),
-      grossAssets: Math.round(estGrossAssets),
-      liquidAssets: Math.round(estLiquid),
-      runwayMonths: Number(estRunway.toFixed(1)),
-      freedomMultiple: Number(estFreedomMult.toFixed(1)),
-      debtToAsset: Number(estDta.toFixed(3)),
-      pillars: {
-        liquidity: clamp(Math.round(p1), 0, 20),
-        solvency: clamp(Math.round(p2), 0, 20),
-        diversification: clamp(Math.round(p3), 0, 20),
-        retirement: clamp(Math.round(p4), 0, 20),
-        protection: clamp(Math.round(p5), 0, 20)
-      },
-      isCurrent: false,
-      hasRealSnapshot: !!matchingSnapshot
-    });
   }
 
   const monthlyTrend = monthlyTimeline.map(m => m.score);
   const yearlyGrowth = totalScore - monthlyTrend[0];
 
-  const projected3YrScore = clamp(
+  const projected3YrScore = grossAssets === 0 ? 0 : clamp(
     Math.round(totalScore + Math.max(2, (20 - liquidityScore) * 0.5 + (20 - diversificationScore) * 0.4 + (20 - retirementReadinessScore) * 0.3)),
     0,
     100

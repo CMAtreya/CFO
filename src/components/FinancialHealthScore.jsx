@@ -51,10 +51,10 @@ export default function FinancialHealthScore({
 
   // Scenario Simulator State
   const [simParams, setSimParams] = useState({
-    monthlySipUplift: 25000,
-    liquidReserveInjection: 500000,
-    debtReductionPct: 50,
-    equityRebalancePct: 10
+    monthlySipUplift: 0,
+    liquidReserveInjection: 0,
+    debtReductionPct: 0,
+    equityRebalancePct: 0
   });
 
   // Pull fresh dataset from DB
@@ -166,7 +166,7 @@ export default function FinancialHealthScore({
                 FinHealth Network & CFPB Standard Engine
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-[#e9c349]/20 border border-[#e9c349]/40 text-[#fef08a] text-[10px] font-bold">
-                {tier.percentile} Private Portfolios
+                {aggregates.grossAssets === 0 ? 'New Account · Initial Setup' : `${tier.percentile} Private Portfolios`}
               </span>
             </div>
 
@@ -195,7 +195,7 @@ export default function FinancialHealthScore({
               <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 flex flex-col">
                 <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">Solvency / Debt</span>
                 <span className="text-base sm:text-lg font-black text-white">
-                  {aggregates.totalLiabilities === 0 ? '0.0% (Pristine)' : `${(aggregates.debtToAsset * 100).toFixed(1)}% DTA`}
+                  {aggregates.grossAssets === 0 ? '0.0% (No Debt)' : (aggregates.totalLiabilities === 0 ? '0.0% (Pristine)' : `${(aggregates.debtToAsset * 100).toFixed(1)}% DTA`)}
                 </span>
               </div>
             </div>
@@ -271,7 +271,7 @@ export default function FinancialHealthScore({
             </div>
             <div className="flex items-center justify-between w-full mt-1 text-xs">
               <span className="text-white/70 text-[11px]">3-Yr Predictive Target</span>
-              <span className="font-bold text-[#fef08a]">{finScoreResult.projected3YrScore} / 100</span>
+              <span className="font-bold text-[#fef08a]">{aggregates.grossAssets === 0 ? '0 / 100' : `${finScoreResult.projected3YrScore} / 100`}</span>
             </div>
           </div>
 
@@ -363,6 +363,37 @@ export default function FinancialHealthScore({
 
       </div>
     </section>
+
+      {/* ─── FRESH ACCOUNT ONBOARDING BANNER ─── */}
+      {aggregates.grossAssets === 0 && (
+        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-200/80 rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <span className="text-3xl p-3 rounded-2xl bg-white shadow-xs border border-emerald-100">🌱</span>
+            <div>
+              <h3 className="text-base font-extrabold text-[#004532]">Fresh Account Setup — FinScore Ready to Activate</h3>
+              <p className="text-xs sm:text-sm text-[#3f4944] mt-0.5 max-w-2xl leading-relaxed">
+                Welcome to MyCFO! Your portfolio has no recorded assets, income, or insurance policies yet. Add your bank balances, stocks, or properties to calculate your real-time 100-point wealth fitness score.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => onNavigateToSection ? onNavigateToSection('savings') : (onNavigateToTab && onNavigateToTab('portfolio'))}
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#004532] hover:bg-[#003426] text-white text-xs font-bold transition-all cursor-pointer shadow-xs text-center"
+            >
+              + Add Bank / Savings
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateToSection ? onNavigateToSection('mf') : (onNavigateToTab && onNavigateToTab('portfolio'))}
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-[#004532] border border-[#004532]/30 text-xs font-bold transition-all cursor-pointer shadow-2xs text-center"
+            >
+              + Add Investments
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ─── 2. MAIN CONTENT TABS ─── */}
 
