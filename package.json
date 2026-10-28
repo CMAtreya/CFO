@@ -1,6 +1,6 @@
 {
   "name": "mycfo",
-  "version": "10.2.0",
+  "version": "10.2.1",
   "description": "MyCFO — Personal Financial Office",
   "author": "MyCFO",
   "main": "electron/main.js",

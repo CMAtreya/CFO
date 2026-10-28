@@ -18,8 +18,8 @@ export interface AppConfig {
 
 export const CONFIG: AppConfig = {
   appName: "MyCFO",
-  version: import.meta.env.VITE_APP_VERSION || "10.2.0",
-  releaseTag: import.meta.env.VITE_RELEASE_TAG || "v10.2.0",
+  version: import.meta.env.VITE_APP_VERSION || "10.2.1",
+  releaseTag: import.meta.env.VITE_RELEASE_TAG || "v10.2.1",
   githubOwner: import.meta.env.VITE_GITHUB_OWNER || "CMAtreya",
   githubRepo: import.meta.env.VITE_GITHUB_REPO || "MyCFO-Releases",
   localManifestUrl: import.meta.env.VITE_MANIFEST_URL || "/downloads/latest.json",

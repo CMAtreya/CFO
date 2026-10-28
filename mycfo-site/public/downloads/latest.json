@@ -1,5 +1,5 @@
 {
-  "version": "10.2.0",
+  "version": "10.2.1",
   "publishedAt": "2026-10-27T03:41:38.000Z",
   "platforms": {
     "windows": {
@@ -42,7 +42,7 @@
     "Indian Capital Gains Tax computation with statutory PDF reports"
   ],
   "android": {
-    "version": "10.2.0",
+    "version": "10.2.1",
     "filename": "MyCFO.apk",
     "url": "/downloads/MyCFO.apk",
     "sizeBytes": 10487661,
