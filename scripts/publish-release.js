@@ -84,9 +84,25 @@ const artifacts = [
   },
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO.apk'),
+      path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO.apk'),
+      path.join(rootDir, 'MyCFO.apk'),
       path.join(rootDir, 'all-artifacts', 'MyCFO-v10.apk'),
       path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO-v10.apk'),
       path.join(rootDir, 'MyCFO-v10.apk'),
+      path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
+    ],
+    target: 'MyCFO.apk',
+    contentType: 'application/vnd.android.package-archive',
+    optional: true
+  },
+  {
+    paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO-v10.apk'),
+      path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO-v10.apk'),
+      path.join(rootDir, 'all-artifacts', 'MyCFO.apk'),
+      path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO.apk'),
+      path.join(rootDir, 'MyCFO.apk'),
       path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
     ],
     target: 'MyCFO-v10.apk',

@@ -842,7 +842,7 @@ export const SectionOverlay: React.FC = () => {
               <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <a
                   href={PLATFORM_DOWNLOADS.android.url}
-                  download="MyCFO-v10.apk"
+                  download="MyCFO.apk"
                   className="cta-gradient-button"
                   style={{
                     display: 'flex',

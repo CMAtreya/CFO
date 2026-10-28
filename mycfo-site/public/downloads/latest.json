@@ -18,9 +18,9 @@
       "minOS": "macOS 12+ (Apple Silicon M1/M2/M3/M4 & Intel)"
     },
     "android": {
-      "filename": "MyCFO-v10.apk",
-      "url": "/downloads/MyCFO-v10.apk",
-      "mirrorUrl": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO-v10.apk",
+      "filename": "MyCFO.apk",
+      "url": "/downloads/MyCFO.apk",
+      "mirrorUrl": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO.apk",
       "sizeBytes": 10487661,
       "sizeFormatted": "10.0 MB",
       "sha256": "c9bc88fdd6eda4f901762d263369c00bf16d43e626e80267bdf3e8a1354f216b",
@@ -43,8 +43,8 @@
   ],
   "android": {
     "version": "10.2.0",
-    "filename": "MyCFO-v10.apk",
-    "url": "/downloads/MyCFO-v10.apk",
+    "filename": "MyCFO.apk",
+    "url": "/downloads/MyCFO.apk",
     "sizeBytes": 10487661,
     "sizeFormatted": "10.0 MB",
     "sha256": "c9bc88fdd6eda4f901762d263369c00bf16d43e626e80267bdf3e8a1354f216b",

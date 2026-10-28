@@ -152,13 +152,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk MyCFO.apk
           cp android/app/build/outputs/apk/debug/app-debug.apk MyCFO-v10.apk
 
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android-binaries
-          path: MyCFO-v10.apk
+          path: |
+            MyCFO.apk
+            MyCFO-v10.apk
           retention-days: 1
 
   # =========================================================================
@@ -264,7 +267,7 @@ jobs:
             ### Available Binaries:
             - **Windows**: `MyCFO-Setup.exe` (Installer), `MyCFO-Portable.exe` (USB Edition), `MyCFO.exe`
             - **macOS**: `MyCFO-Universal.dmg` (Universal Binary for Apple Silicon & Intel)
-            - **Android**: `MyCFO-v10.apk` (Direct Native Install)
+            - **Android**: `MyCFO.apk` (Direct Native Install)
             - **Web / PWA**: `MyCFO-Web-PWA.zip` (Offline-ready Web Application)
 
             *Automatically compiled and verified via GitHub Actions CI/CD.*
@@ -285,7 +288,7 @@ jobs:
             ### Available Binaries:
             - **Windows**: `MyCFO-Setup.exe` (Installer), `MyCFO-Portable.exe` (USB Edition), `MyCFO.exe`
             - **macOS**: `MyCFO-Universal.dmg` (Universal Binary for Apple Silicon & Intel)
-            - **Android**: `MyCFO-v10.apk` (Direct Native Install)
+            - **Android**: `MyCFO.apk` (Direct Native Install)
             - **Web / PWA**: `MyCFO-Web-PWA.zip` (Offline-ready Web Application)
 
             *Automatically compiled and verified via GitHub Actions CI/CD.*

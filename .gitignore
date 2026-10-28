@@ -28,6 +28,7 @@ release
 *.exe
 *.dmg
 *.apk
+!mycfo-site/public/downloads/MyCFO.apk
 !mycfo-site/public/downloads/MyCFO-v10.apk
 release/
 mycfo-site/public/downloads/*.exe
