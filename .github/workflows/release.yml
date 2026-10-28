@@ -242,22 +242,22 @@ jobs:
       - name: Check Release Token Configuration
         id: token_check
         env:
-          TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_PAT || secrets.PAT }}
         run: |
           if [ -n "$TOKEN" ]; then
             echo "has_releases_token=true" >> $GITHUB_OUTPUT
-            echo "RELEASES_TOKEN is configured. Will publish to public repository CMAtreya/MyCFO-Releases."
+            echo "Release token detected. Will publish to public repository CMAtreya/MyCFO-Releases."
           else
             echo "has_releases_token=false" >> $GITHUB_OUTPUT
-            echo "RELEASES_TOKEN is not configured. Will publish only to current repository."
+            echo "Release token not detected. Will publish only to current repository."
           fi
 
-      - name: Publish to Public Repository CMAtreya/MyCFO-Releases (if RELEASES_TOKEN secret exists)
+      - name: Publish to Public Repository CMAtreya/MyCFO-Releases (if release token exists)
         if: steps.token_check.outputs.has_releases_token == 'true'
         uses: softprops/action-gh-release@v2
         with:
           repository: CMAtreya/MyCFO-Releases
-          token: ${{ secrets.RELEASES_TOKEN }}
+          token: ${{ secrets.RELEASES_TOKEN || secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_PAT || secrets.PAT }}
           tag_name: ${{ steps.prep.outputs.tag }}
           name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
           body: |
@@ -271,11 +271,7 @@ jobs:
 
             *Automatically compiled and verified via GitHub Actions CI/CD.*
           files: |
-            all-artifacts/*.exe
-            all-artifacts/*.dmg
-            all-artifacts/*.apk
-            all-artifacts/*.zip
-            all-artifacts/*.yml
+            all-artifacts/*
           draft: false
           prerelease: false
 
@@ -296,10 +292,6 @@ jobs:
 
             *Automatically compiled and verified via GitHub Actions CI/CD.*
           files: |
-            all-artifacts/*.exe
-            all-artifacts/*.dmg
-            all-artifacts/*.apk
-            all-artifacts/*.zip
-            all-artifacts/*.yml
+            all-artifacts/*
           draft: false
           prerelease: false

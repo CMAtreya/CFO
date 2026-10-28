@@ -17,7 +17,7 @@ const defaultTag = `v${version}`;
 
 // Read args
 const args = process.argv.slice(2);
-let token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.RELEASES_TOKEN;
+let token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.RELEASES_TOKEN || process.env.RELEASE_TOKEN || process.env.GITHUB_PAT || process.env.PAT;
 let tag = defaultTag;
 let targetRepo = 'CMAtreya/MyCFO-Releases';
 
@@ -43,6 +43,7 @@ const rootDir = path.join(__dirname, '..');
 const artifacts = [
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO-Setup.exe'),
       path.join(rootDir, 'release', 'MyCFO-Setup.exe'),
       path.join(rootDir, 'release', 'MyCFO Setup.exe')
     ],
@@ -52,6 +53,7 @@ const artifacts = [
   },
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO-Portable.exe'),
       path.join(rootDir, 'release', 'MyCFO-Portable.exe'),
       path.join(rootDir, 'release', 'MyCFO.exe')
     ],
@@ -61,6 +63,7 @@ const artifacts = [
   },
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO.exe'),
       path.join(rootDir, 'release', 'MyCFO.exe')
     ],
     target: 'MyCFO.exe',
@@ -69,6 +72,8 @@ const artifacts = [
   },
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO-Universal.dmg'),
+      path.join(rootDir, 'all-artifacts', 'MyCFO.dmg'),
       path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO-Universal.dmg'),
       path.join(rootDir, 'release', 'MyCFO-Universal.dmg'),
       path.join(rootDir, 'release', 'MyCFO.dmg')
@@ -79,6 +84,7 @@ const artifacts = [
   },
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'MyCFO-v10.apk'),
       path.join(rootDir, 'mycfo-site', 'public', 'downloads', 'MyCFO-v10.apk'),
       path.join(rootDir, 'MyCFO-v10.apk'),
       path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
@@ -89,6 +95,7 @@ const artifacts = [
   },
   {
     paths: [
+      path.join(rootDir, 'all-artifacts', 'latest.yml'),
       path.join(rootDir, 'release', 'latest.yml')
     ],
     target: 'latest.yml',
