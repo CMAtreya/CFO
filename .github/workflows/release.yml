@@ -241,11 +241,15 @@ jobs:
 
       - name: Check Release Token Configuration
         id: token_check
+        env:
+          TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          if [ -n "${{ secrets.RELEASES_TOKEN }}" ]; then
+          if [ -n "$TOKEN" ]; then
             echo "has_releases_token=true" >> $GITHUB_OUTPUT
+            echo "RELEASES_TOKEN is configured. Will publish to public repository CMAtreya/MyCFO-Releases."
           else
             echo "has_releases_token=false" >> $GITHUB_OUTPUT
+            echo "RELEASES_TOKEN is not configured. Will publish only to current repository."
           fi
 
       - name: Publish to Public Repository CMAtreya/MyCFO-Releases (if RELEASES_TOKEN secret exists)
@@ -267,13 +271,10 @@ jobs:
 
             *Automatically compiled and verified via GitHub Actions CI/CD.*
           files: |
-            all-artifacts/MyCFO-Setup.exe
-            all-artifacts/MyCFO-Portable.exe
-            all-artifacts/MyCFO.exe
-            all-artifacts/MyCFO-Universal.dmg
-            all-artifacts/MyCFO.dmg
-            all-artifacts/MyCFO-v10.apk
-            all-artifacts/MyCFO-Web-PWA.zip
+            all-artifacts/*.exe
+            all-artifacts/*.dmg
+            all-artifacts/*.apk
+            all-artifacts/*.zip
             all-artifacts/*.yml
           draft: false
           prerelease: false
@@ -295,13 +296,10 @@ jobs:
 
             *Automatically compiled and verified via GitHub Actions CI/CD.*
           files: |
-            all-artifacts/MyCFO-Setup.exe
-            all-artifacts/MyCFO-Portable.exe
-            all-artifacts/MyCFO.exe
-            all-artifacts/MyCFO-Universal.dmg
-            all-artifacts/MyCFO.dmg
-            all-artifacts/MyCFO-v10.apk
-            all-artifacts/MyCFO-Web-PWA.zip
+            all-artifacts/*.exe
+            all-artifacts/*.dmg
+            all-artifacts/*.apk
+            all-artifacts/*.zip
             all-artifacts/*.yml
           draft: false
           prerelease: false
