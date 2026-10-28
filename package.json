@@ -6,7 +6,7 @@
   "main": "electron/main.js",
   "scripts": {
     "dev": "concurrently \"cross-env VITE_PORT=5174 vite --port 5174\" \"wait-on http://localhost:5174 && cross-env VITE_PORT=5174 NODE_ENV=development electron .\"",
-    "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=4096\" vite build",
+    "build": "cross-env NODE_OPTIONS=\"--max-old-space-size=4096\" vite build && node scripts/sync-app-to-site.js",
     "test": "vitest",
     "electron:build": "npm run build && electron-builder --win",
     "electron:portable": "npm run build && electron-builder --win portable",

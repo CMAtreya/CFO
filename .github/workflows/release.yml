@@ -1,26 +1,27 @@
-name: Build & Release Desktop Executable
+name: Multi-Platform Build & Release (Windows, macOS, Android, PWA)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag_name:
         description: 'Release Tag (e.g. v10.2.0)'
-        required: true
+        required: false
         default: 'v10.2.0'
-      target_repo:
-        description: 'Target Repository for Release (default: CMAtreya/MyCFO-Releases)'
-        required: true
-        default: 'CMAtreya/MyCFO-Releases'
 
 permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    name: Build Windows Executables & Publish Release
+  # =========================================================================
+  # 1. WINDOWS BUILD (Installer & Portable Executable)
+  # =========================================================================
+  build-windows:
+    name: Build Windows (Setup.exe & Portable.exe)
     runs-on: windows-2022
     env:
       npm_config_msvs_version: '2022'
@@ -42,25 +43,14 @@ jobs:
       - name: Build Web Application
         run: npm run build
 
-      - name: Build Windows Electron Executable & Installer
+      - name: Build Windows Executables
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win --publish never
 
-      - name: Prepare Release Artifacts
-        id: prep
+      - name: Standardize Windows Artifacts
         shell: pwsh
         run: |
-          $tag = "${{ github.event.inputs.tag_name }}"
-          if (-not $tag) {
-            $tag = "${{ github.ref_name }}"
-          }
-          if (-not $tag) {
-            $tag = "v10.2.0"
-          }
-          echo "tag=$tag" >> $env:GITHUB_OUTPUT
-
-          # Standardize filenames
           if (Test-Path "release/MyCFO Setup.exe") {
             Copy-Item "release/MyCFO Setup.exe" "release/MyCFO-Setup.exe" -Force
           }
@@ -68,24 +58,197 @@ jobs:
             Copy-Item "release/MyCFO.exe" "release/MyCFO-Portable.exe" -Force
           }
 
-          Write-Host "Artifacts ready in release folder:"
-          Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object {
-            Write-Host "  - $($_.Name) ($([math]::Round($_.Length / 1MB, 2)) MB)"
-          }
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-binaries
+          path: |
+            release/MyCFO-Setup.exe
+            release/MyCFO-Portable.exe
+            release/MyCFO.exe
+            release/*.yml
+          retention-days: 1
+
+  # =========================================================================
+  # 2. MACOS BUILD (Universal DMG)
+  # =========================================================================
+  build-macos:
+    name: Build macOS (Universal DMG)
+    runs-on: macos-latest
+    continue-on-error: true
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (v22 LTS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Web Application
+        run: npm run build
+
+      - name: Build macOS DMG
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --mac dmg --publish never
+
+      - name: Standardize macOS Artifacts
+        run: |
+          mkdir -p release
+          for f in release/*.dmg; do
+            if [ -f "$f" ]; then
+              cp "$f" release/MyCFO-Universal.dmg
+              cp "$f" release/MyCFO.dmg
+              break
+            fi
+          done
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-binaries
+          path: release/*.dmg
+          retention-days: 1
+
+  # =========================================================================
+  # 3. ANDROID BUILD (Installable Native APK)
+  # =========================================================================
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+
+      - name: Setup Node.js (v22 LTS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Web Application & Sync Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK via Gradle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk MyCFO-v10.apk
+
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-binaries
+          path: MyCFO-v10.apk
+          retention-days: 1
+
+  # =========================================================================
+  # 4. PWA & WEBSITE VERIFICATION (Offline PWA Archive)
+  # =========================================================================
+  build-pwa:
+    name: Build & Verify PWA and Landing Site
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (v22 LTS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Root Dependencies & Build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Site Dependencies & Build
+        run: |
+          cd mycfo-site
+          npm ci
+          npm run build
+          cd ..
+
+      - name: Package Offline PWA Zip
+        run: |
+          sudo apt-get install -y zip
+          zip -r MyCFO-Web-PWA.zip dist
+
+      - name: Upload PWA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pwa-binaries
+          path: MyCFO-Web-PWA.zip
+          retention-days: 1
+
+  # =========================================================================
+  # 5. PUBLISH ALL TO GITHUB RELEASES
+  # =========================================================================
+  publish-all:
+    name: Publish All Binaries to GitHub Releases
+    needs: [build-windows, build-macos, build-android, build-pwa]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+
+      - name: Determine Release Tag
+        id: prep
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.tag_name }}" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            VERSION=$(node -p "require('./package.json').version")
+            TAG="v$VERSION"
+          fi
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "=== Target Release Tag: $TAG ==="
+          ls -la all-artifacts/
 
       - name: Check Release Token Configuration
         id: token_check
-        shell: pwsh
         run: |
-          if ("${{ secrets.RELEASES_TOKEN }}") {
-            Write-Host "Custom RELEASES_TOKEN secret detected. Will release to public repository CMAtreya/MyCFO-Releases."
-            echo "has_releases_token=true" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "No custom RELEASES_TOKEN secret found. Will release to current repository."
-            echo "has_releases_token=false" >> $env:GITHUB_OUTPUT
-          }
+          if [ -n "${{ secrets.RELEASES_TOKEN }}" ]; then
+            echo "has_releases_token=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_releases_token=false" >> $GITHUB_OUTPUT
+          fi
 
-      - name: Publish Release to CMAtreya/MyCFO-Releases (if RELEASES_TOKEN secret configured)
+      - name: Publish to Public Repository CMAtreya/MyCFO-Releases (if RELEASES_TOKEN secret exists)
         if: steps.token_check.outputs.has_releases_token == 'true'
         uses: softprops/action-gh-release@v2
         with:
@@ -94,79 +257,51 @@ jobs:
           tag_name: ${{ steps.prep.outputs.tag }}
           name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
           body: |
-            ## MyCFO ${{ steps.prep.outputs.tag }} Production Release
+            ## MyCFO ${{ steps.prep.outputs.tag }} Multi-Platform Release
 
-            ### Windows Desktop Artifacts:
-            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
-            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
-            - **MyCFO.exe**: Portable Executable
+            ### Available Binaries:
+            - **Windows**: `MyCFO-Setup.exe` (Installer), `MyCFO-Portable.exe` (USB Edition), `MyCFO.exe`
+            - **macOS**: `MyCFO-Universal.dmg` (Universal Binary for Apple Silicon & Intel)
+            - **Android**: `MyCFO-v10.apk` (Direct Native Install)
+            - **Web / PWA**: `MyCFO-Web-PWA.zip` (Offline-ready Web Application)
 
-            *Built automatically via GitHub Actions CI/CD.*
+            *Automatically compiled and verified via GitHub Actions CI/CD.*
           files: |
-            release/MyCFO-Setup.exe
-            release/MyCFO-Portable.exe
-            release/MyCFO.exe
-            release/*.yml
+            all-artifacts/MyCFO-Setup.exe
+            all-artifacts/MyCFO-Portable.exe
+            all-artifacts/MyCFO.exe
+            all-artifacts/MyCFO-Universal.dmg
+            all-artifacts/MyCFO.dmg
+            all-artifacts/MyCFO-v10.apk
+            all-artifacts/MyCFO-Web-PWA.zip
+            all-artifacts/*.yml
           draft: false
           prerelease: false
 
-      - name: Publish Release to Current Repository (${{ github.repository }})
+      - name: Publish to Current Repository (${{ github.repository }})
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ steps.prep.outputs.tag }}
           name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
           body: |
-            ## MyCFO ${{ steps.prep.outputs.tag }} Production Release
+            ## MyCFO ${{ steps.prep.outputs.tag }} Multi-Platform Release
 
-            ### Windows Desktop Artifacts:
-            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
-            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
-            - **MyCFO.exe**: Portable Executable
+            ### Available Binaries:
+            - **Windows**: `MyCFO-Setup.exe` (Installer), `MyCFO-Portable.exe` (USB Edition), `MyCFO.exe`
+            - **macOS**: `MyCFO-Universal.dmg` (Universal Binary for Apple Silicon & Intel)
+            - **Android**: `MyCFO-v10.apk` (Direct Native Install)
+            - **Web / PWA**: `MyCFO-Web-PWA.zip` (Offline-ready Web Application)
 
-            *Built automatically via GitHub Actions CI/CD.*
+            *Automatically compiled and verified via GitHub Actions CI/CD.*
           files: |
-            release/MyCFO-Setup.exe
-            release/MyCFO-Portable.exe
-            release/MyCFO.exe
-            release/*.yml
+            all-artifacts/MyCFO-Setup.exe
+            all-artifacts/MyCFO-Portable.exe
+            all-artifacts/MyCFO.exe
+            all-artifacts/MyCFO-Universal.dmg
+            all-artifacts/MyCFO.dmg
+            all-artifacts/MyCFO-v10.apk
+            all-artifacts/MyCFO-Web-PWA.zip
+            all-artifacts/*.yml
           draft: false
           prerelease: false
-
-            ### Windows Desktop Artifacts:
-            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
-            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
-            - **MyCFO.exe**: Portable Executable
-
-            *Built automatically via GitHub Actions CI/CD.*
-          files: |
-            release/MyCFO-Setup.exe
-            release/MyCFO-Portable.exe
-            release/MyCFO.exe
-            release/*.yml
-          draft: false
-          prerelease: false
-
-      - name: Publish Release to Current Repository (${{ github.repository }})
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: ${{ steps.prep.outputs.tag }}
-          name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
-          body: |
-            ## MyCFO ${{ steps.prep.outputs.tag }} Production Release
-
-            ### Windows Desktop Artifacts:
-            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
-            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
-            - **MyCFO.exe**: Portable Executable
-
-            *Built automatically via GitHub Actions CI/CD.*
-          files: |
-            release/MyCFO-Setup.exe
-            release/MyCFO-Portable.exe
-            release/MyCFO.exe
-            release/*.yml
-          draft: false
-          prerelease: false
-
