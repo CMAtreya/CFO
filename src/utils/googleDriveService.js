@@ -2,8 +2,8 @@
 // MyCFO v2 — Google Drive Cloud Backup & Migration Service
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const DEFAULT_CLIENT_ID = '998585889750-qsril31tdq7art385m2ctgj5e9rl9acj.apps.googleusercontent.com';
-const DEFAULT_CLIENT_SECRET = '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';
+const DEFAULT_CLIENT_ID = '998585889750-cccfu24rksnfu5gqv6ma482quuot5dja.apps.googleusercontent.com';
+const DEFAULT_CLIENT_SECRET = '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';
 const STORAGE_KEY_CLIENT_ID = 'mycfo_google_client_id';
 const STORAGE_KEY_CLIENT_SECRET = 'mycfo_google_client_secret';
 const GDRIVE_FOLDER_NAME = 'MyCFO Backups';

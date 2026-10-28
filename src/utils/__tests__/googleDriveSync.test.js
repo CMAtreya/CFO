@@ -55,7 +55,7 @@ describe('Google Drive Sync & Cross-Laptop Migration Engine', () => {
     });
 
     it('saves, retrieves, and checks custom Google OAuth Client Secret', () => {
-      expect(getGoogleClientSecret()).toBe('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');
+      expect(getGoogleClientSecret()).toBe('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');
       expect(hasConfiguredGoogleClientSecret()).toBe(false);
 
       const secret = 'GOCSPX-SampleTestSecret123';
@@ -64,7 +64,7 @@ describe('Google Drive Sync & Cross-Laptop Migration Engine', () => {
       expect(hasConfiguredGoogleClientSecret()).toBe(true);
 
       setGoogleClientSecret('');
-      expect(getGoogleClientSecret()).toBe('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');
+      expect(getGoogleClientSecret()).toBe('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');
       expect(hasConfiguredGoogleClientSecret()).toBe(false);
     });
   });

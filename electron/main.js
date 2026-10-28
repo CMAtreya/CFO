@@ -2914,8 +2914,8 @@ function generateCodeChallenge(verifier) {
   return base64UrlEncode(crypto.createHash('sha256').update(verifier).digest());
 }
 
-const DEFAULT_GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '998585889750-qsril31tdq7art385m2ctgj5e9rl9acj.apps.googleusercontent.com';
-const DEFAULT_GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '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';
+const DEFAULT_GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '998585889750-cccfu24rksnfu5gqv6ma482quuot5dja.apps.googleusercontent.com';
+const DEFAULT_GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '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';
 
 ipcMain.handle('google:login', async (_event, { clientId, clientSecret } = {}) => {
   const activeClientId = (clientId && clientId.trim()) || DEFAULT_GOOGLE_CLIENT_ID;
