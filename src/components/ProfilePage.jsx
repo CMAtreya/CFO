@@ -1469,7 +1469,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
       {/* TAB 3: GRANULAR WEALTH MATRIX */}
       {activeTab === 'allocation' && (
         <div className="space-y-6 animate-fadeIn">
-          <div className="bg-white border border-[#e1e3e0] rounded-3xl p-6 sm:p-7 shadow-xs overflow-x-auto">
+          <div className="bg-white border border-[#e1e3e0] rounded-3xl p-6 sm:p-7 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
                 <h3 className="text-xl font-black text-[#002d1f] tracking-tight m-0">
@@ -1492,6 +1492,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
               </div>
             </div>
 
+            <div className="overflow-x-auto w-full custom-scrollbar">
             <table className="w-full text-left text-xs border-collapse min-w-[850px]">
               <thead>
                 <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] text-[10px] font-black uppercase tracking-wider">
@@ -1581,6 +1582,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 </tr>
               </tfoot>
             </table>
+            </div>
           </div>
         </div>
       )}
@@ -1591,7 +1593,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
           <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6">
             
             {/* Nominees & Successors Table */}
-            <div className="bg-white border border-[#e1e3e0] rounded-3xl p-6 sm:p-7 shadow-xs overflow-x-auto">
+            <div className="bg-white border border-[#e1e3e0] rounded-3xl p-6 sm:p-7 shadow-xs">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="text-xl font-black text-[#002d1f] tracking-tight m-0">
@@ -1603,6 +1605,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                 </div>
               </div>
 
+              <div className="overflow-x-auto w-full custom-scrollbar">
               <table className="w-full text-left text-xs border-collapse min-w-[550px] mt-4">
                 <thead>
                   <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] text-[10px] font-black uppercase tracking-wider">
@@ -1644,6 +1647,7 @@ export default function ProfilePage({ owners = [], setOwners, onNavigateToSectio
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
 
             {/* Estate Governance Checklist */}

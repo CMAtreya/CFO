@@ -1668,7 +1668,8 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
               </div>
 
               {lifeEvents.length > 0 ? (
-                <table className="w-full text-left text-sm">
+                <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[340px] text-left text-sm">
                   <thead>
                     <tr className="text-[#404944] text-[10px] font-bold uppercase tracking-wider border-b border-[#bfc9c2]/30">
                       <th className="pb-2">YEAR</th>
@@ -1730,6 +1731,7 @@ export default function RetirementSection({ owners = [], showToast, onNavigateTo
                     ))}
                   </tbody>
                 </table>
+                </div>
               ) : (
                 <div className="py-8 text-center bg-[#f8faf6] rounded-xl border border-dashed border-[#bfc9c2]/40 p-4">
                   <span className="material-symbols-outlined text-2xl text-[#727974] mb-1">event_available</span>

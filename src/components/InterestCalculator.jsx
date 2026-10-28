@@ -1162,8 +1162,8 @@ export default function InterestCalculator() {
           </button>
         </div>
 
-        <div className="fi-glass-card" style={{ borderRadius: 12, overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <div className="fi-glass-card overflow-x-auto" style={{ borderRadius: 12, overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <table style={{ width: '100%', minWidth: 560, borderCollapse: 'collapse', textAlign: 'left' }}>
             <thead style={{ background: '#e6e9e5', borderBottom: '1px solid #bec9c2' }}>
               <tr>
                 {['Label', 'Opening / Start', 'Gain / Delta', 'Tax / Drag', 'Closing / End'].map((heading) => (

@@ -1086,8 +1086,8 @@ export const CASImportModal = ({ owners, existingData, onImport, onClose }) => {
               )}
             </div>
 
-            <div style={{ maxHeight: 400, overflowY: 'auto', border: `1px solid ${theme.border}`, borderRadius: 8 }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+            <div className="overflow-x-auto" style={{ maxHeight: 400, overflowY: 'auto', overflowX: 'auto', border: `1px solid ${theme.border}`, borderRadius: 8, WebkitOverflowScrolling: 'touch' }}>
+              <table style={{ width: '100%', minWidth: 500, borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
                 <thead>
                   <tr style={{ background: theme.surfaceAlt, borderBottom: `1px solid ${theme.border}` }}>
                     <th style={{ padding: '10px 12px', fontWeight: 600, color: theme.textMuted }}>Folio No</th>

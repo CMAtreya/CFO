@@ -349,8 +349,8 @@ export function AssetImportAllocationModal({
               ) : null}
             </div>
 
-            <div className="border border-solid border-[#bec9c2]/30 dark:border-[#2e3e34] rounded-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar">
-              <table className="w-full text-left text-xs border-collapse">
+            <div className="border border-solid border-[#bec9c2]/30 dark:border-[#2e3e34] rounded-xl overflow-x-auto max-h-48 overflow-y-auto custom-scrollbar">
+              <table className="w-full min-w-[480px] text-left text-xs border-collapse">
                 <thead className="sticky top-0 bg-[#e8ece9] dark:bg-[#232f28] text-[10px] font-bold text-[#404944] dark:text-[#a0b5a8] uppercase border-b border-[#bec9c2]/30">
                   <tr>
                     <th className="p-2 pl-3">Asset / Scheme Name</th>

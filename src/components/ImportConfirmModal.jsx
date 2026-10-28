@@ -475,8 +475,8 @@ export function ImportConfirmModal({
                 These categories were {categoryReport.needsReview.some(r => r.categorySource === 'unresolved') ? 'inferred or could not be determined' : 'inferred from the fund name'} since the file didn't specify a recognized category. Confirm or change them below.
               </p>
 
-              <div className="border border-solid border-[#e5ba55]/30 dark:border-[#7a5e20] rounded-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar bg-white dark:bg-[#1c2620]">
-                <table className="w-full text-left text-xs border-collapse">
+              <div className="border border-solid border-[#e5ba55]/30 dark:border-[#7a5e20] rounded-xl overflow-x-auto max-h-48 overflow-y-auto custom-scrollbar bg-white dark:bg-[#1c2620]">
+                <table className="w-full min-w-[480px] text-left text-xs border-collapse">
                   <thead className="sticky top-0 bg-[#fdf5df] dark:bg-[#382d16] text-[10px] font-bold text-[#725c00] dark:text-[#fed978] uppercase border-b border-[#e5ba55]/30">
                     <tr>
                       <th className="p-2.5 pl-3">Fund Name</th>
@@ -680,8 +680,8 @@ export function ImportConfirmModal({
                   ) : null}
                 </div>
 
-                <div className="border border-solid border-[#bec9c2]/30 dark:border-[#2e3e34] rounded-xl overflow-hidden max-h-60 overflow-y-auto custom-scrollbar">
-                  <table className="w-full text-left text-xs border-collapse">
+                <div className="border border-solid border-[#bec9c2]/30 dark:border-[#2e3e34] rounded-xl overflow-x-auto max-h-60 overflow-y-auto custom-scrollbar">
+                  <table className="w-full min-w-[480px] text-left text-xs border-collapse">
                     <thead className="sticky top-0 bg-[#e8ece9] dark:bg-[#232f28] text-[10px] font-bold text-[#404944] dark:text-[#a0b5a8] uppercase border-b border-[#bec9c2]/30">
                       <tr>
                         <th className="p-2.5 pl-3">Fund / Asset Name</th>

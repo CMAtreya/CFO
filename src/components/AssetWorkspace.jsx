@@ -2604,8 +2604,8 @@ export default function AssetWorkspace({ onNavigateToSection }) {
                 </button>
               </div>
 
-              <div className="border border-[#e1e3e0] rounded-xl overflow-hidden bg-white">
-                <table className="w-full text-left text-xs border-collapse">
+              <div className="border border-[#e1e3e0] rounded-xl overflow-x-auto bg-white">
+                <table className="w-full min-w-[500px] text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#f8faf6] border-b border-[#e1e3e0] text-[#404944] font-bold">
                       <th className="p-2.5 text-left">Asset / Holding Item</th>
