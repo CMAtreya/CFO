@@ -43,7 +43,9 @@ jobs:
         run: npm run build
 
       - name: Build Windows Electron Executable & Installer
-        run: npx electron-builder --win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --publish never
 
       - name: Prepare Release Artifacts
         id: prep
@@ -71,20 +73,62 @@ jobs:
             Write-Host "  - $($_.Name) ($([math]::Round($_.Length / 1MB, 2)) MB)"
           }
 
-      - name: Publish Release (to CMAtreya/MyCFO-Releases or current repo)
+      - name: Check Release Token Configuration
+        id: token_check
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          $repo = "${{ github.event.inputs.target_repo }}"
-          if (-not $repo) {
-            $repo = "CMAtreya/MyCFO-Releases"
-          }
-          
-          # If no custom RELEASES_TOKEN secret is configured, fallback to publishing to current repo
-          if (-not "${{ secrets.RELEASES_TOKEN }}") {
-            Write-Host "Note: RELEASES_TOKEN secret not set; releasing directly to current repository ${{ github.repository }}."
-            $repo = "${{ github.repository }}"
+          if ("${{ secrets.RELEASES_TOKEN }}") {
+            Write-Host "Custom RELEASES_TOKEN secret detected. Will release to public repository CMAtreya/MyCFO-Releases."
+            echo "has_releases_token=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "No custom RELEASES_TOKEN secret found. Will release to current repository."
+            echo "has_releases_token=false" >> $env:GITHUB_OUTPUT
           }
 
-          node scripts/publish-release.js --token="$env:GH_TOKEN" --tag="${{ steps.prep.outputs.tag }}" --repo="$repo"
+      - name: Publish Release to CMAtreya/MyCFO-Releases (if RELEASES_TOKEN secret configured)
+        if: steps.token_check.outputs.has_releases_token == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: CMAtreya/MyCFO-Releases
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ steps.prep.outputs.tag }}
+          name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
+          body: |
+            ## MyCFO ${{ steps.prep.outputs.tag }} Production Release
+
+            ### Windows Desktop Artifacts:
+            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
+            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
+            - **MyCFO.exe**: Portable Executable
+
+            *Built automatically via GitHub Actions CI/CD.*
+          files: |
+            release/MyCFO-Setup.exe
+            release/MyCFO-Portable.exe
+            release/MyCFO.exe
+            release/*.yml
+          draft: false
+          prerelease: false
+
+      - name: Publish Release to Current Repository (${{ github.repository }})
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.prep.outputs.tag }}
+          name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
+          body: |
+            ## MyCFO ${{ steps.prep.outputs.tag }} Production Release
+
+            ### Windows Desktop Artifacts:
+            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
+            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
+            - **MyCFO.exe**: Portable Executable
+
+            *Built automatically via GitHub Actions CI/CD.*
+          files: |
+            release/MyCFO-Setup.exe
+            release/MyCFO-Portable.exe
+            release/MyCFO.exe
+            release/*.yml
+          draft: false
+          prerelease: false
