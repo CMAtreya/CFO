@@ -342,7 +342,7 @@ describe('CAGR & XIRR Financial Engine & 7 Permanent Rules', () => {
 
   describe('NSE Market Hours & Live Status Tracker', () => {
     it('returns valid market status structure with IST timestamps and status codes', async () => {
-      const { isNSEMarketLive } = await import('../priceupdater');
+      const { isNSEMarketLive } = await import('../priceUpdater');
       const status = isNSEMarketLive();
       expect(status).toHaveProperty('isLive');
       expect(status).toHaveProperty('status');

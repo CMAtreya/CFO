@@ -102,13 +102,12 @@ jobs:
       - name: Standardize macOS Artifacts
         run: |
           mkdir -p release
-          for f in release/*.dmg; do
-            if [ -f "$f" ]; then
-              cp "$f" release/MyCFO-Universal.dmg
-              cp "$f" release/MyCFO.dmg
-              break
-            fi
-          done
+          if [ -f "release/MyCFO.dmg" ] && [ ! -f "release/MyCFO-Universal.dmg" ]; then
+            cp "release/MyCFO.dmg" "release/MyCFO-Universal.dmg"
+          elif [ -f "release/MyCFO-Universal.dmg" ] && [ ! -f "release/MyCFO.dmg" ]; then
+            cp "release/MyCFO-Universal.dmg" "release/MyCFO.dmg"
+          fi
+          ls -la release/*.dmg
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4

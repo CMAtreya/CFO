@@ -322,7 +322,7 @@ describe('Mutual Funds Category Classification Engine', () => {
     });
 
     it('batchUpdateMutualFundNAVs updates live valuations successfully', async () => {
-      const priceUpdater = await import('../priceupdater');
+      const priceUpdater = await import('../priceUpdater');
       const originalFetch = globalThis.fetch;
       globalThis.fetch = vi.fn().mockImplementation(async (url) => {
         return {

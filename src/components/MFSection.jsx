@@ -6,7 +6,7 @@ import { genId, today } from '../utils/formatters';
 import { ConfirmDialog, SectionNavigationContext, IndianNumberInput, useModalScrollLock } from './SharedComponents';
 import { validateImportFile, downloadImportTemplate, extractSheetRows, getImportRowVal, parseExcelDate } from '../utils/importSchemas';
 import { exportStyledReport } from '../utils/excelStyler';
-import { batchUpdateMutualFundNAVs, isDeviceOnline, subscribeToNetworkChanges } from '../utils/priceupdater';
+import { batchUpdateMutualFundNAVs, isDeviceOnline, subscribeToNetworkChanges } from '../utils/priceUpdater';
 import { ImportConfirmModal } from './ImportConfirmModal';
 import ImportCASModal from './ImportCASModal';
 import { ALL_MF_CATEGORIES, resolveFundCategory, inferCategoryFromFundName, buildCategoryAllocation } from '../utils/mfCategoryEngine';
