@@ -368,7 +368,67 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
     }
   }
 
-  // 2. Web Browser / PWA / Android APK / GIS flow
+  // 2. Native Android / iOS Capacitor Native Credential Manager flow (Google Play Services 1-tap sheet)
+  const isNativeCapacitor = typeof window !== 'undefined' && (
+    (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+    (window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() !== 'web')
+  );
+
+  if (isNativeCapacitor) {
+    try {
+      const { SocialLogin } = await import('@capgo/capacitor-social-login');
+      await SocialLogin.initialize({
+        google: {
+          webClientId: clientId,
+          mode: 'online'
+        }
+      });
+      const loginRes = await SocialLogin.login({
+        provider: 'google',
+        options: {
+          scopes: ['email', 'profile', 'https://www.googleapis.com/auth/drive.file']
+        }
+      });
+      if (loginRes?.result) {
+        const r = loginRes.result;
+        const accessToken = (typeof r.accessToken === 'string' ? r.accessToken : r.accessToken?.token) || r.idToken;
+        const profile = {
+          id: r.profile?.id || r.profile?.sub || '',
+          name: r.profile?.name || `${r.profile?.givenName || ''} ${r.profile?.familyName || ''}`.trim() || 'Google User',
+          email: r.profile?.email || '',
+          picture: r.profile?.imageUrl || ''
+        };
+        const expiresAt = Date.now() + 3600000;
+        const tokenRecord = { token: accessToken, expiresAt };
+        userAccessTokens.set(userKey, tokenRecord);
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
+          }
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(`mycfo_google_token_${userKey}`, JSON.stringify(tokenRecord));
+          }
+        } catch {}
+        setGoogleUserProfile(profile, customUser);
+        if (profile.name) {
+          userAccessTokens.set(profile.name.toLowerCase().trim(), tokenRecord);
+        }
+        setSyncStatus('IDLE');
+        return accessToken;
+      }
+    } catch (nativeErr) {
+      console.warn('[GoogleSync] Native Android Google Play Services error:', nativeErr);
+      if (nativeErr.code === 'USER_CANCELLED' || String(nativeErr.message).includes('cancel')) {
+        throw new Error('Google Sign-In cancelled.');
+      }
+      if (String(nativeErr.message).includes('10:') || String(nativeErr.message).includes('DEVELOPER_ERROR')) {
+        throw new Error('Google Play Services error (Code 10): Ensure an Android OAuth Client ID with Package name com.mycfo.app and SHA-1 C6:3E:60:A2:9C:41:72:01:CA:C0:12:D4:7D:ED:DF:20:8D:68:74:15 is added in Google Cloud Console.');
+      }
+      throw nativeErr;
+    }
+  }
+
+  // 3. Web Browser / PWA / GIS flow
   await loadGoogleIdentityScript();
 
   return new Promise((resolve, reject) => {
