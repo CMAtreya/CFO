@@ -28,6 +28,7 @@ release
 *.exe
 *.dmg
 *.apk
+!mycfo-site/public/downloads/*.apk
 release/
 mycfo-site/public/downloads/*.exe
 scratch/

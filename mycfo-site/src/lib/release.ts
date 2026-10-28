@@ -69,7 +69,7 @@ export const PLATFORM_DOWNLOADS: Record<PlatformType, PlatformDownloadInfo> = {
     filename: 'MyCFO.apk',
     url: '/downloads/MyCFO.apk',
     directDownload: true,
-    size: '10.0 MB',
+    size: '12.8 MB',
     minOS: 'Android 10.0+ (ARM64 & x86_64)',
     secondaryUrl: 'https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO.apk',
     secondaryLabel: 'GitHub Releases Mirror',

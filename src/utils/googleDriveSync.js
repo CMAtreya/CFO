@@ -370,7 +370,12 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
         scope: GDRIVE_SCOPE,
         callback: async (response) => {
           if (response.error) {
-            return reject(new Error(`Google Sign-In failed: ${response.error_description || response.error}`));
+            let desc = response.error_description || response.error;
+            const origin = typeof window !== 'undefined' ? window.location.origin : '';
+            if (response.error === 'invalid_client' || String(desc).includes('origin') || String(desc).includes('registered')) {
+              desc = `Google OAuth Error: Origin '${origin}' is not registered in Google Cloud Console. Add '${origin}' to Authorized JavaScript origins for Client ID ${clientId}.`;
+            }
+            return reject(new Error(`Google Sign-In failed: ${desc}`));
           }
           const expiresAt = Date.now() + ((Number(response.expires_in) || 3600) * 1000);
           const tokenRecord = { token: response.access_token, expiresAt };
@@ -399,10 +404,11 @@ export async function requestGoogleAccessToken(promptOption = '', customUser = n
         },
         error_callback: (err) => {
           let msg = err?.message || err?.type || 'Google Sign-In popup closed or blocked.';
+          const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
           if (err?.type === 'popup_blocked_by_browser' || String(err?.message).includes('blocked')) {
             msg = 'Google Sign-In popup was blocked by your browser. Please allow popups for MyCFO to connect your Google account.';
           } else if (err?.type === 'popup_closed') {
-            msg = 'Google Sign-In window was closed. Please try again.';
+            msg = `Google Sign-In window closed. If you saw 'Error 401: invalid_client / no registered origin', add '${currentOrigin}' to Authorized JavaScript origins in Google Cloud Console.`;
           }
           reject(new Error(msg));
         }

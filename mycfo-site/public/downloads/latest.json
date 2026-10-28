@@ -21,10 +21,10 @@
       "filename": "MyCFO.apk",
       "url": "/downloads/MyCFO.apk",
       "mirrorUrl": "https://github.com/CMAtreya/MyCFO-Releases/releases/latest/download/MyCFO.apk",
-      "sizeBytes": 10487661,
-      "sizeFormatted": "10.0 MB",
-      "sha256": "c9bc88fdd6eda4f901762d263369c00bf16d43e626e80267bdf3e8a1354f216b",
-      "sha512Hex": "f9ef4ad33413b25b2145c47c711d7c9ec8d96107f3e98f4695660a7a9b53f3143e90811a8b4a32b1b49df85a5d51433b1a271380024f9af8c1f7d1298c0fb536",
+      "sizeBytes": 13400143,
+      "sizeFormatted": "12.8 MB",
+      "sha256": "969cbe4b7be68920404d1676697cd5fc5937a5319c1a300a324083b9ea21a880",
+      "sha512Hex": "c8a75db18ab4430f6d3821270b8b4a6d15ae58ac20529a50f6549f7a4198264a2cb61252a9aa4cad29e12f8696fab37bb3284ecad9d59a1a56e6538e83ac3958",
       "minOS": "Android 10.0+ (ARM64 & x86_64)"
     },
     "ios": {
@@ -45,10 +45,10 @@
     "version": "10.2.1",
     "filename": "MyCFO.apk",
     "url": "/downloads/MyCFO.apk",
-    "sizeBytes": 10487661,
-    "sizeFormatted": "10.0 MB",
-    "sha256": "c9bc88fdd6eda4f901762d263369c00bf16d43e626e80267bdf3e8a1354f216b",
-    "sha512": "f9ef4ad33413b25b2145c47c711d7c9ec8d96107f3e98f4695660a7a9b53f3143e90811a8b4a32b1b49df85a5d51433b1a271380024f9af8c1f7d1298c0fb536",
+    "sizeBytes": 13400143,
+    "sizeFormatted": "12.8 MB",
+    "sha256": "969cbe4b7be68920404d1676697cd5fc5937a5319c1a300a324083b9ea21a880",
+    "sha512": "c8a75db18ab4430f6d3821270b8b4a6d15ae58ac20529a50f6549f7a4198264a2cb61252a9aa4cad29e12f8696fab37bb3284ecad9d59a1a56e6538e83ac3958",
     "publishedAt": "2026-10-27T12:50:00Z"
   }
 }

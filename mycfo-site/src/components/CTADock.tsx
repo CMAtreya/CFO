@@ -8,9 +8,11 @@ import React, { useEffect, useState } from 'react';
 import { useAppStore } from '../state/store';
 import {
   fetchLatestRelease,
-  isWindowsOS,
   formatBytes,
   generatePowerShellVerification,
+  detectUserPlatform,
+  PLATFORM_DOWNLOADS,
+  type PlatformType,
 } from '../lib/release';
 import { SYSTEM_REQUIREMENTS, CORE_CLAIMS } from '../content/claims';
 
@@ -21,12 +23,12 @@ export const CTADock: React.FC = () => {
   const isPopoverOpen = useAppStore((state) => state.isPopoverOpen);
   const setIsPopoverOpen = useAppStore((state) => state.setIsPopoverOpen);
 
-  const [isWindows, setIsWindows] = useState(true);
+  const [platform, setPlatform] = useState<PlatformType>('windows');
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   useEffect(() => {
-    setIsWindows(isWindowsOS());
+    setPlatform(detectUserPlatform());
 
     fetchLatestRelease().then((data) => {
       setReleaseData(data);
@@ -128,14 +130,23 @@ export const CTADock: React.FC = () => {
           Verify
         </button>
 
-        {/* Primary Download Anchor (Plain a-tag, Zero Tracking) */}
+        {/* Primary Platform-Aware Download Anchor */}
         <a
-          href={downloadUrl}
-          download
+          href={
+            platform === 'android'
+              ? PLATFORM_DOWNLOADS.android.url
+              : platform === 'macos'
+              ? PLATFORM_DOWNLOADS.macos.url
+              : platform === 'ios'
+              ? '/app/'
+              : downloadUrl
+          }
+          download={platform === 'android' ? 'MyCFO.apk' : platform === 'windows' ? 'MyCFO-Setup.exe' : undefined}
           className="cta-gradient-button interactive-target"
           style={{
             padding: '0.65rem 1.45rem',
             fontSize: 'var(--font-size-sm)',
+            textDecoration: 'none',
           }}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -143,32 +154,14 @@ export const CTADock: React.FC = () => {
             <polyline points="7 10 12 15 17 10" />
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-          Download for Windows
+          {platform === 'android' && 'Download for Android (.apk)'}
+          {platform === 'macos' && 'Download for macOS (.dmg)'}
+          {platform === 'ios' && 'Launch Web App (PWA)'}
+          {platform === 'windows' && 'Download for Windows'}
         </a>
       </nav>
 
-      {/* Non-Windows Notice if detected */}
-      {!isWindows && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '5.2rem',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(255, 251, 235, 0.95)',
-            border: '1px solid #F59E0B',
-            borderRadius: 'var(--radius-sm)',
-            padding: '0.35rem 0.85rem',
-            fontFamily: 'var(--font-family-mono)',
-            fontSize: '0.725rem',
-            color: '#B45309',
-            zIndex: 40,
-            pointerEvents: 'none',
-          }}
-        >
-          Note: MyCFO is currently engineered specifically for Windows 10/11 x64 systems.
-        </div>
-      )}
+
 
       {/* Verification & System Requirements Popover */}
       {isPopoverOpen && (

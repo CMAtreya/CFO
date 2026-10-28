@@ -327,7 +327,12 @@ export const AuthScreen = ({ onAuthenticated, onNavigateToRegister }) => {
       }
     } catch (err) {
       console.error('Google Auth error:', err);
-      setError(err.message || 'Google authentication failed');
+      let errMsg = err.message || 'Google authentication failed';
+      const curOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+      if (errMsg.includes('origin') || errMsg.includes('401') || errMsg.includes('invalid_client')) {
+        errMsg = `Google OAuth Error: Origin '${curOrigin}' is not registered in Google Cloud Console. Add '${curOrigin}' to 'Authorized JavaScript origins' for OAuth Client ID. You can also sign in below with your password.`;
+      }
+      setError(errMsg);
     } finally {
       setGoogleLoading(false);
       setGoogleProgress('');
