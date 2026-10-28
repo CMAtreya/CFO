@@ -132,3 +132,41 @@ jobs:
             release/*.yml
           draft: false
           prerelease: false
+
+            ### Windows Desktop Artifacts:
+            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
+            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
+            - **MyCFO.exe**: Portable Executable
+
+            *Built automatically via GitHub Actions CI/CD.*
+          files: |
+            release/MyCFO-Setup.exe
+            release/MyCFO-Portable.exe
+            release/MyCFO.exe
+            release/*.yml
+          draft: false
+          prerelease: false
+
+      - name: Publish Release to Current Repository (${{ github.repository }})
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.prep.outputs.tag }}
+          name: MyCFO ${{ steps.prep.outputs.tag }} - Sovereign Private Financial Office
+          body: |
+            ## MyCFO ${{ steps.prep.outputs.tag }} Production Release
+
+            ### Windows Desktop Artifacts:
+            - **MyCFO-Setup.exe**: Standard Windows Installer (NSIS)
+            - **MyCFO-Portable.exe**: Standalone Portable USB Edition
+            - **MyCFO.exe**: Portable Executable
+
+            *Built automatically via GitHub Actions CI/CD.*
+          files: |
+            release/MyCFO-Setup.exe
+            release/MyCFO-Portable.exe
+            release/MyCFO.exe
+            release/*.yml
+          draft: false
+          prerelease: false
+
